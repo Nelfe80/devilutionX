@@ -87,6 +87,10 @@ class LoadHelper {
 	std::unique_ptr<std::byte[]> m_buffer_;
 	size_t m_cur_ = 0;
 	size_t m_size_ = 0;
+#ifdef DEVILUTIONX_LIBRETRO
+	bool m_modernItems_ = false;
+	bool m_strict_ = false;
+#endif
 
 	template <class T>
 	T Next()
@@ -105,9 +109,18 @@ class LoadHelper {
 public:
 	LoadHelper(std::optional<SaveReader> archive, const char *szFileName)
 	{
-		if (archive)
+		if (archive) {
+#ifdef DEVILUTIONX_LIBRETRO
+			m_modernItems_ = pfile_checkpoint_reading();
+#ifndef UNPACKED_SAVES
+			if (archive->IsDecoded(szFileName)) {
+				m_modernItems_ = archive->UsesModernItemIds(szFileName);
+				m_strict_ = true;
+			}
+#endif
+#endif
 			m_buffer_ = ReadArchive(*archive, szFileName, &m_size_);
-		else
+		} else
 			m_buffer_ = nullptr;
 	}
 
@@ -117,12 +130,16 @@ public:
 		return m_cur_;
 	}
 	size_t Size() const { return m_size_; }
+	bool ModernItemIds() const { return m_modernItems_; }
 #endif
 
 	bool IsValid(size_t size = 1)
 	{
-		return m_buffer_ != nullptr
-		    && m_size_ >= (m_cur_ + size);
+		const bool valid = m_buffer_ != nullptr && m_cur_ <= m_size_ && size <= m_size_ - m_cur_;
+#ifdef DEVILUTIONX_LIBRETRO
+		if (m_strict_ && !valid) throw std::runtime_error("Truncated native memory snapshot entry.");
+#endif
+		return valid;
 	}
 
 	template <typename T>
@@ -133,6 +150,9 @@ public:
 
 	void Skip(size_t size)
 	{
+#ifdef DEVILUTIONX_LIBRETRO
+		if (m_strict_) IsValid(size);
+#endif
 		m_cur_ += size;
 	}
 
@@ -249,6 +269,12 @@ public:
 
 	~SaveHelper()
 	{
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+		if (m_mpqWriter.IsMemory()) {
+			m_mpqWriter.WriteFile(m_szFileName_, m_buffer_.get(), m_cur_);
+			return;
+		}
+#endif
 		const auto encodedLen = codec_get_encoded_len(m_cur_);
 		const char *const password = pfile_get_password();
 		codec_encode(m_buffer_.get(), m_cur_, encodedLen, password);
@@ -332,7 +358,7 @@ void LoadItemData(LoadHelper &file, Item &item)
 	item._iStatFlag = file.NextBool32();
 	item.IDidx = static_cast<_item_indexes>(file.NextLE<int32_t>());
 #ifdef DEVILUTIONX_LIBRETRO
-	if (!pfile_checkpoint_reading()) {
+	if (!file.ModernItemIds()) {
 #endif
 		if (gbIsSpawn)
 			item.IDidx = RemapItemIdxFromSpawn(item.IDidx);

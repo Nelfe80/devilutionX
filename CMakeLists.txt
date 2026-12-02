@@ -330,12 +330,20 @@ endif()
 
 if(DEVILUTIONX_LIBRETRO)
   set(BIN_TARGET devilutionx_nelfeplay_libretro)
+  if(NOT TARGET ZLIB::ZLIB)
+    find_package(ZLIB REQUIRED)
+  endif()
   add_library(${BIN_TARGET} SHARED
+    Source/engine_snapshot.cpp
+    Source/dvlnet/retro_session.cpp
+    Source/dvlnet/retro_observer.cpp
     Source/platform/libretro/retro_frontend.cpp
+    Source/platform/libretro/retro_runtime.cpp
     Source/platform/libretro/retro_audio.cpp
     Source/platform/libretro/retro_content.cpp
     Source/platform/libretro/retro_checkpoint_store.cpp
     Source/platform/libretro/retro_checkpoint.cpp)
+  target_link_libraries(${BIN_TARGET} PRIVATE ZLIB::ZLIB)
   set_target_properties(${BIN_TARGET} PROPERTIES PREFIX ""
     CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
   foreach(_audio_fn OpenAudioDevice CloseAudioDevice PauseAudioDevice LockAudioDevice UnlockAudioDevice)

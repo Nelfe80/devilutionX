@@ -4,6 +4,9 @@
  * Interface of functions for keeping multiplayer games in sync.
  */
 #pragma once
+#ifdef DEVILUTIONX_LIBRETRO
+#include <array>
+#endif
 
 #include <cstdint>
 #include <string>
@@ -60,6 +63,19 @@ extern bool IsLoopback;
 #ifdef DEVILUTIONX_LIBRETRO
 extern uint32_t sgdwGameLoops;
 bool multi_checkpoint_messages_idle();
+struct MultiSnapshot {
+	std::vector<std::byte> high;
+	std::vector<std::byte> low;
+	uint32_t sentThisCycle;
+	bool shareNextHigh;
+	bool timeout;
+	int32_t timeoutAge;
+	uint8_t deltaSender;
+	std::array<uint32_t, MAX_PLRS> playerState;
+};
+MultiSnapshot CaptureMultiSnapshot();
+void RestoreMultiSnapshot(const MultiSnapshot &state);
+bool NetInitSnapshotSolo();
 #endif
 
 void InitGameInfo();

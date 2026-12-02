@@ -6,6 +6,9 @@
 #pragma once
 
 #include <cstdint>
+#ifdef DEVILUTIONX_LIBRETRO
+#include <array>
+#endif
 #include <type_traits>
 
 #include "engine/clx_sprite.hpp"
@@ -107,6 +110,28 @@ public:
 	 * @param reverseAnimation Play the animation backwards (for example is used for "unseen" monster fading)
 	 */
 	void processAnimation(bool reverseAnimation = false);
+
+#ifdef DEVILUTIONX_LIBRETRO
+	/** Stable value-only state; sprite ownership is reconstructed separately. */
+	std::array<int32_t, 9> snapshotState() const
+	{
+		return { ticksPerFrame, tickCounterOfCurrentFrame, numberOfFrames, currentFrame,
+			isPetrified ? 1 : 0, relevantFramesForDistributing_, skippedFramesFromPreviousAnimation_,
+			tickModifier_, ticksSinceSequenceStarted_ };
+	}
+	void restoreSnapshotState(const std::array<int32_t, 9> &s)
+	{
+		ticksPerFrame = static_cast<int8_t>(s[0]);
+		tickCounterOfCurrentFrame = static_cast<int8_t>(s[1]);
+		numberOfFrames = static_cast<int8_t>(s[2]);
+		currentFrame = static_cast<int8_t>(s[3]);
+		isPetrified = s[4] != 0;
+		relevantFramesForDistributing_ = static_cast<int8_t>(s[5]);
+		skippedFramesFromPreviousAnimation_ = static_cast<int8_t>(s[6]);
+		tickModifier_ = static_cast<uint16_t>(s[7]);
+		ticksSinceSequenceStarted_ = static_cast<int16_t>(s[8]);
+	}
+#endif
 
 	/**
 	 * @brief Fractions in AnimationInfo are stored as fixed point (baseValueFraction/128 correspondents to 1/100%).

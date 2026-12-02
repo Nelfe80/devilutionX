@@ -39,4 +39,9 @@ void GetPortalLevel();
 void GetPortalLvlPos();
 bool PosOkPortal(int lvl, Point position);
 
+#ifdef DEVILUTIONX_LIBRETRO
+uint32_t CapturePortalRuntime();
+void RestorePortalRuntime(const uint32_t &state);
+#endif
+
 } // namespace devilution

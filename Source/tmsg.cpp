@@ -54,6 +54,24 @@ void tmsg_add(const std::byte *msg, uint8_t len)
 }
 
 #ifdef DEVILUTIONX_LIBRETRO
+std::vector<TimedMessageSnapshot> CaptureTimedMessages()
+{
+	std::vector<TimedMessageSnapshot> result;
+	result.reserve(TimedMsgList.size());
+	const uint32_t now = SDL_GetTicks();
+	for (const auto &message : TimedMsgList)
+		result.push_back({ static_cast<int32_t>(message.time - now), std::vector<std::byte>(message.body.get(), message.body.get() + message.len) });
+	return result;
+}
+void RestoreTimedMessages(const std::vector<TimedMessageSnapshot> &messages)
+{
+	std::list<TMsg> replacement;
+	const uint32_t now = SDL_GetTicks();
+	for (const auto &message : messages)
+		replacement.emplace_back(now + static_cast<uint32_t>(message.delay), message.data.data(), static_cast<uint8_t>(message.data.size()));
+	TimedMsgList.swap(replacement);
+}
+
 bool tmsg_checkpoint_idle()
 {
 	return TimedMsgList.empty();

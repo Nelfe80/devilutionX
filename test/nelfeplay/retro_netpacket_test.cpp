@@ -39,7 +39,12 @@ void FourPlayersAndRouting()
 		Check(host.Connected(ids[i]), "three sparse IDs admitted");
 	}
 	Check(host.Connected(ids[0]), "duplicate connected callback is idempotent");
-	Check(!host.Connected(42), "fifth player rejected");
+	for (std::uint16_t observer = 42; observer < 46; ++observer) {
+		Check(host.Connected(observer), "additional physical observer connection admitted");
+		Check(host.MarkObserver(observer), "observer role assigned separately from player seats");
+		Check(!host.MarkPlayer(1, observer), "observer cannot become a native player");
+	}
+	Check(!host.Connected(46), "physical peer limit rejects ninth connection");
 	const auto hostState = host.State();
 	for (unsigned i = 0; i < 3; ++i) {
 		const auto generation = guests[i].State().generation;

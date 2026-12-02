@@ -1,8 +1,11 @@
 #pragma once
 
 #include <cstdint>
-#include <queue>
+#include <deque>
 #include <string>
+#ifdef DEVILUTIONX_LIBRETRO
+#include <span>
+#endif
 
 #include "dvlnet/abstract_net.h"
 
@@ -10,7 +13,7 @@ namespace devilution::net {
 
 class loopback : public abstract_net {
 private:
-	std::queue<buffer_t> message_queue;
+	std::deque<buffer_t> message_queue;
 	buffer_t message_last;
 	uint8_t plr_single = 0;
 
@@ -32,6 +35,11 @@ public:
 	bool SNetGetTurnsInTransit(uint32_t *turns) override;
 	void setup_gameinfo(buffer_t info) override;
 	std::string make_default_gamename() override;
+#ifdef DEVILUTIONX_LIBRETRO
+	std::vector<std::byte> CaptureSnapshot() const;
+	static void ValidateSnapshot(std::span<const std::byte> bytes);
+	void RestoreSnapshot(std::span<const std::byte> bytes);
+#endif
 };
 
 } // namespace devilution::net

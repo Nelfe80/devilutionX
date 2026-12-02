@@ -2,7 +2,10 @@
 
 **This is a modified version of DevilutionX.** The `nelfeplay-netplay` branch adds
 an experimental libretro core and native networking for up to four players over
-RetroArch Netpacket. It is not an upstream DevilutionX release.
+RetroArch Netpacket, coordinated full-world group saves, solo serialized states,
+and custom replay/observer views. NelfePlay disables rewind through its launcher;
+the core supports the solo rewind API for use elsewhere.
+It is not an upstream DevilutionX release.
 
 Read the [NelfePlay integration guide](docs/NELFEPLAY.md) for installation,
 controls, required game data, saves, validation status and limitations, and the

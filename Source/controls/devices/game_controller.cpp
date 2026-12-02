@@ -278,4 +278,16 @@ GamepadLayout GameController::getLayout(const SDL_Event &event)
 #endif // !defined(DEVILUTIONX_GAMEPAD_TYPE)
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+void GameController::ResetSnapshotState()
+{
+	for (auto &controller : controllers_) {
+		controller.trigger_left_state_ = ControllerButton_NONE;
+		controller.trigger_right_state_ = ControllerButton_NONE;
+		controller.trigger_left_is_down_ = false;
+		controller.trigger_right_is_down_ = false;
+	}
+}
+#endif
+
 } // namespace devilution

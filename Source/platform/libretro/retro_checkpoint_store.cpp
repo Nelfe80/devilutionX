@@ -304,7 +304,7 @@ void CommitDirectory(const std::filesystem::path &staging, const std::filesystem
 Digest BundleDigest(const std::filesystem::path &directory)
 {
 	Writer w;
-	for (const char *name : { "native.sv", "delta.bin", "metadata.bin" }) {
+	for (const char *name : { "engine.bin", "metadata.bin" }) {
 		const auto path = directory / name;
 		const auto size = std::filesystem::file_size(path);
 		if (size == 0 || size > MaxFileSize) throw std::runtime_error("Checkpoint part has invalid size");

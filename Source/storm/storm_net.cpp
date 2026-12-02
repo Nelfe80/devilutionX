@@ -12,6 +12,10 @@
 #endif
 
 #include "dvlnet/abstract_net.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "dvlnet/loopback.h"
+#include <stdexcept>
+#endif
 #include "engine/demomode.h"
 #include "menu.h"
 #include "options.h"
@@ -23,6 +27,9 @@ namespace devilution {
 namespace {
 std::unique_ptr<net::abstract_net> dvlnet_inst;
 bool GameIsPublic = {};
+#ifdef DEVILUTIONX_LIBRETRO
+net::loopback *SnapshotLoopback = nullptr;
+#endif
 
 #ifndef NONET
 SdlMutex storm_net_mutex;
@@ -94,6 +101,9 @@ bool SNetDestroy()
 #ifndef NONET
 	std::lock_guard<SdlMutex> lg(storm_net_mutex);
 #endif
+#ifdef DEVILUTIONX_LIBRETRO
+	SnapshotLoopback = nullptr;
+#endif
 	dvlnet_inst = nullptr;
 	return true;
 }
@@ -127,8 +137,64 @@ bool SNetInitializeProvider(uint32_t provider, struct GameData *gameData)
 	std::lock_guard<SdlMutex> lg(storm_net_mutex);
 #endif
 	dvlnet_inst = net::abstract_net::MakeNet(provider);
+#ifdef DEVILUTIONX_LIBRETRO
+#ifdef NONET
+	SnapshotLoopback = static_cast<net::loopback *>(dvlnet_inst.get());
+#else
+	SnapshotLoopback = provider == SELCONN_LOOPBACK ? static_cast<net::loopback *>(dvlnet_inst.get()) : nullptr;
+#endif
+#endif
 	return (HeadlessMode && !demo::IsRunning()) || mainmenu_select_hero_dialog(gameData);
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+std::vector<std::byte> CaptureLoopbackSnapshot()
+{
+#ifndef NONET
+	std::lock_guard<SdlMutex> lock(storm_net_mutex);
+#endif
+	if (SnapshotLoopback == nullptr || gbIsMultiplayer)
+		throw std::runtime_error("A single-player loopback provider is required to capture pending commands.");
+	return SnapshotLoopback->CaptureSnapshot();
+}
+
+void ValidateLoopbackSnapshot(std::span<const std::byte> bytes)
+{
+	net::loopback::ValidateSnapshot(bytes);
+}
+
+void RestoreLoopbackSnapshot(std::span<const std::byte> bytes)
+{
+#ifndef NONET
+	std::lock_guard<SdlMutex> lock(storm_net_mutex);
+#endif
+	if (SnapshotLoopback == nullptr || gbIsMultiplayer)
+		throw std::runtime_error("A single-player loopback provider is required to restore pending commands.");
+	SnapshotLoopback->RestoreSnapshot(bytes);
+}
+
+void DvlNet_InitSnapshotLoopback()
+{
+#ifndef NONET
+	std::lock_guard<SdlMutex> lock(storm_net_mutex);
+#endif
+	if (gbIsMultiplayer)
+		throw std::runtime_error("Cannot replace a multiplayer provider with a single-player snapshot.");
+	auto provider = std::make_unique<net::loopback>();
+	provider->create("");
+	SnapshotLoopback = provider.get();
+	dvlnet_inst = std::move(provider);
+	GameIsPublic = false;
+}
+
+bool DvlNet_HasSnapshotLoopback()
+{
+#ifndef NONET
+	std::lock_guard<SdlMutex> lock(storm_net_mutex);
+#endif
+	return SnapshotLoopback != nullptr && !gbIsMultiplayer;
+}
+#endif
 
 /**
  * @brief Called by engine for single, called by ui for multi

@@ -159,6 +159,15 @@ bool FetchMessage(SDL_Event *event, uint16_t *modState)
 	return available;
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+EventHandler ExchangeSnapshotEventHandler(EventHandler handler)
+{
+	EventHandler previous = CurrentEventHandler;
+	CurrentEventHandler = handler;
+	return previous;
+}
+#endif
+
 void HandleMessage(const SDL_Event &event, uint16_t modState)
 {
 	assert(CurrentEventHandler != nullptr);

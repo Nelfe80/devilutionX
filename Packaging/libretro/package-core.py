@@ -30,7 +30,7 @@ def main():
     info = root / 'Packaging/libretro/devilutionx_nelfeplay_libretro.info'
     shutil.copy2(info, output / 'info' / info.name)
     shutil.copytree(assets, output / 'system/devilutionx/assets')
-    for source in (root / 'LICENSE.md', root / 'docs/NELFEPLAY.md', root / 'Packaging/libretro/BUILD.md'):
+    for source in (root / 'LICENSE.md', root / 'docs/NELFEPLAY.md', root / 'Packaging/libretro/BUILD.md', root / 'Packaging/libretro/nelfeplay-policy.cfg'):
         shutil.copy2(source, output / source.name)
     for license_path in (root / 'Packaging/resources').glob('LICENSE.*.txt'):
         shutil.copy2(license_path, output / 'licenses' / license_path.name)

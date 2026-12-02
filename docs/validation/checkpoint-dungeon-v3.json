@@ -1,0 +1,1128 @@
+{
+  "status": "passed",
+  "core_sha256": "f01dc9378cdc68066161ddf63326f193262fb9ec2abd5d94ed79d91d41b9bc69",
+  "source_report": "/workspace/scratch/4df80be1a960/group-adventure-v3-test5/group-adventure-report.json",
+  "saved_core_sha256": "856c0c292316ed62e5bb5d2853cf1088454a4e70097aaca1586a18112995e128",
+  "save": {
+    "seconds": 1.339,
+    "id": "f6bae847004397ebdc45cb378dd35493",
+    "peers": {
+      "0": {
+        "status": 4,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1183
+      },
+      "7": {
+        "status": 4,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1182
+      },
+      "222": {
+        "status": 4,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1183
+      },
+      "50000": {
+        "status": 4,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1183
+      }
+    },
+    "players": [
+      {
+        "name": "NelfeTest1",
+        "active": 1,
+        "level": 1,
+        "dungeon": 1,
+        "class": 0,
+        "x": 73,
+        "y": 58,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest2",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 77,
+        "y": 70,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest3",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 75,
+        "y": 70,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest4",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 77,
+        "y": 68,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      }
+    ],
+    "world": {
+      "0": {
+        "inventory": 2685841767,
+        "ground_count": 20,
+        "ground_items": 4185853501,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2971331289,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 4269808712,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3384331647,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 972988401,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2240838852,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 3223575640,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2003651365,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    }
+  },
+  "frozen_at_save": {
+    "3": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 7,
+      "local_player": 3,
+      "active_mask": 15,
+      "frame": 3820,
+      "players": [
+        {
+          "name": "NelfeTest1",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 73,
+          "y": 58,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest2",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest3",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 75,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest4",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 68,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        }
+      ],
+      "checkpoint": {
+        "status": 3,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 0,
+        "game_tick": 1176
+      },
+      "world": {
+        "inventory": 3223575640,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2003651365,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 0
+      },
+      "combat": {
+        "active_monsters": 0,
+        "living_monsters": 0,
+        "monsters": 2166136261,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 0
+      }
+    },
+    "1": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 7,
+      "local_player": 1,
+      "active_mask": 15,
+      "frame": 3821,
+      "players": [
+        {
+          "name": "NelfeTest1",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 73,
+          "y": 58,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest2",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest3",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 75,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest4",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 68,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        }
+      ],
+      "checkpoint": {
+        "status": 3,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 0,
+        "game_tick": 1176
+      },
+      "world": {
+        "inventory": 4269808712,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3384331647,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 0
+      },
+      "combat": {
+        "active_monsters": 0,
+        "living_monsters": 0,
+        "monsters": 2166136261,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 0
+      }
+    },
+    "0": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 7,
+      "local_player": 0,
+      "active_mask": 15,
+      "frame": 3797,
+      "players": [
+        {
+          "name": "NelfeTest1",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 73,
+          "y": 58,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest2",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest3",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 75,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest4",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 68,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        }
+      ],
+      "checkpoint": {
+        "status": 3,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 0,
+        "game_tick": 1176
+      },
+      "world": {
+        "inventory": 2685841767,
+        "ground_count": 20,
+        "ground_items": 4185853501,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2971331289,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 0
+      },
+      "combat": {
+        "active_monsters": 194,
+        "living_monsters": 194,
+        "monsters": 3180293741,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 1
+      }
+    },
+    "2": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 7,
+      "local_player": 2,
+      "active_mask": 15,
+      "frame": 3823,
+      "players": [
+        {
+          "name": "NelfeTest1",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 73,
+          "y": 58,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest2",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest3",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 75,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest4",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 68,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        }
+      ],
+      "checkpoint": {
+        "status": 3,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 0,
+        "game_tick": 1176
+      },
+      "world": {
+        "inventory": 972988401,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2240838852,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 0
+      },
+      "combat": {
+        "active_monsters": 0,
+        "living_monsters": 0,
+        "monsters": 2166136261,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 0
+      }
+    }
+  },
+  "before_resume": [
+    {
+      "name": "NelfeTest1",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 75,
+      "y": 68,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    },
+    {
+      "name": "NelfeTest2",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 77,
+      "y": 70,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    },
+    {
+      "name": "NelfeTest3",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 75,
+      "y": 70,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    },
+    {
+      "name": "NelfeTest4",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 77,
+      "y": 68,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    }
+  ],
+  "resume": {
+    "seconds": 1.821,
+    "id": "f6bae847004397ebdc45cb378dd35493",
+    "peers": {
+      "0": {
+        "status": 6,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1186
+      },
+      "3003": {
+        "status": 6,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1186
+      },
+      "2002": {
+        "status": 6,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1186
+      },
+      "1001": {
+        "status": 6,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1185
+      }
+    },
+    "players": [
+      {
+        "name": "NelfeTest1",
+        "active": 1,
+        "level": 1,
+        "dungeon": 1,
+        "class": 0,
+        "x": 73,
+        "y": 58,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest2",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 77,
+        "y": 70,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest3",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 75,
+        "y": 70,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest4",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 77,
+        "y": 68,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      }
+    ],
+    "world": {
+      "0": {
+        "inventory": 2685841767,
+        "ground_count": 20,
+        "ground_items": 4185853501,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2971331289,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 4269808712,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3384331647,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 972988401,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2240838852,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 3223575640,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2003651365,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    }
+  },
+  "after_restore": {
+    "0": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 7,
+      "local_player": 0,
+      "active_mask": 15,
+      "frame": 841,
+      "players": [
+        {
+          "name": "NelfeTest1",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 73,
+          "y": 58,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest2",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest3",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 75,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest4",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 68,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        }
+      ],
+      "checkpoint": {
+        "status": 6,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1177
+      },
+      "world": {
+        "inventory": 2685841767,
+        "ground_count": 20,
+        "ground_items": 4185853501,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2971331289,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 0
+      },
+      "combat": {
+        "active_monsters": 194,
+        "living_monsters": 194,
+        "monsters": 3180293741,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 1
+      }
+    },
+    "1": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 7,
+      "local_player": 1,
+      "active_mask": 15,
+      "frame": 845,
+      "players": [
+        {
+          "name": "NelfeTest1",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 73,
+          "y": 58,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest2",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest3",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 75,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest4",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 68,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        }
+      ],
+      "checkpoint": {
+        "status": 6,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1177
+      },
+      "world": {
+        "inventory": 4269808712,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3384331647,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 0
+      },
+      "combat": {
+        "active_monsters": 0,
+        "living_monsters": 0,
+        "monsters": 2166136261,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 0
+      }
+    },
+    "2": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 7,
+      "local_player": 2,
+      "active_mask": 15,
+      "frame": 845,
+      "players": [
+        {
+          "name": "NelfeTest1",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 73,
+          "y": 58,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest2",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest3",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 75,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest4",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 68,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        }
+      ],
+      "checkpoint": {
+        "status": 6,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1177
+      },
+      "world": {
+        "inventory": 972988401,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2240838852,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 0
+      },
+      "combat": {
+        "active_monsters": 0,
+        "living_monsters": 0,
+        "monsters": 2166136261,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 0
+      }
+    },
+    "3": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 7,
+      "local_player": 3,
+      "active_mask": 15,
+      "frame": 845,
+      "players": [
+        {
+          "name": "NelfeTest1",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 73,
+          "y": 58,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest2",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest3",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 75,
+          "y": 70,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "NelfeTest4",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 77,
+          "y": 68,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        }
+      ],
+      "checkpoint": {
+        "status": 6,
+        "target_tick": 1176,
+        "id": "f6bae847004397ebdc45cb378dd35493",
+        "completed_generation": 1,
+        "game_tick": 1177
+      },
+      "world": {
+        "inventory": 3223575640,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2003651365,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 0
+      },
+      "combat": {
+        "active_monsters": 0,
+        "living_monsters": 0,
+        "monsters": 2166136261,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 0
+      }
+    }
+  },
+  "all_four_player_world_and_monster_states_match": true,
+  "all_four_worlds_advance_after_release": true,
+  "shutdown": {
+    "seconds": 2.032,
+    "forced_terminations": [],
+    "exit_codes": {
+      "0": 0,
+      "1001": 0,
+      "2002": 0,
+      "3003": 0
+    }
+  }
+}

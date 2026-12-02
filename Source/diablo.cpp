@@ -8,6 +8,7 @@
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_frontend.h"
+#include "platform/libretro/retro_runtime.h"
 #include <exception>
 #endif
 #include <string_view>
@@ -822,17 +823,17 @@ void GameEventHandler(const SDL_Event &event, uint16_t modState)
 	}
 }
 
-void RunGameLoop(interface_mode uMsg)
+void RunGameLoop(interface_mode uMsg, bool restoredState = false)
 {
 	demo::NotifyGameLoopStart();
 
 	nthread_ignore_mutex(true);
-	StartGame(uMsg);
+	if (!restoredState) StartGame(uMsg);
 	assert(HeadlessMode || ghMainWnd);
 	EventHandler previousHandler = SetEventHandler(GameEventHandler);
-	run_delta_info();
+	if (!restoredState) run_delta_info();
 	gbRunGame = true;
-	gbProcessPlayers = IsDiabloAlive(true);
+	if (!restoredState) gbProcessPlayers = IsDiabloAlive(true);
 	gbRunGameResult = true;
 
 	RedrawEverything();
@@ -844,11 +845,13 @@ void RunGameLoop(interface_mode uMsg)
 		}
 	}
 
-	LoadPWaterPalette();
-	PaletteFadeIn(8);
+	if (!restoredState) {
+		LoadPWaterPalette();
+		PaletteFadeIn(8);
+	}
 	InitBackbufferState();
 	RedrawEverything();
-	gbGameLoopStartup = true;
+	if (!restoredState) gbGameLoopStartup = true;
 	nthread_ignore_mutex(false);
 
 	discord_manager::StartGame();
@@ -2564,6 +2567,51 @@ void setOnInitialized(void (*callback)())
 #endif
 
 #ifdef DEVILUTIONX_LIBRETRO
+static void PrepareSnapshotGame()
+{
+	UiDestroy();
+	CalcViewportGeometry();
+	cineflag = false;
+	InitCursor();
+#ifdef _DEBUG
+	LoadDebugGFX();
+#endif
+	InitMonsterHealthBar();
+	InitXPBar();
+	gmenu_init_menu();
+	sgnTimeoutCurs = CURSOR_NONE;
+	sgbMouseDown = CLICK_NONE;
+	LastMouseButtonAction = MouseActionType::None;
+	music_stop();
+}
+
+bool RetroCoreRunPassiveView()
+{
+	if (!RetroRuntimeReadOnly()) return false;
+	PrepareSnapshotGame();
+	bool worldReady = false;
+	while (!RetroCoreIsUnloading()) {
+		worldReady = RetroRuntimeApplyViewFrame();
+		if (!worldReady) {
+			RetroRuntimeWaitView();
+			continue;
+		}
+		// No GameLogic, native player join, packet turns or player actions run
+		// in this reader. The source supplies all state and recorded PCM.
+		SDL_Event event;
+		uint16_t modifiers;
+		while (FetchMessage(&event, &modifiers)) {
+			if (event.type == SDL_QUIT) return true;
+		}
+		gbActive = true;
+		if (!RetroRuntimePresentView()) {
+			RedrawEverything();
+			DrawAndBlit();
+		}
+	}
+	return true;
+}
+
 static int DiabloMainImpl(int argc, char **argv)
 #else
 int DiabloMain(int argc, char **argv)
@@ -2612,7 +2660,30 @@ int DiabloMain(int argc, char **argv)
 	SaveOptions();
 
 	DiabloSplash();
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroCoreRunPassiveView()) return 0;
+	RetroRuntimeAllowMenuLoad();
+	for (;;) {
+		try {
+			mainmenu_loop();
+			break;
+		} catch (const RetroCoreLoadState &) {
+			// A libretro state can be loaded directly from the title/hero menu.
+			// Unwind those UI stacks before rebuilding the world, then enter the
+			// existing game loop without creating a hero or loading a disk save.
+			PrepareSnapshotGame();
+			RetroRuntimeLoadBootstrap();
+			RunGameLoop(WM_DIABLOADGAME, true);
+			NetClose();
+			UnloadFonts();
+			SNetDestroy();
+			if (!gbRunGameResult) break;
+			UiInitialize();
+		}
+	}
+#else
 	mainmenu_loop();
+#endif
 #ifndef DEVILUTIONX_LIBRETRO
 	DiabloDeinit();
 #endif
@@ -2791,6 +2862,22 @@ void diablo_pause_game()
 
 bool GameWasAlreadyPaused = false;
 bool MinimizePaused = false;
+
+#ifdef DEVILUTIONX_LIBRETRO
+std::array<int32_t, 4> CaptureDiabloSnapshotRuntime()
+{
+	return { gbGameLoopStartup ? 1 : 0, sgnTimeoutCurs,
+		GameWasAlreadyPaused ? 1 : 0, MinimizePaused ? 1 : 0 };
+}
+
+void RestoreDiabloSnapshotRuntime(const std::array<int32_t, 4> &state)
+{
+	gbGameLoopStartup = state[0] != 0;
+	sgnTimeoutCurs = state[1];
+	GameWasAlreadyPaused = state[2] != 0;
+	MinimizePaused = state[3] != 0;
+}
+#endif
 
 bool diablo_is_focused()
 {

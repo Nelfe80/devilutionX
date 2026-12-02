@@ -674,4 +674,12 @@ void lighting_color_cycling()
 	}
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+bool CaptureVisionDirty()
+{
+	return UpdateVision;
+}
+void RestoreVisionDirty(bool dirty) { UpdateVision = dirty; }
+#endif
+
 } // namespace devilution

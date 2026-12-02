@@ -4764,6 +4764,32 @@ bool CornerStoneStruct::isAvailable()
 	return currlevel == 21 && !gbIsMultiplayer;
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+bool SnapshotItemCursorValid(unsigned cursor)
+{
+	return cursor < std::size(ItemCAnimTbl);
+}
+
+std::vector<ItemGetRecordStruct> CaptureItemGetRecords()
+{
+	std::vector<ItemGetRecordStruct> result(itemrecord, itemrecord + gnNumGetRecords);
+	const uint32_t now = SDL_GetTicks();
+	for (auto &entry : result)
+		entry.dwTimestamp = now - entry.dwTimestamp;
+	return result;
+}
+void RestoreItemGetRecords(const std::vector<ItemGetRecordStruct> &records)
+{
+	assert(records.size() <= MAXITEMS);
+	gnNumGetRecords = static_cast<int>(records.size());
+	const uint32_t now = SDL_GetTicks();
+	for (size_t i = 0; i < records.size(); ++i) {
+		itemrecord[i] = records[i];
+		itemrecord[i].dwTimestamp = now - records[i].dwTimestamp;
+	}
+}
+#endif
+
 void initItemGetRecords()
 {
 	memset(itemrecord, 0, sizeof(itemrecord));

@@ -4,6 +4,7 @@
  * Interface of functionality for handling quests.
  */
 #pragma once
+#include <array>
 
 #include <cstdint>
 
@@ -142,5 +143,10 @@ bool UseMultiplayerQuests();
 
 /* rdata */
 extern QuestData QuestsData[];
+
+#ifdef DEVILUTIONX_LIBRETRO
+std::array<int32_t, MAXQUESTS + 7> CaptureQuestRuntime();
+void RestoreQuestRuntime(const std::array<int32_t, MAXQUESTS + 7> &state);
+#endif
 
 } // namespace devilution

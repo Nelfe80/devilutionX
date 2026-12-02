@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -75,5 +76,9 @@ void FreeHalfSizeItemSprites();
 
 /** Returns the width and height for an inventory index. */
 Size GetInvItemSize(int cursId);
+
+#ifdef DEVILUTIONX_LIBRETRO
+size_t GetNumInvItems();
+#endif
 
 } // namespace devilution

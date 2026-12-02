@@ -255,7 +255,23 @@ void RunSession()
 		Check(session.Join(i) == static_cast<int>(i), "guest joins assigned Diablo slot independently of frontend ID");
 		Check(CreateEvents[i] == 1 && ReceivedGameInfo[i].dwSeed == 123456 && ReceivedGameInfo[i].nTickRate == 20, "native create event supplies host world/settings to guest");
 	}
-	Check(!session.transport[0].Connected(1234), "fifth frontend cannot enter four-player session");
+	Check(session.transport[0].Connected(1234), "fifth physical connection may negotiate observer role");
+	{
+		RetroNetTransport extra;
+		extra.Start(1234);
+		packet_factory factory;
+		auto request = factory.make_packet<PT_JOIN_REQUEST>(PLR_BROADCAST, PLR_MASTER, cookie_t { 123 }, buffer_t {});
+		Check(request.has_value() && extra.Queue(extra.State().generation, 0, 0, (*request)->Data()), "fifth native join queued");
+		for (const auto &packet : extra.TakeOutgoing(extra.State().generation))
+			Check(session.transport[0].Receive(packet.wire.data(), packet.wire.size(), 1234), "fifth join reaches role-aware provider");
+		Check(session.provider[0]->poll().has_value(), "full game remains healthy");
+		bool rejected = false;
+		for (const auto &packet : session.transport[0].TakeOutgoing(session.transport[0].State().generation)) {
+			if (packet.destination == 1234)
+				rejected = packet.wire[4] == static_cast<unsigned char>(RetroPacketKind::Reject) && packet.wire.back() == 1;
+		}
+		Check(rejected && session.transport[0].CheckpointState().playerMask == 15, "fifth native hero refused without changing four-player quorum");
+	}
 	for (unsigned i = 0; i < 4; ++i) {
 		const auto checkpoint = session.transport[i].CheckpointState();
 		Check(checkpoint.joined && checkpoint.localSlot == i && checkpoint.playerMask == 15 && checkpoint.epoch == session.epoch, "checkpoint roster contains four authenticated native seats");
@@ -380,7 +396,7 @@ void RunSession()
 	session.transport[2].Start(session.ids[2]);
 	Check(session.transport[0].Connected(session.ids[2]), "physical endpoint may reconnect");
 	session.transport[0].SetCheckpointRosterLocked(true);
-	Check(!session.transport[0].Connected(40), "checkpoint lock rejects new physical participant");
+	Check(session.transport[0].Connected(40), "locked native roster still admits physical observer negotiation");
 	session.ResetProvider(2);
 	Check(session.Join(2) == -1, "checkpoint lock rejects native rejoin on existing room connection");
 	session.transport[0].SetCheckpointRosterLocked(false);

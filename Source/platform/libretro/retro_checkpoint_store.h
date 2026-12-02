@@ -12,9 +12,9 @@ namespace devilution::checkpoint {
 using Bytes = std::vector<uint8_t>;
 using Digest = std::array<uint8_t, 32>;
 using Id = std::array<uint8_t, 16>;
-constexpr uint32_t FormatVersion = 2;
+constexpr uint32_t FormatVersion = 3;
 constexpr size_t MaxFileSize = 32 * 1024 * 1024;
-constexpr char BuildIdentity[] = "d24bfccda69f1245ca85b355f4e1037db1613e15:nelfeplay-town-checkpoint-2";
+constexpr char BuildIdentity[] = "d24bfccda69f1245ca85b355f4e1037db1613e15:nelfeplay-engine-snapshot-3";
 
 struct Writer {
 	Bytes data;

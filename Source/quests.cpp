@@ -970,4 +970,33 @@ bool Quest::IsAvailable()
 	return true;
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+std::array<int32_t, MAXQUESTS + 7> CaptureQuestRuntime()
+{
+	std::array<int32_t, MAXQUESTS + 7> state {};
+	state[0] = WaterDone;
+	state[1] = EncounteredQuestCount;
+	state[2] = FirstFinishedQuest;
+	state[3] = SelectedQuest;
+	state[4] = FinishedQuestOffset;
+	state[5] = ListYOffset;
+	state[6] = LineSpacing;
+	for (unsigned i = 0; i < MAXQUESTS; ++i)
+		state[7 + i] = EncounteredQuests[i];
+	return state;
+}
+void RestoreQuestRuntime(const std::array<int32_t, MAXQUESTS + 7> &state)
+{
+	WaterDone = state[0];
+	EncounteredQuestCount = state[1];
+	FirstFinishedQuest = state[2];
+	SelectedQuest = state[3];
+	FinishedQuestOffset = state[4];
+	ListYOffset = state[5];
+	LineSpacing = state[6];
+	for (unsigned i = 0; i < MAXQUESTS; ++i)
+		EncounteredQuests[i] = static_cast<quest_id>(state[7 + i]);
+}
+#endif
+
 } // namespace devilution

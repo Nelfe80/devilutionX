@@ -1,0 +1,218 @@
+{
+  "status": "passed",
+  "core_sha256": "d235107df8efa1ed88ee8451dc1b9071120aea5fa7e06ae44bcb3df5ec7815a7",
+  "state_sha256": "b9ffdb9509bcb49424c4c2407eba5558aeedcdf39677805ad450a2112339f51b",
+  "fresh_save_directory": true,
+  "restored": {
+    "valid": true,
+    "abi_version": 3,
+    "flags": 1,
+    "local_player": 0,
+    "active_mask": 1,
+    "frame": 120,
+    "players": [
+      {
+        "name": "NelfeSolo",
+        "active": 1,
+        "level": 1,
+        "dungeon": 1,
+        "class": 0,
+        "x": 82,
+        "y": 58,
+        "hp": 3956,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      }
+    ],
+    "checkpoint": {
+      "status": 0,
+      "target_tick": 0,
+      "id": "",
+      "completed_generation": 0,
+      "game_tick": 1125
+    },
+    "world": {
+      "inventory": 313236916,
+      "ground_count": 4,
+      "ground_items": 2585215812,
+      "gold": 100,
+      "stash_gold": 0,
+      "stash_count": 0,
+      "stash_items": 2166136261,
+      "vendors": 3557709640,
+      "experience": 88,
+      "quests": 2653976409
+    },
+    "session": {
+      "mode": 0,
+      "recording": 0,
+      "playback": 0,
+      "snapshot_count": 0,
+      "snapshot_bytes": 0,
+      "state_generation": 1
+    },
+    "combat": {
+      "active_monsters": 121,
+      "living_monsters": 120,
+      "monsters": 3677069791,
+      "missile_count": 0,
+      "missiles": 2166136261,
+      "current_level": 1
+    }
+  },
+  "after_running": {
+    "valid": true,
+    "abi_version": 3,
+    "flags": 1,
+    "local_player": 0,
+    "active_mask": 1,
+    "frame": 150,
+    "players": [
+      {
+        "name": "NelfeSolo",
+        "active": 1,
+        "level": 1,
+        "dungeon": 1,
+        "class": 0,
+        "x": 82,
+        "y": 58,
+        "hp": 3956,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      }
+    ],
+    "checkpoint": {
+      "status": 0,
+      "target_tick": 0,
+      "id": "",
+      "completed_generation": 0,
+      "game_tick": 1135
+    },
+    "world": {
+      "inventory": 313236916,
+      "ground_count": 4,
+      "ground_items": 2585215812,
+      "gold": 100,
+      "stash_gold": 0,
+      "stash_count": 0,
+      "stash_items": 2166136261,
+      "vendors": 3557709640,
+      "experience": 88,
+      "quests": 2653976409
+    },
+    "session": {
+      "mode": 0,
+      "recording": 0,
+      "playback": 0,
+      "snapshot_count": 0,
+      "snapshot_bytes": 0,
+      "state_generation": 1
+    },
+    "combat": {
+      "active_monsters": 121,
+      "living_monsters": 120,
+      "monsters": 1064066371,
+      "missile_count": 0,
+      "missiles": 2166136261,
+      "current_level": 1
+    }
+  },
+  "frontend_journal": [
+    {
+      "op": "unserialize",
+      "frame": 0,
+      "size": 33554544,
+      "sha256": "b9ffdb9509bcb49424c4c2407eba5558aeedcdf39677805ad450a2112339f51b",
+      "success": false,
+      "seconds": 0.015600666999944224
+    },
+    {
+      "op": "unserialize",
+      "frame": 120,
+      "size": 33554544,
+      "sha256": "b9ffdb9509bcb49424c4c2407eba5558aeedcdf39677805ad450a2112339f51b",
+      "success": true,
+      "seconds": 0.20866472099987732
+    }
+  ]
+}

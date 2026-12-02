@@ -1,0 +1,128 @@
+{
+  "status": "passed",
+  "frontend": "minimal ctypes frontend (not RetroArch)",
+  "content": "spawn.mpq",
+  "core_sha256": "f01dc9378cdc68066161ddf63326f193262fb9ec2abd5d94ed79d91d41b9bc69",
+  "core_name": "DevilutionX NelfePlay",
+  "core_version": "1.6.0-dev-nelfeplay.3",
+  "exports": 25,
+  "video_frames": 174,
+  "serialize_capacity": 33554544,
+  "runtime_platform": "posix",
+  "nonblack_frames": 169,
+  "audio_frames": 127890,
+  "nonzero_audio_batches": 45,
+  "unload_seconds": 0.0004,
+  "frame_hashes": {
+    "menu": "8a02a1c8c9c5689091f9d6b6b270bf17641f6e00a1a9c7a28406a972a75e6034",
+    "down": "d92fcedb89a7268bb5fff649a87720fa5d08e540018d6487d7d63b68312b85c8",
+    "confirm": "c3ab6c81923fffd0387e77956729cdf4434fd0a512dbfabe052a65a641888b60"
+  },
+  "telemetry": {
+    "valid": true,
+    "abi_version": 3,
+    "flags": 0,
+    "local_player": 0,
+    "active_mask": 0,
+    "frame": 173,
+    "players": [
+      {
+        "name": "",
+        "active": 0,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      }
+    ],
+    "checkpoint": {
+      "status": 0,
+      "target_tick": 0,
+      "id": "",
+      "completed_generation": 0,
+      "game_tick": 0
+    },
+    "world": {
+      "inventory": 0,
+      "ground_count": 0,
+      "ground_items": 0,
+      "gold": 0,
+      "stash_gold": 0,
+      "stash_count": 0,
+      "stash_items": 0,
+      "vendors": 0,
+      "experience": 0,
+      "quests": 0
+    },
+    "session": {
+      "mode": 0,
+      "recording": 0,
+      "playback": 0,
+      "snapshot_count": 0,
+      "snapshot_bytes": 0,
+      "state_generation": 0
+    },
+    "combat": {
+      "active_monsters": 0,
+      "living_monsters": 0,
+      "monsters": 0,
+      "missile_count": 0,
+      "missiles": 0,
+      "current_level": 0
+    }
+  },
+  "messages": [
+    "Select your DIABDAT.MPQ (or the official spawn.mpq demo).",
+    "The selected MPQ has an unsupported or damaged header.",
+    "Restart RetroArch to load another DevilutionX session; in-process engine reload is not supported."
+  ],
+  "limitations": [
+    "Frame changes plus screenshots require visual review to prove menu selection.",
+    "No RetroArch lobby, relay or multiplayer game test in this smoke check.",
+    "The runtime_platform field identifies the executing Python ABI; Wine is not native Windows."
+  ]
+}

@@ -415,4 +415,14 @@ bool Joystick::IsPressedOnAnyJoystick(ControllerButton button)
 	return false;
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+void Joystick::ResetSnapshotState()
+{
+	for (auto &joystick : joysticks_) {
+		joystick.hatState_.fill({ false, false });
+		joystick.lockHatState_ = false;
+	}
+}
+#endif
+
 } // namespace devilution

@@ -15,6 +15,7 @@
 #ifndef USE_SDL1
 #include "controls/devices/game_controller.h"
 #endif
+#include "controls/devices/joystick.h"
 #include "controls/game_controls.h"
 #include "controls/touch/gamepad.h"
 #include "cursor.h"
@@ -34,6 +35,7 @@
 #include "panels/spell_list.hpp"
 #include "panels/ui_panels.hpp"
 #include "qol/chatlog.h"
+#include "qol/itemlabels.h"
 #include "qol/stash.h"
 #include "stores.h"
 #include "towners.h"
@@ -1403,6 +1405,14 @@ struct RightStickAccumulator {
 	float hiresDY;
 };
 
+RightStickAccumulator &GetRightStickAccumulator()
+{
+	static RightStickAccumulator accumulator;
+	return accumulator;
+}
+
+int LastMouseSetTick = 0;
+
 bool IsStickMovementSignificant()
 {
 	return leftStickX >= 0.5 || leftStickX <= -0.5
@@ -1656,7 +1666,7 @@ void ProcessGameAction(const GameAction &action)
 
 void HandleRightStickMotion()
 {
-	static RightStickAccumulator acc;
+	RightStickAccumulator &acc = GetRightStickAccumulator();
 	// deadzone is handled in ScaleJoystickAxes() already
 	if (rightStickX == 0 && rightStickY == 0) {
 		acc.Clear();
@@ -1683,15 +1693,14 @@ void HandleRightStickMotion()
 		// We avoid calling `SetCursorPos` within the same SDL tick because
 		// that can cause all stick motion events to arrive before all
 		// cursor position events.
-		static int lastMouseSetTick = 0;
 		const int now = SDL_GetTicks();
-		if (now - lastMouseSetTick > 0) {
+		if (now - LastMouseSetTick > 0) {
 			ResetCursor();
 			SetCursorPos({ x, y });
 			LogControlDeviceAndModeChange(ControlDevice, ControlTypes::KeyboardAndMouse);
 
 			ControlMode = ControlTypes::KeyboardAndMouse;
-			lastMouseSetTick = now;
+			LastMouseSetTick = now;
 		}
 	}
 }
@@ -1712,6 +1721,49 @@ void FocusOnInventory()
 }
 
 bool PointAndClickState = false;
+
+#ifdef DEVILUTIONX_LIBRETRO
+void ResetSnapshotInputState()
+{
+	// Keymapper stores no pressed-state table. Do not synthesize key releases:
+	// several bindings execute actions on release (including screenshots).
+	for (unsigned button = ControllerButton_NONE; button <= ControllerButton_BUTTON_DPAD_RIGHT; ++button)
+		sgOptions.Padmapper.ButtonReleased(static_cast<ControllerButton>(button), false);
+	ControllerActionHeld = GameActionType_NONE;
+	StandToggle = false;
+	PadMenuNavigatorActive = false;
+	PadHotspellMenuActive = false;
+	SuppressedButton = ControllerButton_NONE;
+	SimulatingMouseWithPadmapper = false;
+	leftStickX = leftStickY = rightStickX = rightStickY = 0;
+	leftStickXUnscaled = leftStickYUnscaled = rightStickXUnscaled = rightStickYUnscaled = 0;
+	leftStickNeedsScaling = rightStickNeedsScaling = false;
+	rightStickLastMove = 0;
+#ifndef USE_SDL1
+	GameController::ResetSnapshotState();
+#endif
+	Joystick::ResetSnapshotState();
+	VirtualGamepadState.Deactivate();
+	GetRightStickAccumulator() = RightStickAccumulator {};
+	LastMouseSetTick = 0;
+	AxisDirectionRepeater::ResetSnapshotRepeaters();
+	Slot = -1;
+	ActiveStashSlot = InvalidStashPoint;
+	PreviousInventoryColumn = -1;
+	BeltReturnsToStash = false;
+	pcurstrig = -1;
+	pcursmissile = nullptr;
+	pcursquest = Q_INVALID;
+	PointAndClickState = false;
+	sgbMouseDown = CLICK_NONE;
+	LastMouseButtonAction = MouseActionType::None;
+	std::fill(std::begin(chrbtn), std::end(chrbtn), false);
+	chrbtnactive = false;
+	lvlbtndown = false;
+	ClearPanBtn(); // Also clears private button latches; no release callbacks.
+	HighlightKeyPressed(false);
+}
+#endif
 
 void SetPointAndClick(bool value)
 {

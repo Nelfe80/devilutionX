@@ -19,6 +19,11 @@ extern EventHandler CurrentEventHandler;
 
 EventHandler SetEventHandler(EventHandler NewProc);
 
+#ifdef DEVILUTIONX_LIBRETRO
+// Snapshot loading pumps events but must not execute button-release callbacks.
+EventHandler ExchangeSnapshotEventHandler(EventHandler handler);
+#endif
+
 bool FetchMessage(SDL_Event *event, uint16_t *modState);
 
 void HandleMessage(const SDL_Event &event, uint16_t modState);

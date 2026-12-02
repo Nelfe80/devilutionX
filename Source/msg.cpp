@@ -2723,7 +2723,7 @@ TCmdPItem ReadCheckpointItem(DeltaCheckpointReader &in)
 	return item;
 }
 
-CheckpointDeltaState ReadCheckpointDelta(std::span<const std::byte> bytes)
+CheckpointDeltaState ReadCheckpointDelta(std::span<const std::byte> bytes, uint8_t expectedFlags = CheckpointDeltaFlags())
 {
 	DeltaCheckpointReader in(bytes);
 	for (char ch : std::string_view("NPDL"))
@@ -2732,7 +2732,7 @@ CheckpointDeltaState ReadCheckpointDelta(std::span<const std::byte> bytes)
 	for (uint16_t expected : { uint16_t(NUMLEVELS), uint16_t(SL_LAST), uint16_t(MAXITEMS), uint16_t(MaxMonsters),
 	         uint16_t(MAXOBJECTS), uint16_t(DMAXX), uint16_t(DMAXY), uint16_t(MAXPORTAL), uint16_t(MAXQUESTS) })
 		DeltaCheckpointReader::Require(in.U16() == expected, "Checkpoint delta engine dimensions do not match.");
-	DeltaCheckpointReader::Require(in.U8() == CheckpointDeltaFlags() && in.U8() == 0, "Checkpoint delta game mode does not match.");
+	DeltaCheckpointReader::Require(in.U8() == expectedFlags && in.U8() == 0, "Checkpoint delta game mode does not match.");
 
 	CheckpointDeltaState state;
 	const uint16_t levelCount = in.U16();
@@ -2981,6 +2981,19 @@ bool ValidateMultiplayerDelta(std::span<const std::byte> bytes, std::string &err
 {
 	try {
 		(void)ReadCheckpointDelta(bytes);
+		error.clear();
+		return true;
+	} catch (const std::exception &exception) {
+		error = exception.what();
+		return false;
+	}
+}
+
+bool ValidateMultiplayerDeltaForMode(std::span<const std::byte> bytes, bool multiplayerQuests, std::string &error)
+{
+	try {
+		const uint8_t flags = (gbIsHellfire ? 1U : 0U) | (gbIsSpawn ? 2U : 0U) | (multiplayerQuests ? 4U : 0U);
+		(void)ReadCheckpointDelta(bytes, flags);
 		error.clear();
 		return true;
 	} catch (const std::exception &exception) {

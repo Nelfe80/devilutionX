@@ -38,8 +38,16 @@ public:
 	}
 
 	AxisDirection Get(AxisDirection axisDirection);
+#ifdef DEVILUTIONX_LIBRETRO
+	// Invalidate held-direction repeat timers without running a UI action.
+	static void ResetSnapshotRepeaters();
+#endif
 
 private:
+#ifdef DEVILUTIONX_LIBRETRO
+	static uint32_t snapshotGeneration_;
+	uint32_t lastSnapshotGeneration_ = 0;
+#endif
 	int last_left_;
 	int last_right_;
 	int last_up_;

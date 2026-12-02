@@ -20,6 +20,9 @@ class Joystick {
 	static std::vector<Joystick> joysticks_;
 
 public:
+#ifdef DEVILUTIONX_LIBRETRO
+	static void ResetSnapshotState();
+#endif
 	static void Add(int deviceIndex);
 	static void Remove(SDL_JoystickID instanceId);
 	static Joystick *Get(SDL_JoystickID instanceId);

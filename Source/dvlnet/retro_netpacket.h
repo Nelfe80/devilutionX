@@ -3,7 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -11,14 +13,16 @@ namespace devilution::net {
 
 // The engine protocol is intentionally distinct from the standalone TCP and
 // ZeroTier protocols. All peers must load the same NelfePlay core build.
-inline constexpr char RetroNetProtocolVersion[] = "nelfeplay-devilutionx-2";
+inline constexpr char RetroNetProtocolVersion[] = "nelfeplay-devilutionx-3";
 inline constexpr std::size_t RetroNetMaxPlayers = 4;
+inline constexpr std::size_t RetroNetMaxObservers = 4;
 inline constexpr std::size_t RetroNetHeaderSize = 12;
 inline constexpr std::size_t RetroNetMaxPayload = 65536 - RetroNetHeaderSize;
 
 enum class RetroPacketKind : std::uint8_t { Data = 1,
 	Reject = 2,
-	Control = 3 };
+	Control = 3,
+	World = 4 };
 
 inline constexpr std::uint8_t CheckpointBroadcast = 0xFF;
 inline constexpr std::size_t CheckpointControlMaxBytes = 4096;
@@ -110,6 +114,16 @@ public:
 	std::vector<CheckpointControl> TakeCheckpointControls();
 	void SetCheckpointRosterLocked(bool locked);
 	bool CheckpointRosterLocked() const;
+	// Observer traffic has separate bounded queues. A stalled observer never
+	// invalidates reliable gameplay packets or consumes a native player seat.
+	bool QueueWorld(std::uint64_t generation, std::uint16_t destination, const std::vector<unsigned char> &data);
+	bool TakeWorldIncoming(std::uint64_t generation, RetroNetEvent &event);
+	bool WorldPeerHealthy(std::uint16_t client) const;
+	bool MarkObserver(std::uint16_t client);
+	bool IsObserver(std::uint16_t client) const;
+	bool MarkPlayer(std::uint8_t slot, std::uint16_t client);
+	void RemovePlayer(std::uint8_t slot);
+	std::optional<std::uint16_t> PlayerEndpoint(std::uint8_t slot) const;
 
 private:
 	void ClearQueues();
@@ -127,6 +141,13 @@ private:
 	std::deque<CheckpointControlRequest> checkpointRequests_;
 	std::vector<CheckpointControl> checkpointEvents_;
 	bool checkpointRosterLocked_ = false;
+	std::deque<RetroNetEvent> worldIncoming_;
+	std::deque<RetroNetOutbound> worldOutgoing_;
+	std::size_t worldIncomingBytes_ = 0;
+	std::size_t worldOutgoingBytes_ = 0;
+	std::set<std::uint16_t> observers_;
+	std::set<std::uint16_t> worldFailed_;
+	std::map<std::uint8_t, std::uint16_t> playerEndpoints_;
 };
 
 // These callbacks are called ONLY on the RetroArch thread. The engine can use

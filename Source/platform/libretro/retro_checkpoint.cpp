@@ -1,5 +1,5 @@
-// NelfePlay coordinated campaign checkpoints. Intentionally restricted to an
-// idle, complete party in town; this is not a RetroArch serialize/rollback API.
+// NelfePlay coordinated complete engine snapshots. The party is frozen at a
+// common game tick before any snapshot is published or restored.
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_checkpoint_store.h"
 
@@ -76,7 +76,7 @@ uint32_t Status = 0, StatusTick = 0, Generation = 0;
 std::array<uint32_t, 4> Offers {};
 Digest LocalPart {}, ManifestHash {};
 Bytes RestoreMetadata;
-Bytes RestoreDelta;
+Bytes RestoreEngine;
 
 uint8_t CurrentMask()
 {
@@ -110,24 +110,12 @@ std::array<Identity, 4> Identities()
 
 uint8_t CurrentMode() { return (gbIsSpawn ? 1 : 0) | (gbIsHellfire ? 2 : 0); }
 
-bool TownIdle()
+bool WorldReady()
 {
-	if (!gbRunGame || !gbIsMultiplayer || MyPlayer == nullptr || currlevel != 0 || setlevel
-	    || leveltype != DTYPE_TOWN || gbBufferMsgs != 0 || gbGameDestroyed)
+	if (!gbRunGame || !gbIsMultiplayer || MyPlayer == nullptr || gbGameDestroyed || gbBufferMsgs != 0)
 		return false;
-	if (invflag || gmenu_is_active() || stextflag != TalkID::None || IsStashOpen || IsWithdrawGoldOpen || dropGoldFlag || talkflag)
-		return false;
-	for (const auto &player : Players) {
-		if (!player.plractive) continue;
-		if (player.plrlevel != 0 || player._pLvlChanging || player._pmode != PM_STAND
-		    || player._pHitPoints <= 0 || !player.HoldItem.isEmpty()
-		    || player.walkpath[0] != WALK_NONE || player.destAction != ACTION_NONE)
-			return false;
-	}
-	for (const auto &missile : Missiles)
-		if (missile._mitype != MissileID::TownPortal)
-			return false;
-	return true;
+	std::string reason;
+	return EngineSnapshotReady(reason);
 }
 
 void ValidateParty(const Manifest &manifest)
@@ -142,8 +130,8 @@ void ValidateParty(const Manifest &manifest)
 		throw std::runtime_error("Select the checkpoint's characters in the same player seats.");
 	if (manifest.mode != CurrentMode() || manifest.content != Content || manifest.build != CurrentBuild())
 		throw std::runtime_error("Checkpoint content, game mode or core release differs.");
-	if (!TownIdle())
-		throw std::runtime_error("Everyone must be alive and idle in town, with inventory, shops and menus closed.");
+	if (!WorldReady())
+		throw std::runtime_error("Wait until level transitions and player joins have finished before saving the group.");
 }
 
 Bytes Message(Op op, const Bytes &payload = {})
@@ -277,11 +265,8 @@ void ValidateBundle()
 	const auto metadata = ParseMetadata(RestoreMetadata);
 	if (metadata.game.fullQuests != sgGameInitInfo.fullQuests)
 		throw std::runtime_error("Create the new game with the same multiplayer quest mode as the checkpoint.");
-	RestoreDelta = ReadFile(directory / "delta.bin", 1024 * 1024);
-	std::string error;
-	if (!ValidateMultiplayerDelta(std::span<const std::byte>(reinterpret_cast<const std::byte *>(RestoreDelta.data()), RestoreDelta.size()), error))
-		throw std::runtime_error(error);
-	pfile_validate_checkpoint((directory / "native.sv").string());
+	RestoreEngine = ReadFile(directory / "engine.bin");
+	ValidateEngineSnapshot(std::span<const std::byte>(reinterpret_cast<const std::byte *>(RestoreEngine.data()), RestoreEngine.size()));
 }
 
 void StageSnapshot()
@@ -294,10 +279,8 @@ void StageSnapshot()
 	// This checked write catches a missing/unwritable volume before entering the
 	// native MPQ writer. A failed stage never changes a previous commit marker.
 	WriteFile(staging / "metadata.bin", Metadata());
-	pfile_write_checkpoint((staging / "native.sv").string());
-	SyncFile(staging / "native.sv");
-	const auto delta = CaptureMultiplayerDelta();
-	WriteFile(staging / "delta.bin", Bytes(reinterpret_cast<const uint8_t *>(delta.data()), reinterpret_cast<const uint8_t *>(delta.data()) + delta.size()));
+	const auto snapshot = CaptureEngineSnapshot();
+	WriteFile(staging / "engine.bin", Bytes(reinterpret_cast<const uint8_t *>(snapshot.data()), reinterpret_cast<const uint8_t *>(snapshot.data()) + snapshot.size()));
 	LocalPart = BundleDigest(staging);
 	CommitDirectory(staging, directory);
 	// Re-open every file at its final, immutable location before PREPARED.
@@ -308,31 +291,15 @@ void ApplySnapshot()
 {
 	ValidateBundle();
 	const auto values = ParseMetadata(RestoreMetadata);
-	const auto delta = std::span<const std::byte>(reinterpret_cast<const std::byte *>(RestoreDelta.data()), RestoreDelta.size());
-	std::string error;
 	Applying = true;
-	Applied = true; // Any failure from here closes the session without native saves.
+	Applied = true; // An incomplete restore never persists ordinary heroes.
 	Status = 5;
-	sgGameInitInfo = values.game;
-	gnTickDelay = 1000 / sgGameInitInfo.nTickRate;
-	if (!RestoreMultiplayerDelta(delta, error)) throw std::runtime_error(error);
-	struct ArchiveRoute {
-		ArchiveRoute(const std::string &path) { pfile_set_checkpoint_read_path(path); }
-		~ArchiveRoute() { pfile_set_checkpoint_read_path({}); }
-	} route((SeatDirectory(Root, Common.id, Seat) / "native.sv").string());
-	LoadGame(false);
-	LoadCheckpointPlayers();
-	LoadHotkeys();
-	LoadStash();
-	LoadCheckpointStores();
-	if (!RestoreMultiplayerDelta(delta, error)) throw std::runtime_error(error);
-	DeltaSyncJunk();
-	SetRndSeed(values.random);
-	sgdwGameLoops = values.tick;
+	RestoreEngineSnapshot(std::span<const std::byte>(reinterpret_cast<const std::byte *>(RestoreEngine.data()), RestoreEngine.size()));
+	if (sgdwGameLoops != values.tick || GetLCGEngineState() != values.random)
+		throw std::runtime_error("The restored engine tick or random generator differs from its manifest.");
 	StatusTick = values.tick;
-	LastMouseButtonAction = MouseActionType::None;
 	Applying = false;
-	if (!TownIdle()) throw std::runtime_error("The restored group is not at a valid town checkpoint.");
+	if (!WorldReady()) throw std::runtime_error("The restored group contains an unfinished level transition.");
 }
 
 void BeginLocal(Action action, const Id &transaction, const Manifest &manifest)
@@ -357,7 +324,7 @@ void BeginLocal(Action action, const Id &transaction, const Manifest &manifest)
 	LastMouseButtonAction = MouseActionType::None;
 	sgOptions.Padmapper.ReleaseAllActiveButtons();
 	if (Operation == Action::Resume) ValidateBundle();
-	RetroCoreNotify(Operation == Action::Save ? "Coordinating group checkpoint: waiting for the town barrier..." : "Verifying the group checkpoint before restoring...");
+	RetroCoreNotify(Operation == Action::Save ? "Coordinating group checkpoint: waiting for the shared tick barrier..." : "Verifying the group checkpoint before restoring...");
 }
 
 void StartRequest(bool resume)
@@ -450,11 +417,11 @@ void DrainedLocal()
 	// this ordinary thread hand-off as a failed checkpoint.
 	if (queue.nativeMessages != 0 || queue.inboundMessages != 0 || queue.outboundMessages != 0 || queue.pendingLifecycle != 0)
 		return;
-	const bool townIdle = TownIdle();
+	const bool worldReady = WorldReady();
 	const bool messagesIdle = multi_checkpoint_messages_idle();
-	if (!townIdle || !messagesIdle)
-		throw std::runtime_error("The group has pending actions or item transfers; wait in town and retry (town="
-		    + std::to_string(townIdle) + ", commands=" + std::to_string(messagesIdle) + ").");
+	if (!worldReady || !messagesIdle)
+		throw std::runtime_error("The group has a pending transition or item transfer; wait briefly and retry (world="
+		    + std::to_string(worldReady) + ", commands=" + std::to_string(messagesIdle) + ").");
 	if (Operation == Action::Save)
 		StageSnapshot();
 	else
@@ -578,12 +545,17 @@ void RetroCheckpointConfigure(const std::string &savePath, const std::vector<std
 void RetroCheckpointRequest(bool resume) { Request.store(resume ? 2 : 1); }
 bool RetroCheckpointInputBlocked() { return State != Phase::Idle; }
 bool RetroCheckpointFrozen() { return State == Phase::Frozen || State == Phase::Draining || State == Phase::Prepared || State == Phase::Acknowledged; }
-bool RetroCheckpointApplying() { return Applying; }
-bool RetroCheckpointMayPersistCharacters() { return !Applied && !Applying && !(Operation == Action::Resume && State != Phase::Idle); }
+bool RetroCheckpointApplying() { return Applying || RetroCoreStateApplying(); }
+bool RetroCheckpointMayPersistCharacters() { return !RetroCoreReadOnly() && !RetroCoreStateApplying() && !Applied && !Applying && !(Operation == Action::Resume && State != Phase::Idle); }
 uint32_t RetroCheckpointStatus() { return Status; }
 uint32_t RetroCheckpointTick() { return StatusTick; }
 uint32_t RetroCheckpointGeneration() { return Generation; }
 std::string RetroCheckpointId() { return Status == 0 ? std::string() : Hex(Common.id); }
+std::array<uint8_t, 32> RetroCheckpointContentHash()
+{
+	EnsureContent();
+	return Content;
+}
 
 void RetroCheckpointUpdate()
 {
@@ -611,7 +583,7 @@ void RetroCheckpointUpdate()
 		if (!peers.joined || peers.playerMask != Common.playerMask || CurrentMask() != Common.playerMask)
 			throw std::runtime_error("The party changed during the checkpoint operation.");
 		if (SDL_GetTicks() - Started > 120000) throw std::runtime_error("Timed out waiting for all participants; the previous checkpoint remains selected.");
-		if (State == Phase::Preparing && !SentOffer && sgdwGameLoops - PrepareTick >= 16 && TownIdle() && multi_checkpoint_messages_idle()) {
+		if (State == Phase::Preparing && !SentOffer && sgdwGameLoops - PrepareTick >= 2 && WorldReady() && multi_checkpoint_messages_idle()) {
 			SentOffer = true;
 			if (Seat == 0) {
 				Offered |= 1;
@@ -625,7 +597,7 @@ void RetroCheckpointUpdate()
 		if (State == Phase::Draining) DrainedLocal();
 		if (Seat != 0) return;
 		if (State == Phase::Preparing && Offered == Common.playerMask) {
-			Target = std::max(sgdwGameLoops, *std::max_element(Offers.begin(), Offers.end())) + 64;
+			Target = std::max(sgdwGameLoops, *std::max_element(Offers.begin(), Offers.end())) + 12;
 			if (Operation == Action::Save) Common.tick = Target;
 			StatusTick = Target;
 			State = Phase::Armed;
@@ -659,7 +631,7 @@ void RetroCheckpointAfterGameTick()
 {
 	if (State != Phase::Armed || sgdwGameLoops < Target) return;
 	try {
-		if (sgdwGameLoops != Target || !TownIdle()) throw std::runtime_error("The party could not stop together at a safe town checkpoint.");
+		if (sgdwGameLoops != Target || !WorldReady()) throw std::runtime_error("The party entered a level transition before the shared snapshot barrier.");
 		State = Phase::Frozen;
 		Status = 2;
 		Writer w;

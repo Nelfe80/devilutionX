@@ -1,0 +1,1151 @@
+{
+  "status": "passed",
+  "core_sha256": "4a7d6df5027ff1befb25bd9778cc41f4da634ddf2e75125a31cc5eabc524356a",
+  "content": "spawn.mpq",
+  "native_save_source": null,
+  "frontend": "minimal ctypes frontend; public solo libretro state API; no Netpacket session",
+  "first_capture": {
+    "state": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 1,
+      "local_player": 0,
+      "active_mask": 1,
+      "frame": 371,
+      "players": [
+        {
+          "name": "NelfeSolo",
+          "active": 1,
+          "level": 1,
+          "dungeon": 0,
+          "class": 0,
+          "x": 75,
+          "y": 68,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "",
+          "active": 0,
+          "level": 0,
+          "dungeon": 0,
+          "class": 0,
+          "x": 0,
+          "y": 0,
+          "hp": 0,
+          "max_hp": 0,
+          "mana": 0,
+          "max_mana": 0
+        },
+        {
+          "name": "",
+          "active": 0,
+          "level": 0,
+          "dungeon": 0,
+          "class": 0,
+          "x": 0,
+          "y": 0,
+          "hp": 0,
+          "max_hp": 0,
+          "mana": 0,
+          "max_mana": 0
+        },
+        {
+          "name": "",
+          "active": 0,
+          "level": 0,
+          "dungeon": 0,
+          "class": 0,
+          "x": 0,
+          "y": 0,
+          "hp": 0,
+          "max_hp": 0,
+          "mana": 0,
+          "max_mana": 0
+        }
+      ],
+      "checkpoint": {
+        "status": 0,
+        "target_tick": 0,
+        "id": "",
+        "completed_generation": 0,
+        "game_tick": 11
+      },
+      "world": {
+        "inventory": 313236916,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3557709640,
+        "experience": 0,
+        "quests": 2653976409
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 0
+      },
+      "combat": {
+        "active_monsters": 0,
+        "living_monsters": 0,
+        "monsters": 2166136261,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 0
+      }
+    },
+    "sha256": "e28f91004d228f0cbe844136bf4436a59195606f4e201d265bcf071382f64757",
+    "size": 33554544
+  },
+  "first_round_trip": true,
+  "invalid_states": {
+    "cases": 3,
+    "all_rejected": true,
+    "live_state_unchanged": true
+  },
+  "move_before_restore": {
+    "direction": "right",
+    "before": {
+      "name": "NelfeSolo",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 75,
+      "y": 68,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    },
+    "after": {
+      "name": "NelfeSolo",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 77,
+      "y": 66,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    }
+  },
+  "rewind": {
+    "capture_count": 6,
+    "restored_ticks": [
+      57,
+      49,
+      39,
+      31,
+      24,
+      17
+    ],
+    "all_public_states_match": true,
+    "scope": "solo libretro rewind call sequence, not RetroArch UI"
+  },
+  "cathedral_route": [
+    {
+      "buttons": [
+        "right"
+      ],
+      "frames": 120,
+      "position": [
+        77,
+        66
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "up"
+      ],
+      "frames": 240,
+      "position": [
+        72,
+        61
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "left"
+      ],
+      "frames": 240,
+      "position": [
+        63,
+        70
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "up"
+      ],
+      "frames": 300,
+      "position": [
+        56,
+        63
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "left"
+      ],
+      "frames": 120,
+      "position": [
+        52,
+        67
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "up"
+      ],
+      "frames": 360,
+      "position": [
+        42,
+        59
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "up",
+        "right"
+      ],
+      "frames": 180,
+      "position": [
+        42,
+        52
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "up"
+      ],
+      "frames": 480,
+      "position": [
+        31,
+        39
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "up",
+        "left"
+      ],
+      "frames": 150,
+      "position": [
+        25,
+        39
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "up"
+      ],
+      "frames": 180,
+      "position": [
+        24,
+        39
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "up",
+        "right"
+      ],
+      "frames": 280,
+      "position": [
+        24,
+        30
+      ],
+      "dungeon": 0
+    },
+    {
+      "buttons": [
+        "right"
+      ],
+      "frames": 24,
+      "position": [
+        25,
+        30
+      ],
+      "dungeon": 0
+    },
+    {
+      "op": "entered_cathedral",
+      "state": {
+        "valid": true,
+        "abi_version": 3,
+        "flags": 1,
+        "local_player": 0,
+        "active_mask": 1,
+        "frame": 3494,
+        "players": [
+          {
+            "name": "NelfeSolo",
+            "active": 1,
+            "level": 1,
+            "dungeon": 1,
+            "class": 0,
+            "x": 87,
+            "y": 46,
+            "hp": 4480,
+            "max_hp": 4480,
+            "mana": 640,
+            "max_mana": 640
+          },
+          {
+            "name": "",
+            "active": 0,
+            "level": 0,
+            "dungeon": 0,
+            "class": 0,
+            "x": 0,
+            "y": 0,
+            "hp": 0,
+            "max_hp": 0,
+            "mana": 0,
+            "max_mana": 0
+          },
+          {
+            "name": "",
+            "active": 0,
+            "level": 0,
+            "dungeon": 0,
+            "class": 0,
+            "x": 0,
+            "y": 0,
+            "hp": 0,
+            "max_hp": 0,
+            "mana": 0,
+            "max_mana": 0
+          },
+          {
+            "name": "",
+            "active": 0,
+            "level": 0,
+            "dungeon": 0,
+            "class": 0,
+            "x": 0,
+            "y": 0,
+            "hp": 0,
+            "max_hp": 0,
+            "mana": 0,
+            "max_mana": 0
+          }
+        ],
+        "checkpoint": {
+          "status": 0,
+          "target_tick": 0,
+          "id": "",
+          "completed_generation": 0,
+          "game_tick": 956
+        },
+        "world": {
+          "inventory": 313236916,
+          "ground_count": 3,
+          "ground_items": 3305548469,
+          "gold": 100,
+          "stash_gold": 0,
+          "stash_count": 0,
+          "stash_items": 2166136261,
+          "vendors": 3557709640,
+          "experience": 0,
+          "quests": 2653976409
+        },
+        "session": {
+          "mode": 0,
+          "recording": 0,
+          "playback": 0,
+          "snapshot_count": 0,
+          "snapshot_bytes": 0,
+          "state_generation": 9
+        },
+        "combat": {
+          "active_monsters": 121,
+          "living_monsters": 121,
+          "monsters": 550503352,
+          "missile_count": 0,
+          "missiles": 2166136261,
+          "current_level": 1
+        }
+      }
+    }
+  ],
+  "dungeon_capture": {
+    "state": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 1,
+      "local_player": 0,
+      "active_mask": 1,
+      "frame": 3494,
+      "players": [
+        {
+          "name": "NelfeSolo",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 87,
+          "y": 46,
+          "hp": 4480,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "",
+          "active": 0,
+          "level": 0,
+          "dungeon": 0,
+          "class": 0,
+          "x": 0,
+          "y": 0,
+          "hp": 0,
+          "max_hp": 0,
+          "mana": 0,
+          "max_mana": 0
+        },
+        {
+          "name": "",
+          "active": 0,
+          "level": 0,
+          "dungeon": 0,
+          "class": 0,
+          "x": 0,
+          "y": 0,
+          "hp": 0,
+          "max_hp": 0,
+          "mana": 0,
+          "max_mana": 0
+        },
+        {
+          "name": "",
+          "active": 0,
+          "level": 0,
+          "dungeon": 0,
+          "class": 0,
+          "x": 0,
+          "y": 0,
+          "hp": 0,
+          "max_hp": 0,
+          "mana": 0,
+          "max_mana": 0
+        }
+      ],
+      "checkpoint": {
+        "status": 0,
+        "target_tick": 0,
+        "id": "",
+        "completed_generation": 0,
+        "game_tick": 956
+      },
+      "world": {
+        "inventory": 313236916,
+        "ground_count": 3,
+        "ground_items": 3305548469,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3557709640,
+        "experience": 0,
+        "quests": 2653976409
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 9
+      },
+      "combat": {
+        "active_monsters": 121,
+        "living_monsters": 121,
+        "monsters": 550503352,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 1
+      }
+    },
+    "sha256": "1d40b2a899b1f633a49008d0eed88f57433e93941ccd3e7c5b43de89b4f11b58",
+    "size": 33554544
+  },
+  "cross_level_round_trip": true,
+  "combat_path": [
+    {
+      "direction": "left",
+      "player": {
+        "name": "NelfeSolo",
+        "active": 1,
+        "level": 1,
+        "dungeon": 1,
+        "class": 0,
+        "x": 83,
+        "y": 51,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      "experience": 0
+    },
+    {
+      "direction": "down",
+      "player": {
+        "name": "NelfeSolo",
+        "active": 1,
+        "level": 1,
+        "dungeon": 1,
+        "class": 0,
+        "x": 82,
+        "y": 58,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      "experience": 0
+    }
+  ],
+  "combat_capture": {
+    "state": {
+      "valid": true,
+      "abi_version": 3,
+      "flags": 1,
+      "local_player": 0,
+      "active_mask": 1,
+      "frame": 3990,
+      "players": [
+        {
+          "name": "NelfeSolo",
+          "active": 1,
+          "level": 1,
+          "dungeon": 1,
+          "class": 0,
+          "x": 82,
+          "y": 58,
+          "hp": 3956,
+          "max_hp": 4480,
+          "mana": 640,
+          "max_mana": 640
+        },
+        {
+          "name": "",
+          "active": 0,
+          "level": 0,
+          "dungeon": 0,
+          "class": 0,
+          "x": 0,
+          "y": 0,
+          "hp": 0,
+          "max_hp": 0,
+          "mana": 0,
+          "max_mana": 0
+        },
+        {
+          "name": "",
+          "active": 0,
+          "level": 0,
+          "dungeon": 0,
+          "class": 0,
+          "x": 0,
+          "y": 0,
+          "hp": 0,
+          "max_hp": 0,
+          "mana": 0,
+          "max_mana": 0
+        },
+        {
+          "name": "",
+          "active": 0,
+          "level": 0,
+          "dungeon": 0,
+          "class": 0,
+          "x": 0,
+          "y": 0,
+          "hp": 0,
+          "max_hp": 0,
+          "mana": 0,
+          "max_mana": 0
+        }
+      ],
+      "checkpoint": {
+        "status": 0,
+        "target_tick": 0,
+        "id": "",
+        "completed_generation": 0,
+        "game_tick": 1125
+      },
+      "world": {
+        "inventory": 313236916,
+        "ground_count": 4,
+        "ground_items": 2585215812,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3557709640,
+        "experience": 88,
+        "quests": 2653976409
+      },
+      "session": {
+        "mode": 0,
+        "recording": 0,
+        "playback": 0,
+        "snapshot_count": 0,
+        "snapshot_bytes": 0,
+        "state_generation": 11
+      },
+      "combat": {
+        "active_monsters": 121,
+        "living_monsters": 120,
+        "monsters": 3677069791,
+        "missile_count": 0,
+        "missiles": 2166136261,
+        "current_level": 1
+      }
+    },
+    "sha256": "b9ffdb9509bcb49424c4c2407eba5558aeedcdf39677805ad450a2112339f51b",
+    "size": 33554544
+  },
+  "after_enemy_defeated": {
+    "valid": true,
+    "abi_version": 3,
+    "flags": 1,
+    "local_player": 0,
+    "active_mask": 1,
+    "frame": 4113,
+    "players": [
+      {
+        "name": "NelfeSolo",
+        "active": 1,
+        "level": 1,
+        "dungeon": 1,
+        "class": 0,
+        "x": 82,
+        "y": 58,
+        "hp": 3708,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      },
+      {
+        "name": "",
+        "active": 0,
+        "level": 0,
+        "dungeon": 0,
+        "class": 0,
+        "x": 0,
+        "y": 0,
+        "hp": 0,
+        "max_hp": 0,
+        "mana": 0,
+        "max_mana": 0
+      }
+    ],
+    "checkpoint": {
+      "status": 0,
+      "target_tick": 0,
+      "id": "",
+      "completed_generation": 0,
+      "game_tick": 1168
+    },
+    "world": {
+      "inventory": 313236916,
+      "ground_count": 5,
+      "ground_items": 2723185987,
+      "gold": 100,
+      "stash_gold": 0,
+      "stash_count": 0,
+      "stash_items": 2166136261,
+      "vendors": 3557709640,
+      "experience": 187,
+      "quests": 2653976409
+    },
+    "session": {
+      "mode": 0,
+      "recording": 0,
+      "playback": 0,
+      "snapshot_count": 0,
+      "snapshot_bytes": 0,
+      "state_generation": 11
+    },
+    "combat": {
+      "active_monsters": 120,
+      "living_monsters": 119,
+      "monsters": 2544234388,
+      "missile_count": 0,
+      "missiles": 2166136261,
+      "current_level": 1
+    }
+  },
+  "combat_restored_exactly": true,
+  "restored_game_advances": true,
+  "frontend_journal": [
+    {
+      "op": "buttons",
+      "frame": 120,
+      "buttons": [
+        0
+      ],
+      "frames": 4
+    },
+    {
+      "op": "buttons",
+      "frame": 128,
+      "buttons": [
+        0
+      ],
+      "frames": 4
+    },
+    {
+      "op": "buttons",
+      "frame": 204,
+      "buttons": [
+        0
+      ],
+      "frames": 4
+    },
+    {
+      "op": "buttons",
+      "frame": 212,
+      "buttons": [
+        0
+      ],
+      "frames": 4
+    },
+    {
+      "op": "serialize",
+      "frame": 370,
+      "size": 33554544,
+      "success": true,
+      "seconds": 0.004890530000011495
+    },
+    {
+      "op": "unserialize",
+      "frame": 370,
+      "size": 33554544,
+      "sha256": "e28f91004d228f0cbe844136bf4436a59195606f4e201d265bcf071382f64757",
+      "success": true,
+      "seconds": 0.20479848500008302
+    },
+    {
+      "op": "unserialize",
+      "frame": 370,
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "success": false,
+      "seconds": 2.6418999823363265e-05
+    },
+    {
+      "op": "unserialize",
+      "frame": 370,
+      "size": 31,
+      "sha256": "77c222a31ff47458c18ee6669b2476d81e9e0d5dadd5d2730e98333e79869b57",
+      "success": false,
+      "seconds": 2.864999714802252e-06
+    },
+    {
+      "op": "unserialize",
+      "frame": 370,
+      "size": 33554544,
+      "sha256": "18d2947d65e19ee375d2a95630641dae1ac9b1d5017046d762af7ebabff823c7",
+      "success": false,
+      "seconds": 0.11571777100016334
+    },
+    {
+      "op": "buttons",
+      "frame": 370,
+      "buttons": [
+        7
+      ],
+      "frames": 30
+    },
+    {
+      "op": "unserialize",
+      "frame": 419,
+      "size": 33554544,
+      "sha256": "e28f91004d228f0cbe844136bf4436a59195606f4e201d265bcf071382f64757",
+      "success": true,
+      "seconds": 0.04172526699994705
+    },
+    {
+      "op": "buttons",
+      "frame": 419,
+      "buttons": [
+        6
+      ],
+      "frames": 12
+    },
+    {
+      "op": "serialize",
+      "frame": 431,
+      "size": 33554544,
+      "success": true,
+      "seconds": 0.003848430999823904
+    },
+    {
+      "op": "buttons",
+      "frame": 437,
+      "buttons": [
+        7
+      ],
+      "frames": 12
+    },
+    {
+      "op": "serialize",
+      "frame": 449,
+      "size": 33554544,
+      "success": true,
+      "seconds": 0.0023380049997285823
+    },
+    {
+      "op": "buttons",
+      "frame": 455,
+      "buttons": [
+        6
+      ],
+      "frames": 12
+    },
+    {
+      "op": "serialize",
+      "frame": 467,
+      "size": 33554544,
+      "success": true,
+      "seconds": 0.0023432840002897137
+    },
+    {
+      "op": "buttons",
+      "frame": 473,
+      "buttons": [
+        7
+      ],
+      "frames": 12
+    },
+    {
+      "op": "serialize",
+      "frame": 485,
+      "size": 33554544,
+      "success": true,
+      "seconds": 0.002529770000364806
+    },
+    {
+      "op": "buttons",
+      "frame": 491,
+      "buttons": [
+        6
+      ],
+      "frames": 12
+    },
+    {
+      "op": "serialize",
+      "frame": 503,
+      "size": 33554544,
+      "success": true,
+      "seconds": 0.0024652849997437443
+    },
+    {
+      "op": "buttons",
+      "frame": 509,
+      "buttons": [
+        7
+      ],
+      "frames": 12
+    },
+    {
+      "op": "serialize",
+      "frame": 521,
+      "size": 33554544,
+      "success": true,
+      "seconds": 0.0023845639998398838
+    },
+    {
+      "op": "unserialize",
+      "frame": 527,
+      "size": 33554544,
+      "sha256": "5c704f82ff200bbd8f3f917935d9226a1dddc47b552199d2aad4b10f190e1154",
+      "success": true,
+      "seconds": 0.11930543100015711
+    },
+    {
+      "op": "unserialize",
+      "frame": 527,
+      "size": 33554544,
+      "sha256": "bd00dda978f68248e38d3bd819d84afa68462a9a7edeb5bd1783aca3e9cfcd48",
+      "success": true,
+      "seconds": 0.041303478999907384
+    },
+    {
+      "op": "unserialize",
+      "frame": 527,
+      "size": 33554544,
+      "sha256": "5649488df7af336fbfcf26754bd1f8d98def71410f79c2b39c0959fac6d8e347",
+      "success": true,
+      "seconds": 0.03902597299975241
+    },
+    {
+      "op": "unserialize",
+      "frame": 527,
+      "size": 33554544,
+      "sha256": "3baa99c787e2d890e2aa02a4931e4b7b540fd0904f19558c9f6496ef3226f9c4",
+      "success": true,
+      "seconds": 0.03867106600000625
+    },
+    {
+      "op": "unserialize",
+      "frame": 527,
+      "size": 33554544,
+      "sha256": "be3edb2db8a56b609044ee028429f8308b0095f35dc8285316052aae88ec184a",
+      "success": true,
+      "seconds": 0.0387494820001848
+    },
+    {
+      "op": "unserialize",
+      "frame": 527,
+      "size": 33554544,
+      "sha256": "db40e2d6421197359fb2fe38986a96a1d2bcc0e8aef8b319453edff93983c0a6",
+      "success": true,
+      "seconds": 0.039917919999879814
+    },
+    {
+      "op": "unserialize",
+      "frame": 527,
+      "size": 33554544,
+      "sha256": "e28f91004d228f0cbe844136bf4436a59195606f4e201d265bcf071382f64757",
+      "success": true,
+      "seconds": 0.03917413299996042
+    },
+    {
+      "op": "buttons",
+      "frame": 527,
+      "buttons": [
+        7
+      ],
+      "frames": 120
+    },
+    {
+      "op": "buttons",
+      "frame": 651,
+      "buttons": [
+        4
+      ],
+      "frames": 240
+    },
+    {
+      "op": "buttons",
+      "frame": 895,
+      "buttons": [
+        6
+      ],
+      "frames": 240
+    },
+    {
+      "op": "buttons",
+      "frame": 1139,
+      "buttons": [
+        4
+      ],
+      "frames": 300
+    },
+    {
+      "op": "buttons",
+      "frame": 1443,
+      "buttons": [
+        6
+      ],
+      "frames": 120
+    },
+    {
+      "op": "buttons",
+      "frame": 1567,
+      "buttons": [
+        4
+      ],
+      "frames": 360
+    },
+    {
+      "op": "buttons",
+      "frame": 1931,
+      "buttons": [
+        4,
+        7
+      ],
+      "frames": 180
+    },
+    {
+      "op": "buttons",
+      "frame": 2115,
+      "buttons": [
+        4
+      ],
+      "frames": 480
+    },
+    {
+      "op": "buttons",
+      "frame": 2599,
+      "buttons": [
+        4,
+        6
+      ],
+      "frames": 150
+    },
+    {
+      "op": "buttons",
+      "frame": 2753,
+      "buttons": [
+        4
+      ],
+      "frames": 180
+    },
+    {
+      "op": "buttons",
+      "frame": 2937,
+      "buttons": [
+        4,
+        7
+      ],
+      "frames": 280
+    },
+    {
+      "op": "buttons",
+      "frame": 3221,
+      "buttons": [
+        7
+      ],
+      "frames": 24
+    },
+    {
+      "op": "buttons",
+      "frame": 3294,
+      "buttons": [
+        9
+      ],
+      "frames": 4
+    },
+    {
+      "op": "serialize",
+      "frame": 3494,
+      "size": 33554544,
+      "success": true,
+      "seconds": 0.0032972510002764466
+    },
+    {
+      "op": "unserialize",
+      "frame": 3494,
+      "size": 33554544,
+      "sha256": "e28f91004d228f0cbe844136bf4436a59195606f4e201d265bcf071382f64757",
+      "success": true,
+      "seconds": 0.2521680910003852
+    },
+    {
+      "op": "unserialize",
+      "frame": 3494,
+      "size": 33554544,
+      "sha256": "1d40b2a899b1f633a49008d0eed88f57433e93941ccd3e7c5b43de89b4f11b58",
+      "success": true,
+      "seconds": 0.14611856800001988
+    },
+    {
+      "op": "buttons",
+      "frame": 3494,
+      "buttons": [
+        6
+      ],
+      "frames": 120
+    },
+    {
+      "op": "buttons",
+      "frame": 3618,
+      "buttons": [
+        8
+      ],
+      "frames": 120
+    },
+    {
+      "op": "buttons",
+      "frame": 3742,
+      "buttons": [
+        5
+      ],
+      "frames": 120
+    },
+    {
+      "op": "buttons",
+      "frame": 3866,
+      "buttons": [
+        8
+      ],
+      "frames": 120
+    },
+    {
+      "op": "serialize",
+      "frame": 3990,
+      "size": 33554544,
+      "success": true,
+      "seconds": 0.0033312119999209244
+    },
+    {
+      "op": "buttons",
+      "frame": 3990,
+      "buttons": [
+        8
+      ],
+      "frames": 120
+    },
+    {
+      "op": "unserialize",
+      "frame": 4114,
+      "size": 33554544,
+      "sha256": "b9ffdb9509bcb49424c4c2407eba5558aeedcdf39677805ad450a2112339f51b",
+      "success": true,
+      "seconds": 0.05402742700016461
+    }
+  ]
+}

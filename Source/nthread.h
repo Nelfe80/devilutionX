@@ -40,4 +40,21 @@ bool nthread_has_500ms_passed(bool *drawGame = nullptr);
  */
 void nthread_UpdateProgressToNextGameTick();
 
+#ifdef DEVILUTIONX_LIBRETRO
+struct NthreadSnapshot {
+	uint8_t updateRate;
+	uint32_t turnsInTransit;
+	uint32_t largestMessage;
+	uint32_t normalMessage;
+	int32_t tickDelay;
+	int8_t syncCountdown;
+	int8_t packetCountdown;
+	uint32_t upperTurn;
+	bool inSync;
+	std::array<std::vector<std::byte>, MAX_PLRS> messages;
+};
+NthreadSnapshot CaptureNthreadSnapshot();
+void RestoreNthreadSnapshot(const NthreadSnapshot &state);
+#endif
+
 } // namespace devilution

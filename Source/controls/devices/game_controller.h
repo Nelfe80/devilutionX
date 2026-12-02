@@ -13,6 +13,9 @@ class GameController {
 	static std::vector<GameController> controllers_;
 
 public:
+#ifdef DEVILUTIONX_LIBRETRO
+	static void ResetSnapshotState();
+#endif
 	static void Add(int joystickIndex);
 	static void Remove(SDL_JoystickID instanceId);
 	static GameController *Get(SDL_JoystickID instanceId);

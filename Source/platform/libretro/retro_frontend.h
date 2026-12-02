@@ -21,7 +21,12 @@ void RetroCoreApplyOptions();
 void RetroCoreSdlReady();
 void RetroCorePollInput();
 void RetroCorePresent(SDL_Surface *surface);
+void RetroCoreStateRestored();
+void RetroCoreResetInputAfterState();
 void RetroCoreMixAudio(int16_t *samples, size_t frames);
 bool RetroCoreIsUnloading();
+bool RetroCoreStateApplying();
+bool RetroCoreReadOnly();
+bool RetroCoreRunPassiveView();
 
 } // namespace devilution

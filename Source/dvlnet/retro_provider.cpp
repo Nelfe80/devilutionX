@@ -1,5 +1,6 @@
 #include "dvlnet/retro_provider.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include <SDL.h>
@@ -81,6 +82,7 @@ int retro_provider::create(std::string /*address*/)
 	plr_self = 0;
 	clientByPlayer_[0] = 0;
 	playerMask_ = 1;
+	transport_.MarkPlayer(0, 0);
 	PublishCheckpointState();
 	if (!Connect(0).has_value())
 		return -1;
@@ -176,7 +178,7 @@ void retro_provider::Reject(std::uint16_t client, cookie_t cookie, unsigned char
 
 tl::expected<void, PacketError> retro_provider::HandleJoin(std::uint16_t client, packet &pkt)
 {
-	if (pkt.Source() != PLR_BROADCAST || pkt.Destination() != PLR_MASTER || !transport_.HasPeer(client))
+	if (pkt.Source() != PLR_BROADCAST || pkt.Destination() != PLR_MASTER || !transport_.HasPeer(client) || transport_.IsObserver(client))
 		return {};
 	auto cookie = pkt.Cookie();
 	auto info = pkt.Info();
@@ -210,6 +212,8 @@ tl::expected<void, PacketError> retro_provider::HandleJoin(std::uint16_t client,
 		Reject(client, *cookie, 1);
 		return {};
 	}
+	if (!transport_.MarkPlayer(slot, client))
+		return {};
 	playerByClient_[client] = slot;
 	clientByPlayer_[slot] = client;
 	joinCookies_[slot] = *cookie;
@@ -378,6 +382,7 @@ void retro_provider::DisconnectNet(plr_t player)
 	clientByPlayer_[player] = NoClient;
 	joinCookies_[player] = 0;
 	playerMask_ &= ~(1U << player);
+	transport_.RemovePlayer(player);
 	PublishCheckpointState();
 }
 
@@ -406,6 +411,10 @@ bool retro_provider::SNetLeaveGame(int type)
 		send(**disconnect);
 	transport_.PushCheckpointControl(generation_, epoch_, { CheckpointControl::Kind::SessionEnded, plr_self, {} });
 	joined_ = started_ = false;
+	if (host_) {
+		for (std::uint8_t slot = 0; slot < MAX_PLRS; ++slot)
+			transport_.RemovePlayer(slot);
+	}
 	plr_self = PLR_BROADCAST;
 	PublishCheckpointState();
 	return true;
@@ -423,11 +432,12 @@ void retro_provider::PumpCheckpointControl()
 
 tl::expected<void, PacketError> retro_provider::RouteControl(std::uint8_t sender, std::uint8_t destination, const buffer_t &bytes)
 {
-	buffer_t wire;
-	wire.reserve(bytes.size() + 2);
-	wire.push_back(sender);
-	wire.push_back(destination);
-	wire.insert(wire.end(), bytes.begin(), bytes.end());
+	if (bytes.size() > CheckpointControlMaxBytes)
+		return Fail("Checkpoint control data exceeds its size limit.");
+	buffer_t wire(bytes.size() + 2);
+	wire[0] = sender;
+	wire[1] = destination;
+	std::copy(bytes.begin(), bytes.end(), wire.begin() + 2);
 	for (plr_t player = 1; player < MAX_PLRS; ++player) {
 		if (player == sender || clientByPlayer_[player] == NoClient || (destination != CheckpointBroadcast && destination != player))
 			continue;

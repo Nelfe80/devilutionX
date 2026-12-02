@@ -10,6 +10,9 @@
 #include "lighting.h"
 #include "monster.h"
 #include "player.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "sync.h"
+#endif
 
 namespace devilution {
 
@@ -337,5 +340,26 @@ void sync_init()
 	sgnMonsters = 16 * MyPlayerId;
 	memset(sgwLRU, 255, sizeof(sgwLRU));
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+SnapshotSyncState CaptureSyncState()
+{
+	SnapshotSyncState result {};
+	std::copy(std::begin(sgnMonsterPriority), std::end(sgnMonsterPriority), result.priority.begin());
+	std::copy(std::begin(sgwLRU), std::end(sgwLRU), result.lru.begin());
+	result.monsters = static_cast<uint32_t>(sgnMonsters);
+	result.item = sgnSyncItem;
+	result.inventory = sgnSyncPInv;
+	return result;
+}
+void RestoreSyncState(const SnapshotSyncState &state)
+{
+	std::copy(state.priority.begin(), state.priority.end(), std::begin(sgnMonsterPriority));
+	std::copy(state.lru.begin(), state.lru.end(), std::begin(sgwLRU));
+	sgnMonsters = state.monsters;
+	sgnSyncItem = state.item;
+	sgnSyncPInv = state.inventory;
+}
+#endif
 
 } // namespace devilution

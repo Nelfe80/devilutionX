@@ -4,6 +4,7 @@
  * Interface of object functionality, interaction, spawning, loading, etc.
  */
 #pragma once
+#include <array>
 
 #include <cmath>
 #include <cstdint>
@@ -346,12 +347,17 @@ void DeltaSyncOpObject(Object &object);
 void DeltaSyncCloseObj(Object &object);
 void DeltaSyncBreakObj(Object &object);
 void SyncBreakObj(const Player &player, Object &object);
-void SyncObjectAnim(Object &object);
+void SyncObjectAnim(Object &object, bool syncWorld = true);
 /**
  * @brief Updates the text drawn in the info box to describe the given object
  * @param object The currently highlighted object
  */
 void GetObjectStr(const Object &object);
 void SyncNakrulRoom();
+
+#ifdef DEVILUTIONX_LIBRETRO
+std::array<int32_t, 4> CaptureObjectRuntime();
+void RestoreObjectRuntime(const std::array<int32_t, 4> &state);
+#endif
 
 } // namespace devilution

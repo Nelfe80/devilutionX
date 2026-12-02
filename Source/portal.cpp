@@ -186,4 +186,12 @@ bool PosOkPortal(int lvl, Point position)
 	return false;
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+uint32_t CapturePortalRuntime()
+{
+	return static_cast<uint32_t>(portalindex);
+}
+void RestorePortalRuntime(const uint32_t &state) { portalindex = state; }
+#endif
+
 } // namespace devilution

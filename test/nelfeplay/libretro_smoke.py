@@ -11,6 +11,7 @@ import argparse
 import ctypes as C
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -86,7 +87,8 @@ def write_png(path: Path, raw: bytes, width: int, height: int, pitch: int) -> No
 
 class Frontend:
     """One core instance per process; all frontend callbacks stay on this thread."""
-    def __init__(self, core: Path, content: Path, system_dir: Path, save_dir: Path, netplay: bool = True):
+    def __init__(self, core: Path, content: Path, system_dir: Path, save_dir: Path,
+                 netplay: bool = True, core_options: dict[str, str] | None = None):
         self.core_path = core.resolve()
         self.content = content.resolve()
         self.system_dir = system_dir.resolve()
@@ -98,6 +100,7 @@ class Frontend:
         self.content_bytes = str(self.content).encode()
         self.options = {b'devilutionx_nelfeplay_mode': b'diablo',
                         b'devilutionx_nelfeplay_netplay': b'enabled' if netplay else b'disabled'}
+        self.options.update({key.encode(): value.encode() for key, value in (core_options or {}).items()})
         self.options_changed = False
         self.main_thread = threading.get_ident()
         self.buttons: set[int] = set()
@@ -116,6 +119,9 @@ class Frontend:
         self.pixel_format = None
         self.packet_send = None
         self.packet_poll = None
+        self.closed = False
+        self.journal: list[dict] = []
+        self.frame_observer = None
         self.lib = C.CDLL(str(self.core_path))
         # Keep callbacks alive for as long as the native core can call them.
         self.callbacks = [EnvFn(self.environment), VideoFn(self.video), AudioFn(self.audio),
@@ -216,18 +222,53 @@ class Frontend:
         for _ in range(frames):
             before = time.monotonic()
             self.lib.retro_run()
+            if self.frame_observer is not None:
+                self.frame_observer(self.telemetry())
             if self.shutdown:
                 raise RuntimeError('Core requested shutdown: ' + '; '.join(self.messages))
             if realtime:
                 time.sleep(max(0, 1 / 60 - (time.monotonic() - before)))
 
     def press(self, button: int, frames: int = 4) -> None:
-        self.buttons.add(button)
-        self.run(frames)
-        self.buttons.discard(button)
-        self.run(4)
+        self.chord([button], frames)
+
+    def chord(self, buttons: list[int], frames: int = 4, release_frames: int = 4) -> None:
+        """Use ordinary simultaneous RetroPad inputs, including diagonal movement."""
+        self.journal.append({'op': 'buttons', 'frame': self.video_frames,
+                             'buttons': buttons, 'frames': frames})
+        previous = set(self.buttons)
+        self.buttons.update(buttons)
+        try:
+            self.run(frames)
+        finally:
+            self.buttons = previous
+        self.run(release_frames)
+
+    def serialize(self) -> bytes | None:
+        """Capture the full libretro state buffer, or None when capture is unavailable."""
+        capacity = self.lib.retro_serialize_size()
+        if capacity == 0:
+            return None
+        if capacity > 256 * 1024 * 1024:
+            raise RuntimeError(f'Unexpected serialize capacity: {capacity}')
+        buffer = C.create_string_buffer(capacity)
+        started = time.monotonic()
+        success = bool(self.lib.retro_serialize(buffer, capacity))
+        self.journal.append({'op': 'serialize', 'frame': self.video_frames, 'size': capacity,
+                             'success': success, 'seconds': time.monotonic() - started})
+        return buffer.raw if success else None
+
+    def unserialize(self, payload: bytes) -> bool:
+        buffer = C.create_string_buffer(payload) if payload else None
+        started = time.monotonic()
+        success = bool(self.lib.retro_unserialize(buffer, len(payload)))
+        self.journal.append({'op': 'unserialize', 'frame': self.video_frames,
+                             'size': len(payload), 'sha256': hashlib.sha256(payload).hexdigest(),
+                             'success': success, 'seconds': time.monotonic() - started})
+        return success
 
     def set_option(self, key: str, value: str) -> None:
+        self.journal.append({'op': 'option', 'frame': self.video_frames, 'key': key, 'value': value})
         self.options[key.encode()] = value.encode()
         self.options_changed = True
 
@@ -273,10 +314,10 @@ class Frontend:
                             'max_hp': struct.unpack_from('<I', memory, offset+44)[0],
                             'mana': struct.unpack_from('<I', memory, offset+48)[0],
                             'max_mana': struct.unpack_from('<I', memory, offset+52)[0]})
-        result = {'valid': (version, size) in ((1, 256), (2, 512)),
+        result = {'valid': (version, size) in ((1, 256), (2, 512), (3, 512)),
                   'abi_version': version, 'flags': flags, 'local_player': local,
                   'active_mask': mask, 'frame': frame, 'players': players}
-        if version == 2 and size == 512:
+        if version in (2, 3) and size == 512:
             result['checkpoint'] = {
                 'status': struct.unpack_from('<I', memory, 24)[0],
                 'target_tick': struct.unpack_from('<I', memory, 28)[0],
@@ -287,11 +328,59 @@ class Frontend:
             names = ('inventory', 'ground_count', 'ground_items', 'gold', 'stash_gold',
                      'stash_count', 'stash_items', 'vendors', 'experience', 'quests')
             result['world'] = dict(zip(names, struct.unpack_from('<10I', memory, 300)))
+        if version == 3 and size == 512:
+            names = ('mode', 'recording', 'playback', 'snapshot_count', 'snapshot_bytes', 'state_generation')
+            result['session'] = dict(zip(names, struct.unpack_from('<6I', memory, 340)))
+            names = ('active_monsters', 'living_monsters', 'monsters', 'missile_count', 'missiles', 'current_level')
+            result['combat'] = dict(zip(names, struct.unpack_from('<6I', memory, 364)))
         return result
 
     def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
         self.lib.retro_unload_game()
         self.lib.retro_deinit()
+
+
+def install_assets(assets: Path, system: Path) -> None:
+    """Prefer a link locally; copying also works for an ordinary Windows account."""
+    target = system / 'devilutionx' / 'assets'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        return
+    try:
+        target.symlink_to(assets.resolve(), target_is_directory=True)
+    except OSError:
+        shutil.copytree(assets.resolve(), target)
+
+
+def pe_exports(core: Path) -> set[str]:
+    """Read PE export names without needing binutils on the Windows test machine."""
+    data = core.read_bytes()
+    pe = struct.unpack_from('<I', data, 0x3c)[0]
+    if data[pe:pe+4] != b'PE\0\0':
+        raise ValueError('Not a PE binary')
+    sections, optional_size = struct.unpack_from('<H12xH', data, pe+6)
+    optional = pe+24
+    magic = struct.unpack_from('<H', data, optional)[0]
+    directory = optional + (112 if magic == 0x20b else 96)
+    export_rva = struct.unpack_from('<I', data, directory)[0]
+    table = optional + optional_size
+    def offset(rva):
+        for i in range(sections):
+            size, address, raw_size, raw = struct.unpack_from('<4I', data, table+40*i+8)
+            if address <= rva < address+max(size, raw_size):
+                return raw+rva-address
+        raise ValueError(f'Unmapped PE RVA: {rva}')
+    export = offset(export_rva)
+    name_count = struct.unpack_from('<I', data, export+24)[0]
+    names = offset(struct.unpack_from('<I', data, export+32)[0])
+    result = set()
+    for i in range(name_count):
+        name = offset(struct.unpack_from('<I', data, names+4*i)[0])
+        result.add(data[name:data.index(b'\0', name)].decode('ascii'))
+    return result
 
 
 def check_exports(core: Path) -> list[str]:
@@ -300,8 +389,11 @@ def check_exports(core: Path) -> list[str]:
         'set_input_state init deinit api_version get_system_info get_system_av_info '
         'set_controller_port_device reset run serialize_size serialize unserialize cheat_reset '
         'cheat_set load_game load_game_special unload_game get_region get_memory_data get_memory_size').split()}
-    result = subprocess.run(['nm', '-D', '--defined-only', str(core)], check=True, text=True, capture_output=True)
-    actual = {line.split()[-1].split('@@')[0] for line in result.stdout.splitlines() if line.split()}
+    if core.read_bytes()[:2] == b'MZ':
+        actual = pe_exports(core)
+    else:
+        result = subprocess.run(['nm', '-D', '--defined-only', str(core)], check=True, text=True, capture_output=True)
+        actual = {line.split()[-1].split('@@')[0] for line in result.stdout.splitlines() if line.split()}
     assert actual == expected, {'missing_exports': sorted(expected - actual), 'extra_exports': sorted(actual - expected)}
     return sorted(actual)
 
@@ -310,10 +402,7 @@ def smoke(args) -> dict:
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     system = out / 'system'
-    target = system / 'devilutionx' / 'assets'
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists():
-        target.symlink_to(args.assets.resolve(), target_is_directory=True)
+    install_assets(args.assets, system)
     exports = check_exports(args.core)
     frontend = Frontend(args.core, args.content, system, out / 'saves')
     try:
@@ -325,7 +414,7 @@ def smoke(args) -> dict:
         assert not frontend.load(corrupt), 'Zero-table MPQ that crashes libmpq was accepted'
         assert frontend.load(), frontend.messages
         assert frontend.net is not None and frontend.net.protocol_version, 'Netpacket interface not registered'
-        assert frontend.lib.retro_serialize_size() == 0
+        serialize_capacity = frontend.lib.retro_serialize_size()
         assert not frontend.lib.retro_serialize(None, 0)
         assert not frontend.lib.retro_unserialize(None, 0)
         frontend.run(args.frames)
@@ -362,13 +451,15 @@ def smoke(args) -> dict:
                 'content': args.content.name, 'core_sha256': hashlib.sha256(args.core.read_bytes()).hexdigest(),
                 'core_name': info.name.decode(), 'core_version': info.version.decode(),
                 'exports': len(exports), 'video_frames': frontend.video_frames,
+                'serialize_capacity': serialize_capacity, 'runtime_platform': os.name,
                 'nonblack_frames': frontend.nonblack_frames, 'audio_frames': frontend.audio_frames,
                 'nonzero_audio_batches': frontend.nonzero_audio_batches,
                 'unload_seconds': round(unload_seconds, 4),
                 'frame_hashes': {'menu': before, 'down': down, 'confirm': confirmed},
                 'telemetry': telemetry, 'messages': frontend.messages,
                 'limitations': ['Frame changes plus screenshots require visual review to prove menu selection.',
-                                'No RetroArch lobby, relay, Windows runtime or multiplayer game test in this smoke check.']}
+                                'No RetroArch lobby, relay or multiplayer game test in this smoke check.',
+                                'The runtime_platform field identifies the executing Python ABI; Wine is not native Windows.']}
     finally:
         frontend.close()
 

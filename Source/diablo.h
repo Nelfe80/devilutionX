@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #ifdef _DEBUG
@@ -16,6 +17,11 @@
 #include "utils/endian.hpp"
 
 namespace devilution {
+
+#ifdef DEVILUTIONX_LIBRETRO
+std::array<int32_t, 4> CaptureDiabloSnapshotRuntime();
+void RestoreDiabloSnapshotRuntime(const std::array<int32_t, 4> &state);
+#endif
 
 constexpr uint32_t GameIdDiabloFull = LoadBE32("DRTL");
 constexpr uint32_t GameIdDiabloSpawn = LoadBE32("DSHR");

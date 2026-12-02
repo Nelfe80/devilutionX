@@ -1,0 +1,1091 @@
+{
+  "status": "passed",
+  "core_sha256": "dd82064569df2fb20deccf7d3cada96c0c3eaeeae0f68dbd02273aa5e31aa028",
+  "frontend": "minimal ctypes frontend with reliable in-memory relay, not RetroArch",
+  "content": "spawn.mpq",
+  "initial_movements": [
+    {
+      "client": 0,
+      "slot": 0,
+      "direction": "right",
+      "before": [
+        75,
+        68
+      ],
+      "after": [
+        76,
+        67
+      ],
+      "all_observers_agree": true
+    },
+    {
+      "client": 7,
+      "slot": 1,
+      "direction": "right",
+      "before": [
+        77,
+        70
+      ],
+      "after": [
+        78,
+        69
+      ],
+      "all_observers_agree": true
+    },
+    {
+      "client": 222,
+      "slot": 2,
+      "direction": "right",
+      "before": [
+        75,
+        70
+      ],
+      "after": [
+        76,
+        69
+      ],
+      "all_observers_agree": true
+    },
+    {
+      "client": 50000,
+      "slot": 3,
+      "direction": "right",
+      "before": [
+        77,
+        68
+      ],
+      "after": [
+        78,
+        67
+      ],
+      "all_observers_agree": true
+    }
+  ],
+  "drop_before_save": {
+    "before": {
+      "0": {
+        "inventory": 2292814878,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2756461926,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 2181768934,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 789507007,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 4248805873,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3877832818,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 1102950973,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2887307875,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    },
+    "after": {
+      "0": {
+        "inventory": 202485114,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2756461926,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 2181768934,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 789507007,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 4248805873,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3877832818,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 1102950973,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2887307875,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    }
+  },
+  "save": {
+    "seconds": 1.448,
+    "id": "a85d89881aeb77bfa439fbe6a10e7016",
+    "peers": {
+      "0": {
+        "status": 4,
+        "target_tick": 311,
+        "id": "a85d89881aeb77bfa439fbe6a10e7016",
+        "completed_generation": 1,
+        "game_tick": 319
+      },
+      "222": {
+        "status": 4,
+        "target_tick": 311,
+        "id": "a85d89881aeb77bfa439fbe6a10e7016",
+        "completed_generation": 1,
+        "game_tick": 319
+      },
+      "50000": {
+        "status": 4,
+        "target_tick": 311,
+        "id": "a85d89881aeb77bfa439fbe6a10e7016",
+        "completed_generation": 1,
+        "game_tick": 319
+      },
+      "7": {
+        "status": 4,
+        "target_tick": 311,
+        "id": "a85d89881aeb77bfa439fbe6a10e7016",
+        "completed_generation": 1,
+        "game_tick": 319
+      }
+    },
+    "players": [
+      {
+        "name": "NelfeTest1",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 76,
+        "y": 67,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest2",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 78,
+        "y": 69,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest3",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 76,
+        "y": 69,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest4",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 78,
+        "y": 67,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      }
+    ],
+    "world": {
+      "0": {
+        "inventory": 202485114,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2756461926,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 2181768934,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 789507007,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 4248805873,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3877832818,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 1102950973,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2887307875,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    }
+  },
+  "files_after_save": {
+    "saves-0/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-0/engine.bin": {
+      "bytes": 439791,
+      "sha256": "bd6aabdf37ea66a205f7513f0da0b9674e73a3e388f6cc211cfcfca2e1074f86"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-0/manifest.bin": {
+      "bytes": 354,
+      "sha256": "6be23f9df79639cb35d975362e502d3d12ff3627e5ababc751d692f29b545471"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-0/metadata.bin": {
+      "bytes": 117,
+      "sha256": "ef5b131a61bf6c3dbdf84897aba75d025dec066ac701eea9ea8a51f2917e0d47"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/checkpoints/latest-seat-0": {
+      "bytes": 32,
+      "sha256": "cd2f7807cc02189ba3718f1a84caadac07077bcfae6be53b029c3782132e6ee5"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/diablo.ini": {
+      "bytes": 3742,
+      "sha256": "a8487162b93d9999cfdf5debe3b9614b815d9c33f13de79e32739d1b2d1c8273"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/share_0.sv": {
+      "bytes": 76354,
+      "sha256": "607cb4431bcbdbce6ae2bb992ed94d7db18347c384a3eb5ae3509b868b2c3051"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-1/engine.bin": {
+      "bytes": 439787,
+      "sha256": "b0e1bdaccf47815b37bba6ab74e2050687f4e3122479d94dfe9af1ff7c68a727"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-1/manifest.bin": {
+      "bytes": 354,
+      "sha256": "6be23f9df79639cb35d975362e502d3d12ff3627e5ababc751d692f29b545471"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-1/metadata.bin": {
+      "bytes": 117,
+      "sha256": "33a96dee6228bb793c3ff6cbc4464b8b18ad2d38dea428b67fb5698d925ef2d8"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/checkpoints/latest-seat-1": {
+      "bytes": 32,
+      "sha256": "cd2f7807cc02189ba3718f1a84caadac07077bcfae6be53b029c3782132e6ee5"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/diablo.ini": {
+      "bytes": 3742,
+      "sha256": "a8487162b93d9999cfdf5debe3b9614b815d9c33f13de79e32739d1b2d1c8273"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/share_0.sv": {
+      "bytes": 76361,
+      "sha256": "33609bb2e1f63ffccffbbe24a7a4f9087ee89d0d3e28b522d664340a88a9a5ee"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-2/engine.bin": {
+      "bytes": 439787,
+      "sha256": "6a23d2417869b5fc6b69ff3711e262d46f9687cb9cc4a77fec3f6a9e1fc927f3"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-2/manifest.bin": {
+      "bytes": 354,
+      "sha256": "6be23f9df79639cb35d975362e502d3d12ff3627e5ababc751d692f29b545471"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-2/metadata.bin": {
+      "bytes": 117,
+      "sha256": "15f028efd6f4c8c4744286f3fd6d09d445c76314e8ba99f957c7943b093fea2e"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/checkpoints/latest-seat-2": {
+      "bytes": 32,
+      "sha256": "cd2f7807cc02189ba3718f1a84caadac07077bcfae6be53b029c3782132e6ee5"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/diablo.ini": {
+      "bytes": 3742,
+      "sha256": "a8487162b93d9999cfdf5debe3b9614b815d9c33f13de79e32739d1b2d1c8273"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/share_0.sv": {
+      "bytes": 76364,
+      "sha256": "8de05f5e95bdf43a46e1f8ce65143a8fae32d5d657c69f6076990ded056f0a47"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-3/engine.bin": {
+      "bytes": 439791,
+      "sha256": "2c509f50c7a490baba361effac3c0daee22f0ebc31b35a4156846abd400dd8eb"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-3/manifest.bin": {
+      "bytes": 354,
+      "sha256": "6be23f9df79639cb35d975362e502d3d12ff3627e5ababc751d692f29b545471"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-3/metadata.bin": {
+      "bytes": 117,
+      "sha256": "6030e37e4dcd78d3c23805b43603985d92ee7750f43f0bc7660df74050503696"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/checkpoints/latest-seat-3": {
+      "bytes": 32,
+      "sha256": "cd2f7807cc02189ba3718f1a84caadac07077bcfae6be53b029c3782132e6ee5"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/diablo.ini": {
+      "bytes": 3742,
+      "sha256": "a8487162b93d9999cfdf5debe3b9614b815d9c33f13de79e32739d1b2d1c8273"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/share_0.sv": {
+      "bytes": 76363,
+      "sha256": "4c412ba40c04f3eaac9317720c0bd614a77cb6cb220832e04454281050f177d2"
+    }
+  },
+  "pickup_after_save": {
+    "before": {
+      "0": {
+        "inventory": 202485114,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2756461926,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 2181768934,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 789507007,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 4248805873,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3877832818,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 1102950973,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2887307875,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    },
+    "after": {
+      "0": {
+        "inventory": 4044972598,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2756461926,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 2181768934,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 789507007,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 4248805873,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3877832818,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 1102950973,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2887307875,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    }
+  },
+  "changes_after_save": [
+    {
+      "client": 0,
+      "slot": 0,
+      "direction": "right",
+      "before": [
+        76,
+        67
+      ],
+      "after": [
+        77,
+        66
+      ],
+      "all_observers_agree": true
+    },
+    {
+      "client": 7,
+      "slot": 1,
+      "direction": "right",
+      "before": [
+        78,
+        69
+      ],
+      "after": [
+        78,
+        68
+      ],
+      "all_observers_agree": true
+    },
+    {
+      "client": 222,
+      "slot": 2,
+      "direction": "right",
+      "before": [
+        76,
+        69
+      ],
+      "after": [
+        77,
+        68
+      ],
+      "all_observers_agree": true
+    },
+    {
+      "client": 50000,
+      "slot": 3,
+      "direction": "down",
+      "before": [
+        78,
+        67
+      ],
+      "after": [
+        79,
+        68
+      ],
+      "all_observers_agree": true
+    }
+  ],
+  "first_shutdown": {
+    "seconds": 2.049,
+    "forced_terminations": [],
+    "exit_codes": {
+      "0": 0,
+      "7": 0,
+      "222": 0,
+      "50000": 0
+    }
+  },
+  "initial_screenshots": "/workspace/scratch/4df80be1a960/checkpoint-v3-town/run-1796241533150385045",
+  "before_resume": [
+    {
+      "name": "NelfeTest1",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 75,
+      "y": 68,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    },
+    {
+      "name": "NelfeTest2",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 77,
+      "y": 70,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    },
+    {
+      "name": "NelfeTest3",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 75,
+      "y": 70,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    },
+    {
+      "name": "NelfeTest4",
+      "active": 1,
+      "level": 1,
+      "dungeon": 0,
+      "class": 0,
+      "x": 77,
+      "y": 68,
+      "hp": 4480,
+      "max_hp": 4480,
+      "mana": 640,
+      "max_mana": 640
+    }
+  ],
+  "corrupt_bundle_rejection": {
+    "rejected_by_every_peer": true,
+    "generations_unchanged": true,
+    "live_player_and_world_state_unchanged": true,
+    "latest_markers_unchanged": true
+  },
+  "resume": {
+    "seconds": 1.71,
+    "id": "a85d89881aeb77bfa439fbe6a10e7016",
+    "peers": {
+      "0": {
+        "status": 6,
+        "target_tick": 311,
+        "id": "a85d89881aeb77bfa439fbe6a10e7016",
+        "completed_generation": 1,
+        "game_tick": 321
+      },
+      "1024": {
+        "status": 6,
+        "target_tick": 311,
+        "id": "a85d89881aeb77bfa439fbe6a10e7016",
+        "completed_generation": 1,
+        "game_tick": 321
+      },
+      "65534": {
+        "status": 6,
+        "target_tick": 311,
+        "id": "a85d89881aeb77bfa439fbe6a10e7016",
+        "completed_generation": 1,
+        "game_tick": 321
+      },
+      "23": {
+        "status": 6,
+        "target_tick": 311,
+        "id": "a85d89881aeb77bfa439fbe6a10e7016",
+        "completed_generation": 1,
+        "game_tick": 321
+      }
+    },
+    "players": [
+      {
+        "name": "NelfeTest1",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 76,
+        "y": 67,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest2",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 78,
+        "y": 69,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest3",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 76,
+        "y": 69,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      },
+      {
+        "name": "NelfeTest4",
+        "active": 1,
+        "level": 1,
+        "dungeon": 0,
+        "class": 0,
+        "x": 78,
+        "y": 67,
+        "hp": 4480,
+        "max_hp": 4480,
+        "mana": 640,
+        "max_mana": 640
+      }
+    ],
+    "world": {
+      "0": {
+        "inventory": 202485114,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2756461926,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 2181768934,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 789507007,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 4248805873,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3877832818,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 1102950973,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2887307875,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    }
+  },
+  "restored_player_state_matches": true,
+  "restored_inventory_ground_stash_vendors_quests_match": true,
+  "ticks_after_release": {
+    "0": 354,
+    "1024": 353,
+    "65534": 353,
+    "23": 353
+  },
+  "pickup_after_resume": {
+    "before": {
+      "0": {
+        "inventory": 202485114,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2756461926,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 2181768934,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 789507007,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 4248805873,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3877832818,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 1102950973,
+        "ground_count": 1,
+        "ground_items": 1542518293,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2887307875,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    },
+    "after": {
+      "0": {
+        "inventory": 4044972598,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2756461926,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "1": {
+        "inventory": 2181768934,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 789507007,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "2": {
+        "inventory": 4248805873,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 3877832818,
+        "experience": 0,
+        "quests": 3587288827
+      },
+      "3": {
+        "inventory": 1102950973,
+        "ground_count": 0,
+        "ground_items": 2166136261,
+        "gold": 100,
+        "stash_gold": 0,
+        "stash_count": 0,
+        "stash_items": 2166136261,
+        "vendors": 2887307875,
+        "experience": 0,
+        "quests": 3587288827
+      }
+    }
+  },
+  "post_resume_movements": [
+    {
+      "client": 0,
+      "slot": 0,
+      "direction": "right",
+      "before": [
+        76,
+        67
+      ],
+      "after": [
+        77,
+        66
+      ],
+      "all_observers_agree": true
+    },
+    {
+      "client": 1024,
+      "slot": 1,
+      "direction": "right",
+      "before": [
+        78,
+        69
+      ],
+      "after": [
+        78,
+        68
+      ],
+      "all_observers_agree": true
+    },
+    {
+      "client": 23,
+      "slot": 2,
+      "direction": "right",
+      "before": [
+        76,
+        69
+      ],
+      "after": [
+        77,
+        68
+      ],
+      "all_observers_agree": true
+    },
+    {
+      "client": 65534,
+      "slot": 3,
+      "direction": "down",
+      "before": [
+        78,
+        67
+      ],
+      "after": [
+        79,
+        68
+      ],
+      "all_observers_agree": true
+    }
+  ],
+  "second_shutdown": {
+    "seconds": 2.039,
+    "forced_terminations": [],
+    "exit_codes": {
+      "0": 0,
+      "1024": 0,
+      "23": 0,
+      "65534": 0
+    }
+  },
+  "resumed_screenshots": "/workspace/scratch/4df80be1a960/checkpoint-v3-town/run-1796241570325189665",
+  "files_after_resume": {
+    "saves-0/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-0/engine.bin": {
+      "bytes": 439791,
+      "sha256": "bd6aabdf37ea66a205f7513f0da0b9674e73a3e388f6cc211cfcfca2e1074f86"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-0/manifest.bin": {
+      "bytes": 354,
+      "sha256": "6be23f9df79639cb35d975362e502d3d12ff3627e5ababc751d692f29b545471"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-0/metadata.bin": {
+      "bytes": 117,
+      "sha256": "ef5b131a61bf6c3dbdf84897aba75d025dec066ac701eea9ea8a51f2917e0d47"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/checkpoints/latest-seat-0": {
+      "bytes": 32,
+      "sha256": "cd2f7807cc02189ba3718f1a84caadac07077bcfae6be53b029c3782132e6ee5"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/diablo.ini": {
+      "bytes": 3742,
+      "sha256": "a8487162b93d9999cfdf5debe3b9614b815d9c33f13de79e32739d1b2d1c8273"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/share_0.sv": {
+      "bytes": 76370,
+      "sha256": "ddffb296f24e4bdabc3cdf7f3762055b1f43d4954cbceca3977f35def9e422c6"
+    },
+    "saves-0/devilutionx-nelfeplay/diablo/stash_spawn.sv": {
+      "bytes": 65720,
+      "sha256": "af97d51f507c653f68fa1468c2565692f96ea7949679f988ab1e5323a4b8014d"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-1/engine.bin": {
+      "bytes": 439787,
+      "sha256": "b0e1bdaccf47815b37bba6ab74e2050687f4e3122479d94dfe9af1ff7c68a727"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-1/manifest.bin": {
+      "bytes": 354,
+      "sha256": "6be23f9df79639cb35d975362e502d3d12ff3627e5ababc751d692f29b545471"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-1/metadata.bin": {
+      "bytes": 117,
+      "sha256": "33a96dee6228bb793c3ff6cbc4464b8b18ad2d38dea428b67fb5698d925ef2d8"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/checkpoints/latest-seat-1": {
+      "bytes": 32,
+      "sha256": "cd2f7807cc02189ba3718f1a84caadac07077bcfae6be53b029c3782132e6ee5"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/diablo.ini": {
+      "bytes": 3742,
+      "sha256": "a8487162b93d9999cfdf5debe3b9614b815d9c33f13de79e32739d1b2d1c8273"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/share_0.sv": {
+      "bytes": 76361,
+      "sha256": "a8606093576cb7cb8e122bfb8567c54550c9a1dedba7d7ccc3a0311ae7fb5c85"
+    },
+    "saves-1/devilutionx-nelfeplay/diablo/stash_spawn.sv": {
+      "bytes": 65720,
+      "sha256": "af97d51f507c653f68fa1468c2565692f96ea7949679f988ab1e5323a4b8014d"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-2/engine.bin": {
+      "bytes": 439787,
+      "sha256": "6a23d2417869b5fc6b69ff3711e262d46f9687cb9cc4a77fec3f6a9e1fc927f3"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-2/manifest.bin": {
+      "bytes": 354,
+      "sha256": "6be23f9df79639cb35d975362e502d3d12ff3627e5ababc751d692f29b545471"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-2/metadata.bin": {
+      "bytes": 117,
+      "sha256": "15f028efd6f4c8c4744286f3fd6d09d445c76314e8ba99f957c7943b093fea2e"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/checkpoints/latest-seat-2": {
+      "bytes": 32,
+      "sha256": "cd2f7807cc02189ba3718f1a84caadac07077bcfae6be53b029c3782132e6ee5"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/diablo.ini": {
+      "bytes": 3742,
+      "sha256": "a8487162b93d9999cfdf5debe3b9614b815d9c33f13de79e32739d1b2d1c8273"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/share_0.sv": {
+      "bytes": 76364,
+      "sha256": "8331d6da165452a77ea74b7539f87c0f7eb7f0557156ab91132d6e65eb965edd"
+    },
+    "saves-2/devilutionx-nelfeplay/diablo/stash_spawn.sv": {
+      "bytes": 65720,
+      "sha256": "af97d51f507c653f68fa1468c2565692f96ea7949679f988ab1e5323a4b8014d"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-3/engine.bin": {
+      "bytes": 439791,
+      "sha256": "2c509f50c7a490baba361effac3c0daee22f0ebc31b35a4156846abd400dd8eb"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-3/manifest.bin": {
+      "bytes": 354,
+      "sha256": "6be23f9df79639cb35d975362e502d3d12ff3627e5ababc751d692f29b545471"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/checkpoints/a85d89881aeb77bfa439fbe6a10e7016/seat-3/metadata.bin": {
+      "bytes": 117,
+      "sha256": "6030e37e4dcd78d3c23805b43603985d92ee7750f43f0bc7660df74050503696"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/checkpoints/latest-seat-3": {
+      "bytes": 32,
+      "sha256": "cd2f7807cc02189ba3718f1a84caadac07077bcfae6be53b029c3782132e6ee5"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/diablo.ini": {
+      "bytes": 3742,
+      "sha256": "a8487162b93d9999cfdf5debe3b9614b815d9c33f13de79e32739d1b2d1c8273"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/share_0.sv": {
+      "bytes": 76363,
+      "sha256": "7ea43166cfc92f1b6f5776d2914bc8834748314b8474481ebf7c9515670615df"
+    },
+    "saves-3/devilutionx-nelfeplay/diablo/stash_spawn.sv": {
+      "bytes": 65720,
+      "sha256": "af97d51f507c653f68fa1468c2565692f96ea7949679f988ab1e5323a4b8014d"
+    }
+  },
+  "limitations": [
+    "Uses the official shareware or the caller-provided archive, not a full campaign playthrough.",
+    "Verifies coordinated town checkpoint and process restart, not arbitrary combat savestates.",
+    "Does not validate RetroArch lobby, Internet relay, Windows runtime, or a full dungeon progression."
+  ],
+  "cleanup": {
+    "/workspace/scratch/4df80be1a960/checkpoint-v3-town/run-1796241533150385045": {
+      "seconds": 2.049,
+      "forced_terminations": [],
+      "exit_codes": {
+        "0": 0,
+        "7": 0,
+        "222": 0,
+        "50000": 0
+      }
+    },
+    "/workspace/scratch/4df80be1a960/checkpoint-v3-town/run-1796241570325189665": {
+      "seconds": 2.039,
+      "forced_terminations": [],
+      "exit_codes": {
+        "0": 0,
+        "1024": 0,
+        "23": 0,
+        "65534": 0
+      }
+    }
+  }
+}

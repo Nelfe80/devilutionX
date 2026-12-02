@@ -11,6 +11,7 @@
 #include "platform/libretro/retro_frontend.h"
 #include <atomic>
 #include <exception>
+#include <stdexcept>
 #endif
 
 #include <fmt/core.h>
@@ -299,6 +300,11 @@ bool nthread_has_500ms_passed(bool *drawGame /*= nullptr*/)
 
 void nthread_UpdateProgressToNextGameTick()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// Passive frames already carry the source's interpolation position. The
+	// viewer's wall clock must not advance animation beyond that recorded frame.
+	if (RetroCoreReadOnly()) return;
+#endif
 	if (!gbRunGame || PauseMode != 0 || (!gbIsMultiplayer && gmenu_is_active()) || !gbProcessPlayers || demo::IsRunning()) // if game is not running or paused there is no next gametick in the near future
 		return;
 	int currentTickCount = SDL_GetTicks();
@@ -312,5 +318,49 @@ void nthread_UpdateProgressToNextGameTick()
 	fraction = std::clamp<int32_t>(fraction, 0, AnimationInfo::baseValueFraction);
 	ProgressToNextGameTick = static_cast<uint8_t>(fraction);
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+NthreadSnapshot CaptureNthreadSnapshot()
+{
+	NthreadSnapshot state {};
+	state.updateRate = sgbNetUpdateRate;
+	state.turnsInTransit = gdwTurnsInTransit;
+	state.largestMessage = gdwLargestMsgSize;
+	state.normalMessage = gdwNormalMsgSize;
+	state.tickDelay = static_cast<int32_t>(static_cast<uint32_t>(last_tick) - SDL_GetTicks());
+	state.syncCountdown = sgbSyncCountdown;
+	state.packetCountdown = sgbPacketCountdown;
+	state.upperTurn = turn_upper_bit;
+	state.inSync = sgbTicsOutOfSync;
+	for (unsigned slot = 0; slot < Players.size(); ++slot) {
+		if (gdwMsgLenTbl[slot] == 0) continue;
+		if (gdwMsgLenTbl[slot] > 65536 || glpMsgTbl[slot] == 0) throw std::runtime_error("Invalid turn message in snapshot.");
+		const auto *bytes = reinterpret_cast<const std::byte *>(glpMsgTbl[slot]);
+		state.messages[slot].assign(bytes, bytes + gdwMsgLenTbl[slot]);
+	}
+	return state;
+}
+void RestoreNthreadSnapshot(const NthreadSnapshot &state)
+{
+	// Thread handles/mutex ownership belong to the frontend barrier and are not
+	// snapshot data. Only the single-player turn scheduler is restored here.
+	assert(!gbIsMultiplayer);
+	static std::array<std::vector<std::byte>, MAX_PLRS> messageStorage;
+	messageStorage = state.messages;
+	for (unsigned slot = 0; slot < MAX_PLRS; ++slot) {
+		gdwMsgLenTbl[slot] = messageStorage[slot].size();
+		glpMsgTbl[slot] = messageStorage[slot].empty() ? 0 : reinterpret_cast<uintptr_t>(messageStorage[slot].data());
+	}
+	sgbNetUpdateRate = state.updateRate;
+	gdwTurnsInTransit = state.turnsInTransit;
+	gdwLargestMsgSize = state.largestMessage;
+	gdwNormalMsgSize = state.normalMessage;
+	last_tick = static_cast<int>(SDL_GetTicks() + static_cast<uint32_t>(state.tickDelay));
+	sgbSyncCountdown = state.syncCountdown;
+	sgbPacketCountdown = state.packetCountdown;
+	turn_upper_bit = state.upperTurn;
+	sgbTicsOutOfSync = state.inSync;
+}
+#endif
 
 } // namespace devilution

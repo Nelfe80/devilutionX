@@ -487,6 +487,66 @@ bool InitMulti(GameData *gameData)
 } // namespace
 
 #ifdef DEVILUTIONX_LIBRETRO
+MultiSnapshot CaptureMultiSnapshot()
+{
+	MultiSnapshot state {};
+	state.high.assign(highPriorityBuffer.bData, highPriorityBuffer.bData + highPriorityBuffer.dwNextWriteOffset);
+	state.low.assign(lowPriorityBuffer.bData, lowPriorityBuffer.bData + lowPriorityBuffer.dwNextWriteOffset);
+	state.sentThisCycle = sgbSentThisCycle;
+	state.shareNextHigh = shareNextHighPriorityMessage;
+	state.timeout = sgbTimeout;
+	state.timeoutAge = static_cast<int32_t>(SDL_GetTicks() - static_cast<uint32_t>(sglTimeoutStart));
+	state.deltaSender = gbDeltaSender;
+	std::copy(std::begin(player_state), std::end(player_state), state.playerState.begin());
+	return state;
+}
+void RestoreMultiSnapshot(const MultiSnapshot &state)
+{
+	assert(!gbIsMultiplayer);
+	BufferInit(&highPriorityBuffer);
+	BufferInit(&lowPriorityBuffer);
+	std::copy(state.high.begin(), state.high.end(), highPriorityBuffer.bData);
+	std::copy(state.low.begin(), state.low.end(), lowPriorityBuffer.bData);
+	highPriorityBuffer.dwNextWriteOffset = state.high.size();
+	lowPriorityBuffer.dwNextWriteOffset = state.low.size();
+	highPriorityBuffer.bData[state.high.size()] = std::byte { 0 };
+	lowPriorityBuffer.bData[state.low.size()] = std::byte { 0 };
+	sgbSentThisCycle = state.sentThisCycle;
+	shareNextHighPriorityMessage = state.shareNextHigh;
+	sgbTimeout = state.timeout;
+	sglTimeoutStart = static_cast<int>(SDL_GetTicks() - static_cast<uint32_t>(state.timeoutAge));
+	gbDeltaSender = state.deltaSender;
+	std::copy(state.playerState.begin(), state.playerState.end(), std::begin(player_state));
+}
+bool NetInitSnapshotSolo()
+{
+	if (gbIsMultiplayer || Players.size() != 1 || MyPlayerId != 0 || MyPlayer != &Players[0]) return false;
+	// The loopback factory intentionally has no character UI or disk reads.
+	DvlNet_InitSnapshotLoopback();
+	std::fill(std::begin(sgbPlayerTurnBitTbl), std::end(sgbPlayerTurnBitTbl), false);
+	std::fill(std::begin(sgbPlayerLeftGameTbl), std::end(sgbPlayerLeftGameTbl), false);
+	std::fill(std::begin(sgdwPlayerLeftReasonTbl), std::end(sgdwPlayerLeftReasonTbl), 0);
+	std::fill(std::begin(sgbSendDeltaTbl), std::end(sgbSendDeltaTbl), false);
+	std::fill(std::begin(sgwPackPlrOffsetTbl), std::end(sgwPackPlrOffsetTbl), 0);
+	std::fill(std::begin(playerInfoTimers), std::end(playerInfoTimers), 0);
+	gbGameDestroyed = false;
+	sgbNetInited = true;
+	sgbTimeout = false;
+	IsLoopback = true;
+	PublicGame = false;
+	InitPlrMsg();
+	BufferInit(&highPriorityBuffer);
+	BufferInit(&lowPriorityBuffer);
+	shareNextHighPriorityMessage = true;
+	sgbSentThisCycle = 0;
+	gbDeltaSender = 0;
+	sync_init();
+	tmsg_cleanup();
+	tmsg_start();
+	nthread_start(false);
+	return true;
+}
+
 bool multi_checkpoint_messages_idle()
 {
 	// A turn can request a delta export for the next game tick. Also reject

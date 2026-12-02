@@ -4704,7 +4704,7 @@ void SyncBreakObj(const Player &player, Object &object)
 	}
 }
 
-void SyncObjectAnim(Object &object)
+void SyncObjectAnim(Object &object, bool syncWorld)
 {
 	object_graphic_id index = AllObjects[object._otype].ofindex;
 
@@ -4723,6 +4723,10 @@ void SyncObjectAnim(Object &object)
 			object._oAnimData = std::nullopt;
 		}
 	}
+
+	// Exact snapshots already contain doors, map changes and spawned objects.
+	// Rebinding sprites must not activate a lever or respawn pedestal contents.
+	if (!syncWorld) return;
 
 	switch (object._otype) {
 	case OBJ_L1LDOOR:
@@ -4898,5 +4902,19 @@ void SyncNakrulRoom()
 	dPiece[UberRow][UberCol - 2] = 299;
 	dPiece[UberRow][UberCol + 1] = 298;
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+std::array<int32_t, 4> CaptureObjectRuntime()
+{
+	return { trapid, trapdir, leverid, NaKrulTomeSequence };
+}
+void RestoreObjectRuntime(const std::array<int32_t, 4> &state)
+{
+	trapid = state[0];
+	trapdir = state[1];
+	leverid = state[2];
+	NaKrulTomeSequence = state[3];
+}
+#endif
 
 } // namespace devilution

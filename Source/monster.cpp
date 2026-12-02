@@ -4293,7 +4293,7 @@ bool LineClear(tl::function_ref<bool(Point)> clear, Point startPoint, Point endP
 	return position == endPoint;
 }
 
-void SyncMonsterAnim(Monster &monster)
+void SyncMonsterAnim(Monster &monster, bool reloadTranslation)
 {
 #ifdef _DEBUG
 	// fix for saves with debug monsters having type originally not on the level
@@ -4303,7 +4303,7 @@ void SyncMonsterAnim(Monster &monster)
 		monsterType.corpseId = 1;
 	}
 #endif
-	if (monster.isUnique()) {
+	if (monster.isUnique() && (reloadTranslation || !monster.uniqueMonsterTRN)) {
 		InitTRNForUniqueMonster(monster);
 	}
 	MonsterGraphic graphic = MonsterGraphic::Stand;
@@ -4890,5 +4890,18 @@ void Monster::occupyTile(Point position, bool isMoving) const
 	int16_t id = static_cast<int16_t>(this->getId() + 1);
 	dMonster[position.x][position.y] = isMoving ? -id : id;
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+std::array<int32_t, 3> CaptureMonsterRuntime()
+{
+	return { static_cast<int32_t>(totalmonsters), monstimgtot, uniquetrans };
+}
+void RestoreMonsterRuntime(const std::array<int32_t, 3> &state)
+{
+	totalmonsters = state[0];
+	monstimgtot = state[1];
+	uniquetrans = state[2];
+}
+#endif
 
 } // namespace devilution

@@ -24,6 +24,12 @@ void RetroNetTransport::ClearQueues()
 	checkpointState_ = {};
 	checkpointNativeMessages_ = 0;
 	checkpointRosterLocked_ = false;
+	worldIncoming_.clear();
+	worldOutgoing_.clear();
+	worldIncomingBytes_ = worldOutgoingBytes_ = 0;
+	observers_.clear();
+	worldFailed_.clear();
+	playerEndpoints_.clear();
 }
 
 void RetroNetTransport::Fail()
@@ -62,9 +68,9 @@ bool RetroNetTransport::Connected(std::uint16_t client)
 		return false;
 	if (peers_.count(client) != 0)
 		return true;
-	if (checkpointRosterLocked_)
-		return false;
-	if (peers_.size() >= RetroNetMaxPlayers - 1)
+	// Role negotiation happens inside the core. Even a locked native roster
+	// may admit a passive observer; HandleJoin still rejects new players.
+	if (peers_.size() >= RetroNetMaxPlayers + RetroNetMaxObservers - 1)
 		return false;
 	peers_.insert(client);
 	return true;
@@ -75,6 +81,30 @@ void RetroNetTransport::Disconnected(std::uint16_t client)
 	std::lock_guard<std::mutex> lock(mutex_);
 	if (!state_.active || state_.client != 0 || peers_.erase(client) == 0)
 		return;
+	const bool wasObserver = observers_.erase(client) != 0;
+	worldFailed_.erase(client);
+	for (auto it = playerEndpoints_.begin(); it != playerEndpoints_.end();) {
+		if (it->second == client)
+			it = playerEndpoints_.erase(it);
+		else
+			++it;
+	}
+	for (auto it = worldIncoming_.begin(); it != worldIncoming_.end();) {
+		if (it->client == client) {
+			worldIncomingBytes_ -= it->data.size();
+			it = worldIncoming_.erase(it);
+		} else {
+			++it;
+		}
+	}
+	for (auto it = worldOutgoing_.begin(); it != worldOutgoing_.end();) {
+		if (it->destination == client) {
+			worldOutgoingBytes_ -= it->wire.size();
+			it = worldOutgoing_.erase(it);
+		} else {
+			++it;
+		}
+	}
 	// An address can be reused by the frontend. Never deliver queued traffic
 	// belonging to its former connection to a later occupant of that address.
 	for (auto it = incoming_.begin(); it != incoming_.end();) {
@@ -93,6 +123,8 @@ void RetroNetTransport::Disconnected(std::uint16_t client)
 			++it;
 		}
 	}
+	if (wasObserver)
+		return; // passive viewers are never part of native lifecycle barriers
 	if (incoming_.size() >= QueuePacketLimit) {
 		Fail();
 		return;
@@ -117,6 +149,23 @@ bool RetroNetTransport::Receive(const void *data, std::size_t size, std::uint16_
 		return false;
 	const auto kind = static_cast<RetroPacketKind>(bytes[4]);
 	const std::size_t payloadSize = size - RetroNetHeaderSize;
+	if (kind == RetroPacketKind::World) {
+		if (payloadSize == 0 || worldFailed_.count(client) != 0)
+			return false;
+		if (worldIncoming_.size() >= QueuePacketLimit || payloadSize > QueueByteLimit - worldIncomingBytes_) {
+			worldFailed_.insert(client);
+			return false;
+		}
+		RetroNetEvent event;
+		event.client = client;
+		event.kind = kind;
+		event.data.assign(bytes + RetroNetHeaderSize, bytes + size);
+		worldIncomingBytes_ += payloadSize;
+		worldIncoming_.push_back(std::move(event));
+		return true;
+	}
+	if (observers_.count(client) != 0)
+		return false; // observers can never inject turns, commands or checkpoint controls
 	if ((kind != RetroPacketKind::Data && kind != RetroPacketKind::Reject && kind != RetroPacketKind::Control)
 	    || (kind == RetroPacketKind::Data && payloadSize < 3)
 	    || (kind == RetroPacketKind::Reject && payloadSize != 5)
@@ -186,7 +235,96 @@ std::deque<RetroNetOutbound> RetroNetTransport::TakeOutgoing(std::uint64_t gener
 		return result;
 	result.swap(outgoing_);
 	outgoingBytes_ = 0;
+	while (!worldOutgoing_.empty()) {
+		result.push_back(std::move(worldOutgoing_.front()));
+		worldOutgoing_.pop_front();
+	}
+	worldOutgoingBytes_ = 0;
 	return result;
+}
+
+bool RetroNetTransport::QueueWorld(std::uint64_t generation, std::uint16_t destination, const std::vector<unsigned char> &data)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || !state_.healthy || state_.generation != generation || data.empty()
+	    || data.size() > RetroNetMaxPayload || worldFailed_.count(destination) != 0
+	    || (state_.client == 0 ? peers_.count(destination) == 0 : destination != 0))
+		return false;
+	const auto bytes = data.size() + RetroNetHeaderSize;
+	if (worldOutgoing_.size() >= QueuePacketLimit || bytes > QueueByteLimit - worldOutgoingBytes_)
+		return false; // backpressure is recoverable, unlike lost gameplay packets
+	RetroNetOutbound output { destination, std::vector<unsigned char>(RetroNetHeaderSize, 0) };
+	std::copy(std::begin(Magic), std::end(Magic), output.wire.begin());
+	output.wire[4] = static_cast<unsigned char>(RetroPacketKind::World);
+	output.wire.insert(output.wire.end(), data.begin(), data.end());
+	worldOutgoingBytes_ += bytes;
+	worldOutgoing_.push_back(std::move(output));
+	return true;
+}
+
+bool RetroNetTransport::TakeWorldIncoming(std::uint64_t generation, RetroNetEvent &event)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (state_.generation != generation || !state_.active || !state_.healthy || worldIncoming_.empty())
+		return false;
+	event = std::move(worldIncoming_.front());
+	worldIncoming_.pop_front();
+	worldIncomingBytes_ -= event.data.size();
+	return true;
+}
+
+bool RetroNetTransport::WorldPeerHealthy(std::uint16_t client) const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	return state_.active && state_.healthy && worldFailed_.count(client) == 0
+	    && (state_.client == 0 ? peers_.count(client) != 0 : client == 0);
+}
+
+bool RetroNetTransport::MarkObserver(std::uint16_t client)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || state_.client != 0 || peers_.count(client) == 0)
+		return false;
+	for (const auto &[slot, endpoint] : playerEndpoints_) {
+		(void)slot;
+		if (endpoint == client)
+			return false;
+	}
+	if (observers_.count(client) == 0 && observers_.size() >= RetroNetMaxObservers)
+		return false;
+	observers_.insert(client);
+	return true;
+}
+
+bool RetroNetTransport::IsObserver(std::uint16_t client) const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	return observers_.count(client) != 0;
+}
+
+bool RetroNetTransport::MarkPlayer(std::uint8_t slot, std::uint16_t client)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || state_.client != 0 || slot >= RetroNetMaxPlayers || observers_.count(client) != 0
+	    || (slot == 0 ? client != 0 : peers_.count(client) == 0))
+		return false;
+	playerEndpoints_[slot] = client;
+	return true;
+}
+
+void RetroNetTransport::RemovePlayer(std::uint8_t slot)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	playerEndpoints_.erase(slot);
+}
+
+std::optional<std::uint16_t> RetroNetTransport::PlayerEndpoint(std::uint8_t slot) const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	const auto found = playerEndpoints_.find(slot);
+	if (found == playerEndpoints_.end())
+		return std::nullopt;
+	return found->second;
 }
 
 RetroNetState RetroNetTransport::State() const

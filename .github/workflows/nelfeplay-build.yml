@@ -38,6 +38,12 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -pthread -ISource Source/dvlnet/retro_netpacket.cpp test/nelfeplay/retro_netpacket_test.cpp -o build/retro_netpacket_test
           build/retro_netpacket_test
           python3 test/nelfeplay/run_provider_test.py --build-dir build
+          python3 test/nelfeplay/run_provider_test.py --build-dir build --loopback --output build/retro_loopback_test
+          g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread -ISource Source/dvlnet/retro_netpacket.cpp Source/dvlnet/retro_session.cpp Source/dvlnet/retro_observer.cpp test/nelfeplay/retro_session_test.cpp -lz -o build/retro_session_test
+          build/retro_session_test
+          python3 test/nelfeplay/run_provider_test.py --build-dir build --loopback
+          g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread -ISource Source/dvlnet/retro_netpacket.cpp Source/dvlnet/retro_session.cpp Source/dvlnet/retro_observer.cpp test/nelfeplay/retro_session_test.cpp -lz -o build/retro_session_test
+          build/retro_session_test
           python3 test/nelfeplay/run_storage_test.py
           python3 test/nelfeplay/run_delta_test.py --build-dir build
           python3 test/nelfeplay/run_item_test.py --build-dir build

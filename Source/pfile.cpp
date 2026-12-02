@@ -20,6 +20,11 @@
 #include "engine/load_file.hpp"
 #include "init.h"
 #include "loadsave.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "lighting.h"
+#include "missiles.h"
+#include "monster.h"
+#endif
 #include "menu.h"
 #include "mpq/mpq_common.hpp"
 #include "pack.h"
@@ -62,6 +67,21 @@ char hero_names[MAX_CHARACTERS][PlayerNameLength];
 #ifdef DEVILUTIONX_LIBRETRO
 std::string CheckpointReadPath;
 bool CheckpointWriting = false;
+#ifndef UNPACKED_SAVES
+const MemorySaveArchive *SnapshotReadArchive = nullptr;
+MemorySaveArchive SnapshotLevelTimeline;
+bool SnapshotLevelTimelineActive = false;
+MemorySaveArchive SnapshotLevelReadCache;
+bool SnapshotLevelReadCacheValid = false;
+uint32_t SnapshotLevelReadCacheSlot = 0;
+void CommitSnapshotLevels(SaveWriter &writer);
+
+bool SnapshotLevelName(std::string_view name)
+{
+	return name.size() == 7 && (name.substr(0, 4) == "perm" || name.substr(0, 4) == "temp")
+	    && (name[4] == 'l' || name[4] == 's') && name[5] >= '0' && name[5] <= '9' && name[6] >= '0' && name[6] <= '9';
+}
+#endif
 #endif
 
 std::string GetSavePath(uint32_t saveNum, std::string_view savePrefix = {})
@@ -159,6 +179,12 @@ void EncodeHero(SaveWriter &saveWriter, const PlayerPack *pack)
 	std::unique_ptr<std::byte[]> packed { new std::byte[packedLen] };
 
 	memcpy(packed.get(), pack, sizeof(*pack));
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+	if (saveWriter.IsMemory()) {
+		saveWriter.WriteFile("hero", packed.get(), sizeof(*pack));
+		return;
+	}
+#endif
 	codec_encode(packed.get(), sizeof(*pack), packedLen, pfile_get_password());
 	saveWriter.WriteFile("hero", packed.get(), packedLen);
 }
@@ -166,7 +192,7 @@ void EncodeHero(SaveWriter &saveWriter, const PlayerPack *pack)
 SaveWriter GetSaveWriter(uint32_t saveNum)
 {
 #ifdef DEVILUTIONX_LIBRETRO
-	if (!CheckpointReadPath.empty())
+	if (pfile_checkpoint_reading())
 		throw std::runtime_error("Native save writes are forbidden while applying a checkpoint.");
 #endif
 	return SaveWriter(GetSavePath(saveNum));
@@ -175,7 +201,7 @@ SaveWriter GetSaveWriter(uint32_t saveNum)
 SaveWriter GetStashWriter()
 {
 #ifdef DEVILUTIONX_LIBRETRO
-	if (!CheckpointReadPath.empty())
+	if (pfile_checkpoint_reading())
 		throw std::runtime_error("Native save writes are forbidden while applying a checkpoint.");
 #endif
 	return SaveWriter(GetStashSavePath());
@@ -521,6 +547,9 @@ HeroCompareResult CompareSaves(const std::string &actualSavePath, const std::str
 void pfile_write_hero(SaveWriter &saveWriter, bool writeGameData)
 {
 	if (writeGameData) {
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+		if (!saveWriter.IsMemory() && !CheckpointWriting) CommitSnapshotLevels(saveWriter);
+#endif
 		SaveGameData(saveWriter);
 		RenameTempToPerm(saveWriter);
 	}
@@ -547,6 +576,370 @@ void RemoveAllInvalidItems(Player &player)
 }
 
 } // namespace
+
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+bool SaveReader::IsDecoded(std::string_view filename) const
+{
+	return memory_ != nullptr || (levels_ != nullptr && SnapshotLevelName(filename));
+}
+bool SaveReader::UsesModernItemIds(std::string_view filename) const
+{
+	const auto *source = memory_ != nullptr ? memory_ : (levels_ != nullptr && SnapshotLevelName(filename) ? levels_ : nullptr);
+	return source != nullptr && source->count("legacy" + std::string(filename)) == 0;
+}
+std::unique_ptr<std::byte[]> SaveReader::ReadFile(std::string_view filename, std::size_t &size, int32_t &error)
+{
+	const auto *source = memory_ != nullptr ? memory_ : (levels_ != nullptr && SnapshotLevelName(filename) ? levels_ : nullptr);
+	if (source == nullptr) return disk_->ReadFile(filename, size, error);
+	const auto found = source->find(std::string(filename));
+	if (found == source->end()) {
+		size = 0;
+		error = 1;
+		return nullptr;
+	}
+	size = found->second.size();
+	error = 0;
+	auto result = std::make_unique<std::byte[]>(size);
+	std::copy(found->second.begin(), found->second.end(), result.get());
+	return result;
+}
+bool SaveReader::HasFile(std::string_view filename) const
+{
+	const auto *source = memory_ != nullptr ? memory_ : (levels_ != nullptr && SnapshotLevelName(filename) ? levels_ : nullptr);
+	return source == nullptr ? disk_->HasFile(filename) : source->count(std::string(filename)) != 0;
+}
+bool SaveWriter::HasFile(std::string_view filename) const
+{
+	return disk_ ? disk_->HasFile(filename) : memory_->count(std::string(filename)) != 0;
+}
+bool SaveWriter::WriteFile(std::string_view filename, const std::byte *data, size_t size)
+{
+	if (disk_) return disk_->WriteFile(filename, data, size);
+	if (size > 16 * 1024 * 1024) throw std::runtime_error("Snapshot native entry exceeds the size limit.");
+	(*memory_)[std::string(filename)] = std::vector<std::byte>(data, data + size);
+	return true;
+}
+void SaveWriter::RemoveHashEntry(std::string_view filename)
+{
+	if (disk_)
+		disk_->RemoveHashEntry(filename);
+	else
+		memory_->erase(std::string(filename));
+}
+void SaveWriter::RemoveHashEntries(bool (*getName)(uint8_t, char *))
+{
+	if (disk_) {
+		disk_->RemoveHashEntries(getName);
+		return;
+	}
+	char name[MaxMpqPathSize];
+	for (unsigned i = 0; i < 256 && getName(static_cast<uint8_t>(i), name); ++i)
+		memory_->erase(name);
+}
+void SaveWriter::RenameFile(std::string_view from, std::string_view to)
+{
+	if (disk_) {
+		disk_->RenameFile(from, to);
+		return;
+	}
+	const auto found = memory_->find(std::string(from));
+	if (found == memory_->end()) return;
+	(*memory_)[std::string(to)] = std::move(found->second);
+	memory_->erase(found);
+}
+MemorySaveArchive pfile_capture_snapshot()
+{
+	if (CheckpointWriting || pfile_checkpoint_reading()) throw std::runtime_error("Nested snapshot archive operation.");
+	struct WriteScope {
+		WriteScope() { CheckpointWriting = true; }
+		~WriteScope() { CheckpointWriting = false; }
+	} writing;
+	MemorySaveArchive result;
+	SaveWriter writer(result);
+	SaveGameData(writer);
+	SaveHotkeys(writer, *MyPlayer);
+	SaveHeroItems(writer, *MyPlayer);
+	SaveStash(writer);
+	// Only the first capture after a level write reads the disk. Rewind and
+	// recording at frame rate reuse the decoded offscreen-level cache.
+	if (!gbIsMultiplayer) {
+		if (SnapshotLevelTimelineActive) {
+			char temporary[MaxMpqPathSize], permanent[MaxMpqPathSize];
+			for (unsigned i = 0; i < giNumberOfLevels * 2; ++i) {
+				GetTempSaveNames(static_cast<uint8_t>(i), temporary);
+				GetPermSaveNames(static_cast<uint8_t>(i), permanent);
+				auto found = SnapshotLevelTimeline.find(temporary);
+				if (found == SnapshotLevelTimeline.end()) found = SnapshotLevelTimeline.find(permanent);
+				if (found == SnapshotLevelTimeline.end()) continue;
+				result.emplace(permanent, found->second);
+				if (SnapshotLevelTimeline.count("legacy" + found->first)) result.emplace("legacy" + std::string(permanent), std::vector<std::byte> {});
+			}
+		} else {
+			if (!SnapshotLevelReadCacheValid || SnapshotLevelReadCacheSlot != gSaveNumber) {
+				SnapshotLevelReadCache.clear();
+				auto native = OpenSaveArchive(gSaveNumber);
+				if (native) {
+					char name[MaxMpqPathSize];
+					for (unsigned i = 0; i < giNumberOfLevels * 2; ++i) {
+						GetTempSaveNames(static_cast<uint8_t>(i), name);
+						size_t length = 0;
+						auto data = ReadArchive(*native, name, &length);
+						if (!data) {
+							GetPermSaveNames(static_cast<uint8_t>(i), name);
+							data = ReadArchive(*native, name, &length);
+						}
+						if (!data) continue;
+						GetPermSaveNames(static_cast<uint8_t>(i), name);
+						SnapshotLevelReadCache.emplace(name, std::vector<std::byte>(data.get(), data.get() + length));
+						SnapshotLevelReadCache.emplace("legacy" + std::string(name), std::vector<std::byte> {});
+					}
+				}
+				SnapshotLevelReadCacheSlot = gSaveNumber;
+				SnapshotLevelReadCacheValid = true;
+			}
+			result.insert(SnapshotLevelReadCache.begin(), SnapshotLevelReadCache.end());
+		}
+	}
+	return result;
+}
+void pfile_set_snapshot_read_archive(const MemorySaveArchive *archive) { SnapshotReadArchive = archive; }
+bool pfile_snapshot_reading() { return SnapshotReadArchive != nullptr; }
+namespace {
+struct SnapshotNativeReader {
+	const std::vector<std::byte> &bytes;
+	size_t position = 0;
+	const std::byte *Take(size_t count)
+	{
+		if (position > bytes.size() || count > bytes.size() - position) throw std::runtime_error("Truncated native snapshot archive.");
+		const auto *result = bytes.data() + position;
+		position += count;
+		return result;
+	}
+	uint32_t BE() { return LoadBE32(Take(4)); }
+	uint32_t LE() { return LoadLE32(Take(4)); }
+	void End() const
+	{
+		if (position != bytes.size()) throw std::runtime_error("Native snapshot entry has an invalid length.");
+	}
+};
+void SnapshotNativeRequire(bool value)
+{
+	if (!value) throw std::runtime_error("Invalid native snapshot index or count.");
+}
+void ValidateNativeItems(SnapshotNativeReader &in, uint32_t count, bool ground)
+{
+	SnapshotNativeRequire(count <= 10000);
+	const size_t itemSize = gbIsHellfire ? 372 : 368;
+	for (uint32_t i = 0; i < count; ++i) {
+		const auto *item = in.Take(itemSize);
+		if (static_cast<int32_t>(LoadLE32(item + 8)) == static_cast<int32_t>(ItemType::None)) continue;
+		SnapshotNativeRequire(SnapshotItemCursorValid(LoadLE32(item + 192)));
+		if (ground) SnapshotNativeRequire(LoadLE32(item + 12) < MAXDUNX && LoadLE32(item + 16) < MAXDUNY);
+		SnapshotNativeRequire(std::memchr(item + 61, 0, 64) != nullptr && std::memchr(item + 125, 0, 64) != nullptr);
+	}
+}
+void ValidateNativeMonsters(SnapshotNativeReader &in, uint32_t count)
+{
+	SnapshotNativeRequire(count <= MaxMonsters);
+	for (unsigned i = 0; i < MaxMonsters; ++i)
+		SnapshotNativeRequire(in.BE() < MaxMonsters);
+	for (uint32_t i = 0; i < count; ++i) {
+		const auto *monster = in.Take(216);
+		SnapshotNativeRequire(LoadLE32(monster) < MaxLvlMTypes && LoadLE32(monster + 4) <= static_cast<unsigned>(MonsterMode::Talk));
+		SnapshotNativeRequire(LoadLE32(monster + 32) < MAXDUNX && LoadLE32(monster + 36) < MAXDUNY);
+	}
+}
+void ValidateNativeObjects(SnapshotNativeReader &in, uint32_t count)
+{
+	SnapshotNativeRequire(count <= MAXOBJECTS);
+	const auto *indices = in.Take(MAXOBJECTS * 2);
+	for (uint32_t i = 0; i < count; ++i)
+		SnapshotNativeRequire(static_cast<uint8_t>(indices[i]) < MAXOBJECTS);
+	for (uint32_t i = 0; i < count; ++i) {
+		const auto *object = in.Take(120);
+		SnapshotNativeRequire(LoadLE32(object) < static_cast<unsigned>(OBJ_L5SARC) + 1 && LoadLE32(object + 4) < MAXDUNX && LoadLE32(object + 8) < MAXDUNY);
+	}
+}
+void ValidateNativeMissiles(SnapshotNativeReader &in, uint32_t count)
+{
+	SnapshotNativeRequire(count <= 8192);
+	for (uint32_t i = 0; i < count; ++i) {
+		const auto *missile = in.Take(180);
+		SnapshotNativeRequire(LoadLE32(missile) <= static_cast<unsigned>(MissileID::OrangeExplosion)
+		    && static_cast<uint8_t>(missile[56]) <= static_cast<unsigned>(MissileGraphicID::None));
+	}
+}
+// Returns item record offset/count for conversion to ordinary legacy saves.
+std::pair<size_t, uint32_t> ValidateNativeLevel(const std::vector<std::byte> &bytes, bool town)
+{
+	SnapshotNativeReader in { bytes };
+	if (!town) in.Take(MAXDUNX * MAXDUNY);
+	const uint32_t monsters = in.BE(), items = in.BE(), objects = in.BE();
+	SnapshotNativeRequire(monsters <= MaxMonsters && items <= MAXITEMS && objects <= MAXOBJECTS);
+	if (!town) {
+		ValidateNativeMonsters(in, monsters);
+		ValidateNativeObjects(in, objects);
+	}
+	in.Take(MAXITEMS * 2);
+	const size_t itemOffset = in.position;
+	ValidateNativeItems(in, items, true);
+	in.Take(MAXDUNX * MAXDUNY * 2);
+	if (!town) in.Take(MAXDUNX * MAXDUNY * 7 + DMAXX * DMAXY);
+	in.End();
+	return { itemOffset, items };
+}
+void CommitSnapshotLevels(SaveWriter &writer)
+{
+	if (!SnapshotLevelTimelineActive || gbIsMultiplayer) return;
+	writer.RemoveHashEntries(GetTempSaveNames);
+	writer.RemoveHashEntries(GetPermSaveNames);
+	for (const auto &[name, value] : SnapshotLevelTimeline) {
+		if (!SnapshotLevelName(name)) continue;
+		auto data = value;
+		const bool town = name.substr(4) == "l00";
+		const auto [offset, count] = ValidateNativeLevel(data, town);
+		if (SnapshotLevelTimeline.count("legacy" + name) == 0) {
+			for (uint32_t i = 0; i < count; ++i) {
+				auto *id = data.data() + offset + i * (gbIsHellfire ? 372 : 368) + 360;
+				auto index = static_cast<_item_indexes>(LoadLE32(id));
+				if (!gbIsHellfire) index = RemapItemIdxToDiablo(index);
+				if (gbIsSpawn) index = RemapItemIdxToSpawn(index);
+				const uint32_t encoded = SDL_SwapLE32(static_cast<uint32_t>(static_cast<int32_t>(index)));
+				std::memcpy(id, &encoded, sizeof(encoded));
+			}
+		}
+		const size_t decoded = data.size();
+		data.resize(codec_get_encoded_len(decoded));
+		codec_encode(data.data(), decoded, data.size(), pfile_get_password());
+		if (!writer.WriteFile(name, data.data(), data.size())) throw std::runtime_error("Cannot persist the restored level timeline.");
+	}
+}
+} // namespace
+
+void pfile_validate_snapshot_archive(const MemorySaveArchive &archive, bool multiplayer)
+{
+	const auto get = [&](const char *name) -> const std::vector<std::byte> & {
+		const auto found = archive.find(name);
+		if (found == archive.end()) throw std::runtime_error("Missing native snapshot entry.");
+		return found->second;
+	};
+	SnapshotNativeReader in { get("game") };
+	const uint32_t magic = in.LE();
+	SnapshotNativeRequire(magic == LoadLE32(gbIsHellfire ? (gbIsSpawn ? "SHLF" : "HELF") : (gbIsSpawn ? "SHAR" : "RETL")));
+	SnapshotNativeRequire(static_cast<uint8_t>(*in.Take(1)) <= 1);
+	SnapshotNativeRequire(in.BE() < SL_LAST && in.BE() < NUMLEVELS);
+	const uint32_t type = in.BE();
+	SnapshotNativeRequire(type <= DTYPE_LAST);
+	const bool town = type == DTYPE_TOWN;
+	in.Take(10); // view, panel flags
+	const uint32_t monsters = in.BE(), items = in.BE(), missiles = in.BE(), objects = in.BE();
+	SnapshotNativeRequire(monsters <= MaxMonsters && items <= MAXITEMS && missiles <= 125 && objects <= MAXOBJECTS);
+	in.Take((gbIsHellfire ? 25 : 17) * 8);
+	const auto *player = in.Take(gbIsHellfire ? 21920 : 21680);
+	SnapshotNativeRequire(LoadLE32(player) <= PM_QUIT && LoadLE32(player + 112) < 8 && static_cast<uint8_t>(player[352]) <= static_cast<uint8_t>(HeroClass::LAST)
+	    && (LoadLE32(player + 120) >> 4) < ArmourChar.size() && (LoadLE32(player + 120) & 0xF) < WepChar.size()
+	    && LoadLE32(player + (gbIsHellfire ? 18392 : 18188)) <= InventoryGridCells);
+	SnapshotNativeRequire(std::memchr(player + 320, 0, PlayerNameLength) != nullptr);
+	in.Take(gbIsHellfire ? 24 * 48 : 16 * 44);
+	in.Take(MAXPORTAL * 24 + MaxMonsters * 4);
+	if (!town) {
+		ValidateNativeMonsters(in, monsters);
+		in.Take(250);
+		ValidateNativeMissiles(in, missiles);
+		ValidateNativeObjects(in, objects);
+		const uint32_t lights = in.BE();
+		SnapshotNativeRequire(lights <= MAXLIGHTS);
+		const auto *indices = in.Take(MAXLIGHTS);
+		for (uint32_t i = 0; i < lights; ++i)
+			SnapshotNativeRequire(static_cast<uint8_t>(indices[i]) < MAXLIGHTS);
+		in.Take(lights * 52);
+		in.Take(4);
+		const uint32_t visions = in.BE();
+		SnapshotNativeRequire(visions <= MAXVISION);
+		in.Take(visions * 52);
+	}
+	in.Take(MAXITEMS * 2);
+	ValidateNativeItems(in, items, true);
+	in.Take(128 + MAXDUNX * MAXDUNY * 4);
+	if (!town) in.Take(MAXDUNX * MAXDUNY * 9 + DMAXX * DMAXY);
+	SnapshotNativeRequire(in.BE() <= SMITH_PREMIUM_ITEMS && in.BE() <= 255);
+	ValidateNativeItems(in, gbIsHellfire ? 15 : 6, false);
+	in.Take(5);
+	in.End();
+	SnapshotNativeReader additional { get("additionalMissiles") };
+	SnapshotNativeRequire(additional.LE() == 0);
+	ValidateNativeMissiles(additional, additional.LE());
+	additional.End();
+	SnapshotNativeReader stash { get(multiplayer ? "mpstashitems" : "spstashitems") };
+	SnapshotNativeRequire(static_cast<uint8_t>(*stash.Take(1)) == 0);
+	stash.Take(4);
+	const uint32_t pages = stash.LE();
+	SnapshotNativeRequire(pages <= 100);
+	for (uint32_t i = 0; i < pages; ++i) {
+		SnapshotNativeRequire(stash.LE() < 100);
+		stash.Take(200);
+	}
+	const uint32_t stashItems = stash.LE();
+	ValidateNativeItems(stash, stashItems, false);
+	SnapshotNativeRequire(stash.LE() < 100);
+	stash.End();
+	SnapshotNativeRequire(get("hotkeys").size() == 1 + NumHotkeys * 5 + 5);
+	SnapshotNativeRequire(get("heroitems").size() == 1 + (NUM_INVLOC + InventoryGridCells + MaxBeltItems) * size_t(gbIsHellfire ? 372 : 368));
+	for (const auto &[name, bytes] : archive)
+		if (SnapshotLevelName(name)) ValidateNativeLevel(bytes, name.substr(4) == "l00");
+}
+
+uint32_t pfile_resolve_snapshot_hero(uint32_t preferred, bool multiplayer, std::string_view name, HeroClass heroClass)
+{
+	// Repeated same-session restores/rewind keep the already-associated hero;
+	// no filesystem access is needed on this frequent path.
+	if (gbRunGame && gbIsMultiplayer == multiplayer && MyPlayer != nullptr && gSaveNumber < MAX_CHARACTERS
+	    && MyPlayer->_pClass == heroClass && std::string_view(MyPlayer->_pName) == name)
+		return gSaveNumber;
+	const auto path = [&](uint32_t slot) {
+		return StrCat(paths::PrefPath(), gbIsSpawn ? (multiplayer ? "share_" : "spawn_") : (multiplayer ? "multi_" : "single_"),
+		    slot, gbIsHellfire ? ".hsv" : ".sv");
+	};
+	const char *password = gbIsSpawn ? (multiplayer ? PASSWORD_SPAWN_MULTI : PASSWORD_SPAWN_SINGLE) : (multiplayer ? PASSWORD_MULTI : PASSWORD_SINGLE);
+	const auto matches = [&](uint32_t slot) {
+		auto archive = CreateSaveReader(path(slot));
+		if (!archive) return false;
+		std::size_t length = 0;
+		int32_t error = 0;
+		auto data = archive->ReadFile("hero", length, error);
+		if (error != 0 || !data || length > 65536 || codec_decode(data.get(), length, password) != sizeof(PlayerPack)) return false;
+		PlayerPack hero;
+		std::memcpy(&hero, data.get(), sizeof(hero));
+		const auto *end = static_cast<const char *>(std::memchr(hero.pName, 0, sizeof(hero.pName)));
+		return end != nullptr && std::string_view(hero.pName, end - hero.pName) == name
+		    && hero.pClass == static_cast<uint8_t>(heroClass) && hero.bIsHellfire == (gbIsHellfire ? 1 : 0);
+	};
+	if (preferred < MAX_CHARACTERS && matches(preferred)) return preferred;
+	for (uint32_t slot = 0; slot < MAX_CHARACTERS; ++slot)
+		if (slot != preferred && matches(slot)) return slot;
+	for (uint32_t slot = 0; slot < MAX_CHARACTERS; ++slot) {
+		const auto candidate = path(slot);
+		if (!FileExists(candidate) && !DirectoryExists(candidate.c_str())) return slot;
+	}
+	throw std::runtime_error("No matching hero or unused native character slot is available for this state.");
+}
+
+void pfile_install_snapshot_levels(const MemorySaveArchive &archive)
+{
+	SnapshotLevelTimeline.clear();
+	for (const auto &[name, value] : archive)
+		if (SnapshotLevelName(name) || (name.size() > 6 && name.substr(0, 6) == "legacy" && SnapshotLevelName(name.substr(6))))
+			SnapshotLevelTimeline.emplace(name, value);
+	SnapshotLevelTimelineActive = true;
+}
+void pfile_clear_snapshot_levels()
+{
+	SnapshotLevelReadCache.clear();
+	SnapshotLevelReadCacheValid = false;
+	SnapshotLevelTimeline.clear();
+	SnapshotLevelTimelineActive = false;
+}
+#endif
 
 #ifdef UNPACKED_SAVES
 std::unique_ptr<std::byte[]> SaveReader::ReadFile(const char *filename, std::size_t &fileSize, int32_t &error)
@@ -602,15 +995,32 @@ void SaveWriter::RemoveHashEntries(bool (*fnGetName)(uint8_t, char *))
 
 std::optional<SaveReader> OpenSaveArchive(uint32_t saveNum)
 {
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+	if (SnapshotReadArchive != nullptr)
+		return SaveReader(*SnapshotReadArchive);
+#endif
 #ifdef DEVILUTIONX_LIBRETRO
 	if (!CheckpointReadPath.empty())
 		return CreateSaveReader(std::string(CheckpointReadPath));
 #endif
-	return CreateSaveReader(GetSavePath(saveNum));
+	auto result = CreateSaveReader(GetSavePath(saveNum));
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+	if (!gbIsMultiplayer && SnapshotLevelTimelineActive && gbRunGame) {
+		if (result)
+			result->SetLevelOverlay(&SnapshotLevelTimeline);
+		else
+			result.emplace(SnapshotLevelTimeline);
+	}
+#endif
+	return result;
 }
 
 std::optional<SaveReader> OpenStashArchive()
 {
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+	if (SnapshotReadArchive != nullptr)
+		return SaveReader(*SnapshotReadArchive);
+#endif
 #ifdef DEVILUTIONX_LIBRETRO
 	if (!CheckpointReadPath.empty())
 		return CreateSaveReader(std::string(CheckpointReadPath));
@@ -626,6 +1036,12 @@ std::unique_ptr<std::byte[]> ReadArchive(SaveReader &archive, const char *pszNam
 	std::unique_ptr<std::byte[]> result = archive.ReadFile(pszName, length, error);
 	if (error != 0)
 		return nullptr;
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+	if (archive.IsDecoded(pszName)) {
+		if (pdwLen != nullptr) *pdwLen = length;
+		return result;
+	}
+#endif
 
 	std::size_t decodedLength = codec_decode(result.get(), length, pfile_get_password());
 	if (decodedLength == 0)
@@ -743,6 +1159,9 @@ void pfile_set_checkpoint_read_path(const std::string &path)
 
 bool pfile_checkpoint_reading()
 {
+#ifndef UNPACKED_SAVES
+	if (SnapshotReadArchive != nullptr) return true;
+#endif
 	return !CheckpointReadPath.empty();
 }
 
@@ -1018,12 +1437,31 @@ void pfile_read_player_from_save(uint32_t saveNum, Player &player)
 
 void pfile_save_level()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (pfile_checkpoint_reading() || !RetroCheckpointMayPersistCharacters()) return;
+#endif
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+	SnapshotLevelReadCacheValid = false;
+	if (!gbIsMultiplayer && SnapshotLevelTimelineActive) {
+		struct WriteScope {
+			bool previous = CheckpointWriting;
+			WriteScope() { CheckpointWriting = true; }
+			~WriteScope() { CheckpointWriting = previous; }
+		} writing;
+		SaveWriter memory(SnapshotLevelTimeline);
+		SaveLevel(memory);
+		return;
+	}
+#endif
 	SaveWriter saveWriter = GetSaveWriter(gSaveNumber);
 	SaveLevel(saveWriter);
 }
 
 void pfile_convert_levels()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (pfile_checkpoint_reading() || !RetroCheckpointMayPersistCharacters()) return;
+#endif
 	SaveWriter saveWriter = GetSaveWriter(gSaveNumber);
 	ConvertLevels(saveWriter);
 }
@@ -1031,12 +1469,14 @@ void pfile_convert_levels()
 void pfile_remove_temp_files()
 {
 #ifdef DEVILUTIONX_LIBRETRO
-	if (pfile_checkpoint_reading())
+	if (pfile_checkpoint_reading() || !RetroCheckpointMayPersistCharacters())
 		return;
 #endif
 	if (gbIsMultiplayer)
 		return;
-
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(UNPACKED_SAVES)
+	pfile_clear_snapshot_levels();
+#endif
 	SaveWriter saveWriter = GetSaveWriter(gSaveNumber);
 	saveWriter.RemoveHashEntries(GetTempSaveNames);
 }

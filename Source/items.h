@@ -4,6 +4,9 @@
  * Interface of item functionality.
  */
 #pragma once
+#ifdef DEVILUTIONX_LIBRETRO
+#include <vector>
+#endif
 
 #include <cstdint>
 #include <optional>
@@ -464,6 +467,12 @@ struct ItemGetRecordStruct {
 	int nIndex;
 	uint32_t dwTimestamp;
 };
+
+#ifdef DEVILUTIONX_LIBRETRO
+bool SnapshotItemCursorValid(unsigned cursor);
+std::vector<ItemGetRecordStruct> CaptureItemGetRecords();
+void RestoreItemGetRecords(const std::vector<ItemGetRecordStruct> &records);
+#endif
 
 struct CornerStoneStruct {
 	Point position;

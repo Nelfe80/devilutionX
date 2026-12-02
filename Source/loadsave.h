@@ -10,6 +10,9 @@
 #include "pfile.h"
 #include "player.h"
 #include "utils/attributes.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "engine_snapshot.h"
+#endif
 
 namespace devilution {
 

@@ -56,6 +56,10 @@ extern std::array<uint8_t, 256> PauseTable;
 extern bool DisableLighting;
 #endif
 extern bool UpdateLighting;
+#ifdef DEVILUTIONX_LIBRETRO
+bool CaptureVisionDirty();
+void RestoreVisionDirty(bool dirty);
+#endif
 
 void DoUnLight(Point position, uint8_t radius);
 void DoLighting(Point position, uint8_t radius, DisplacementOf<int8_t> offset);

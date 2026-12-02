@@ -42,6 +42,11 @@ extern GamepadLayout GamepadType;
 
 extern bool StandToggle;
 
+#ifdef DEVILUTIONX_LIBRETRO
+// Release only input latches. No action callbacks or network commands are sent.
+void ResetSnapshotInputState();
+#endif
+
 // Runs every frame.
 // Handles menu movement.
 void plrctrls_every_frame();

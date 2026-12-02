@@ -18,21 +18,23 @@ from pathlib import Path
 import time
 import traceback
 
-from libretro_smoke import Frontend, PollFn, SendFn
+from libretro_smoke import Frontend, PollFn, SendFn, install_assets
 
 CLIENT_IDS = [0, 7, 222, 50000]
 BUTTONS = {'confirm': 0, 'back': 8, 'primary': 8, 'secondary': 9, 'spell': 1,
-           'inventory': 13, 'down': 5, 'up': 4, 'left': 6, 'right': 7, 'start': 3}
+           'inventory': 13, 'character': 12, 'health': 10, 'mana': 11,
+           'down': 5, 'up': 4, 'left': 6, 'right': 7, 'start': 3, 'select': 2, 'automap': 14}
 
 
-def worker(connection, core: str, content: str, system: str, save: str, output: str, client_id: int):
+def worker(connection, core: str, content: str, system: str, save: str, output: str,
+           client_id: int, core_options: dict[str, str] | None = None):
     frontend = None
     commands = deque()
     root = Path(output)
     root.mkdir(parents=True, exist_ok=True)
     stopping = False
     try:
-        frontend = Frontend(Path(core), Path(content), Path(system), Path(save))
+        frontend = Frontend(Path(core), Path(content), Path(system), Path(save), core_options=core_options)
         if not frontend.load():
             raise RuntimeError('; '.join(frontend.messages))
         if frontend.net is None:
@@ -56,6 +58,15 @@ def worker(connection, core: str, content: str, system: str, save: str, output: 
 
         frontend.packet_send = SendFn(send)
         frontend.packet_poll = PollFn(receive)
+        def observe_frame(state):
+            checkpoint = state.get('checkpoint', {})
+            status = checkpoint.get('status')
+            at_release = (status in (4, 6)
+                          and checkpoint.get('target_tick', 0) <= checkpoint.get('game_tick', 0)
+                          < checkpoint.get('target_tick', 0) + 16)
+            if status in (2, 3, 5) or at_release:
+                connection.send(('frozen', state))
+        frontend.frame_observer = observe_frame
         frontend.net.start(client_id, frontend.packet_send, frontend.packet_poll)
         connection.send(('ready', frontend.net.protocol_version.decode()))
         last_report = time.monotonic()
@@ -69,6 +80,9 @@ def worker(connection, core: str, content: str, system: str, save: str, output: 
                 op = action['op']
                 if op == 'press':
                     frontend.press(BUTTONS[action['button']], action.get('frames', 4))
+                elif op == 'chord':
+                    frontend.chord([BUTTONS[button] for button in action['buttons']],
+                                   action.get('frames', 4), action.get('release_frames', 4))
                 elif op == 'type':
                     if action.get('replace'):
                         for _ in range(16):
@@ -90,6 +104,16 @@ def worker(connection, core: str, content: str, system: str, save: str, output: 
                     frontend.screenshot(root / (action['name'] + '.png'))
                 elif op == 'telemetry':
                     pass
+                elif op == 'serialize':
+                    payload = frontend.serialize()
+                    result = None if payload is None else {
+                        'size': len(payload), 'sha256': hashlib.sha256(payload).hexdigest()}
+                    if payload is not None:
+                        (root / action['name']).write_bytes(payload)
+                elif op == 'unserialize':
+                    result = frontend.unserialize((root / action['name']).read_bytes())
+                elif op == 'journal':
+                    (root / action['name']).write_text(json.dumps(frontend.journal, indent=2) + '\n')
                 elif op == 'quit':
                     frontend.close()
                     stopping = True
@@ -122,43 +146,63 @@ def worker(connection, core: str, content: str, system: str, save: str, output: 
 
 
 class Room:
-    def __init__(self, args, client_ids=None, saves=None):
+    def __init__(self, args, client_ids=None, saves=None, core_options=None):
         self.args = args
         self.output = args.output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.run_dir = self.output / ('run-' + str(time.time_ns()))
         self.run_dir.mkdir()
         self.clients = list(client_ids or CLIENT_IDS)
+        self.observers = []
         self.saves = Path(saves) if saves else self.run_dir
         self.system = self.run_dir / 'system'
-        asset_path = self.system / 'devilutionx' / 'assets'
-        asset_path.parent.mkdir(parents=True)
-        asset_path.symlink_to(args.assets.resolve(), target_is_directory=True)
+        install_assets(args.assets, self.system)
         self.connections = {}
         self.processes = {}
         self.ready = {}
         self.state = {}
+        self.frozen = {}
         self.acks = {}
         self.sequence = 0
         self.packets = Counter()
         self.errors = []
         self.closed = False
         self.shutdown_report = {}
-        context = MP.get_context('spawn')
+        self.actions = []
+        self.context = MP.get_context('spawn')
         for seat, client_id in enumerate(self.clients):
-            parent, child = context.Pipe()
-            process = context.Process(target=worker, args=(child, str(args.core.resolve()),
-                str(args.content.resolve()), str(self.system), str(self.saves / f'saves-{seat}'),
-                str(self.run_dir / f'player-{seat}'), client_id))
-            process.start()
-            child.close()
-            self.connections[client_id] = parent
-            self.processes[client_id] = process
-        self.wait(lambda: len(self.ready) == 4, 20)
+            self.spawn_client(client_id, self.saves / f'saves-{seat}',
+                              self.run_dir / f'player-{seat}', core_options)
+        self.wait(lambda: len(self.ready) == len(self.clients), 20)
         assert len(set(self.ready.values())) == 1, self.ready
         for client_id in self.clients[1:]:
             reply = self.command([0], {'op': 'connected', 'client': client_id})[0]
             assert reply['result'], 'Host rejected initial peer'
+
+    def spawn_client(self, client_id, save, output, core_options=None):
+        if client_id in self.processes:
+            raise ValueError(f'Client ID already exists: {client_id}')
+        parent, child = self.context.Pipe()
+        process = self.context.Process(target=worker, args=(child, str(self.args.core.resolve()),
+            str(self.args.content.resolve()), str(self.system), str(save), str(output), client_id, core_options))
+        process.start()
+        child.close()
+        self.connections[client_id] = parent
+        self.processes[client_id] = process
+
+    def add_observer(self, client_id, view='player1'):
+        """An extra physical endpoint, never one of the four native player seats."""
+        self.spawn_client(client_id, self.saves / f'observer-save-{client_id}',
+                          self.run_dir / f'observer-{client_id}', {
+                              'devilutionx_nelfeplay_session': 'observer',
+                              'devilutionx_nelfeplay_view': view,
+                          })
+        self.wait(lambda: client_id in self.ready, 30)
+        assert self.ready[client_id] == self.ready[self.clients[0]], self.ready
+        reply = self.command([self.clients[0]], {'op': 'connected', 'client': client_id})[self.clients[0]]
+        assert reply['result'], 'Host rejected observer endpoint'
+        self.observers.append(client_id)
+        return reply
 
     def pump(self):
         for source, connection in list(self.connections.items()):
@@ -184,6 +228,14 @@ class Room:
                     self.state[source] = message[2]['state']
                 elif kind == 'state':
                     self.state[source] = message[1]
+                elif kind == 'frozen':
+                    samples = self.frozen.setdefault(source, [])
+                    current = message[1]
+                    fields = ('id', 'status', 'game_tick')
+                    if samples and all(samples[-1]['checkpoint'][key] == current['checkpoint'][key] for key in fields):
+                        samples[-1] = current
+                    else:
+                        samples.append(current)
                 elif kind == 'error':
                     self.errors.append({'client': source, 'error': message[1]})
         if self.errors:
@@ -199,6 +251,8 @@ class Room:
         raise TimeoutError(json.dumps({'state': self.state, 'packets': dict(self.packets), 'ready': self.ready}, indent=2))
 
     def command(self, players, action, timeout=20):
+        self.actions.append({'clients': list(players), 'action': action,
+                             'states_before': {p: self.state.get(p) for p in players}})
         self.sequence += 1
         sequence = self.sequence
         for player in players:
@@ -216,6 +270,11 @@ class Room:
     def press(self, button, players=None, frames=4):
         self.command(self.clients if players is None else players,
                      {'op': 'press', 'button': button, 'frames': frames})
+
+    def chord(self, buttons, players=None, frames=4, release_frames=4):
+        return self.command(self.clients if players is None else players,
+                            {'op': 'chord', 'buttons': buttons, 'frames': frames,
+                             'release_frames': release_frames})
 
     def settle(self, frames=30):
         self.command(list(self.connections), {'op': 'frames', 'frames': frames})
@@ -247,12 +306,13 @@ class Room:
         self.shutdown_report = {'seconds': round(time.monotonic() - before, 3),
                                 'forced_terminations': forced,
                                 'exit_codes': {p: process.exitcode for p, process in self.processes.items()}}
+        (self.run_dir / 'frontend-actions.json').write_text(json.dumps(self.actions, indent=2) + '\n')
         return self.shutdown_report
 
 
 def game_state(room, mask=15):
     room.command(list(room.connections), {'op': 'telemetry'})
-    states = room.state
+    states = {p: room.state[p] for p in room.clients}
     assert len(states) == 4, states
     assert all(state.get('valid') and state.get('active_mask') == mask
                and state.get('flags', 0) & 3 == 3 for state in states.values()), states
@@ -264,7 +324,7 @@ def game_state(room, mask=15):
     players = states[0]['players']
     while any(state['players'] != players for state in states.values()) and time.monotonic() < deadline:
         room.settle(6)
-        states = room.state
+        states = {p: room.state[p] for p in room.clients}
         players = states[0]['players']
     assert all(state['players'] == players for state in states.values()), states
     assert all(state.get('active_mask') == mask and state.get('flags', 0) & 3 == 3

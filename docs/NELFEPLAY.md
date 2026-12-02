@@ -1,7 +1,8 @@
 # DevilutionX NelfePlay — core libretro expérimental
 
 **Version modifiée de DevilutionX.** Ce fork ajoute un frontend libretro et un
-transport réseau pour les sessions NelfePlay de deux à quatre joueurs. Le moteur
+transport réseau pour les sessions NelfePlay de deux à quatre joueurs, des états
+sérialisés en mémoire, une sauvegarde coordonnée et des vues de replay/spectateur. Le moteur
 conserve le gameplay, la sélection des personnages, les sauvegardes et le
 protocole de jeu de DevilutionX. Chaque borne affiche sa propre vue et contrôle
 son propre personnage.
@@ -64,6 +65,9 @@ et le routage d'emulatorLauncher restent une étape d'intégration distincte.
 | `devilutionx_nelfeplay_mode` | `diablo`, `hellfire` | Jeu de base ou extension ; demande un nouveau lancement |
 | `devilutionx_nelfeplay_netplay` | `enabled`, `disabled` | Transport RetroArch Netpacket ; activé par défaut |
 | `devilutionx_nelfeplay_checkpoint` | `none`, `save`, `resume` | Sauvegarde ou reprise coordonnée, demandée par l’hôte ; voir ci-dessous |
+| `devilutionx_nelfeplay_session` | `play`, `replay`, `observer` | Jeu, lecture du dernier replay ou spectateur ; nouveau lancement requis |
+| `devilutionx_nelfeplay_view` | `player1` à `player4` | Place native à observer ; nouveau lancement requis |
+| `devilutionx_nelfeplay_recording` | `off`, `on` | Enregistre la vue locale dans un journal `.npr` avec le son ; modifiable en jeu |
 
 Chaque borne utilise **son port RetroPad 1** — index `0` dans l'API libretro —
 même si elle représente le deuxième, troisième ou quatrième participant réseau.
@@ -134,90 +138,106 @@ de sauvegardes du **bon compte** avant le lancement. Le core ne sait pas identif
 un compte NelfePlay à partir d'une manette. L'isolation des dossiers évite de
 remplacer le personnage d'un autre utilisateur.
 
-### Checkpoint de campagne coordonné
+### États solo et politique de rembobinage
 
-Le core ajoute une sauvegarde de groupe, distincte des fichiers natifs de
-personnage et de l’API de savestates RetroArch. Cette implémentation accepte **deux à
-quatre joueurs**, avec l’hôte en première place et les autres places occupées
-sans trou. Elle suspend la campagne depuis la ville pour la reprendre dans une
-nouvelle session réseau.
+La release `.3` implémente `retro_serialize` et `retro_unserialize` pour le solo.
+Les états capturent le monde courant en mémoire : joueurs, monstres, missiles,
+collisions, objets, animations, quêtes, inventaires, coffre, marchands, niveaux
+visités, générateur aléatoire et files de commandes du mode solo. La restauration
+peut changer de niveau et démarrer une partie depuis le menu d'accueil, après
+l'initialisation du core. Elle ne demande pas de sauvegarde native préexistante.
+Un emplacement de héros existant n'est réutilisé que si son identité correspond ;
+sinon un emplacement libre est réservé, sans écrasement arbitraire.
 
-**Conditions :** tous les participants doivent être vivants, immobiles en ville,
-sans objet tenu ni action en attente. Fermer l’inventaire, les boutiques, le
-coffre, les dialogues et menus du jeu. Les échanges d’objets et l’arrivée de
-nouveaux joueurs doivent être terminés. Les sorts encore actifs, à l’exception
-des portails de retour en ville, empêchent le checkpoint.
+**NelfePlay interdit le rembobinage.** Ce choix appartient au lanceur : appliquer
+[`nelfeplay-policy.cfg`](../Packaging/libretro/nelfeplay-policy.cfg), qui désactive
+le rewind et ses raccourcis. Le core conserve la sérialisation pour les usages
+solo hors NelfePlay. La déclaration `savestate_features = "serialized"` autorise
+le mécanisme de rembobinage du frontend ; elle ne promet pas une simulation
+reproductible à l'identique pour le runahead ou des films BSV déterministes.
+
+Pour le rewind solo hors NelfePlay, prévoir un tampon RetroArch suffisamment grand :
+`rewind_buffer_size = "256"` (Mo) est un point de départ. Le buffer sérialisé du
+core a une taille fixe de 32 Mio + 112 octets ; le petit tampon par défaut peut
+être insuffisant. Ce réglage n'active pas le rewind dans le profil NelfePlay.
+
+Les états interactifs se prennent à une frontière de rendu stable, y compris
+pendant un combat, un déplacement, la mort ou avec inventaire/fiche/livre de sorts/
+carte ouverts. Ils sont refusés pendant un chargement de niveau ou une opération
+modale : boutique, coffre, saisie d'or, chat, menu interne, narration, aide ou
+Doom. Fermer cette interface pour sauvegarder. Un état chargé ferme les
+transactions futures avant de rétablir les fenêtres compatibles enregistrées.
+Les files de commandes solo sont restaurées pour ne pas rejouer les commandes
+de la chronologie abandonnée.
+
+L'API directe refuse **toute partie native multijoueur** et les lecteurs passifs.
+Une restauration en réseau doit suivre le protocole de groupe ci-dessous.
+Les fichiers d'état sont liés à la release, à l'édition et aux empreintes des
+données de jeu ; une erreur de format, de checksum ou de contenu est refusée
+avant modification du monde. Le son du mixeur n'est pas rembobiné avec les états
+interactifs ; les replays et spectateurs reçoivent leur propre piste PCM.
+
+### Sauvegarde de groupe coordonnée
+
+Le core propose une sauvegarde de groupe pour **deux à quatre joueurs**, avec
+l'hôte en première place et les autres places occupées sans trou. Le format 3
+utilise les snapshots complets du moteur. Il peut capturer le donjon, les combats,
+les déplacements et les personnages morts ; il ne se limite plus à la ville.
+Chaque borne conserve son monde local, ses répliques de joueurs, son exploration
+et ses deltas multijoueurs.
+
+**Conditions :** la composition du groupe doit être stable, tous les participants
+connectés, les changements de niveau terminés et les interfaces modales ci-dessus
+fermées. La barrière bloque les nouvelles entrées, termine les commandes réseau
+en attente et arrête les moteurs au même tour. La restauration ne réinjecte pas
+les paquets d'une ancienne connexion réseau.
 
 Pour enregistrer :
 
-1. Réunir le groupe en ville et satisfaire ces conditions sur toutes les bornes.
-2. Sur l’hôte, choisir `save` pour l’option
-   `devilutionx_nelfeplay_checkpoint`, puis fermer le menu rapide de RetroArch.
-3. Attendre le message de réussite de la sauvegarde de groupe. Les entrées sont
-   bloquées pendant la coordination ; chaque moteur s’arrête au même tour,
-   termine ses échanges en attente, écrit sa partie du checkpoint et la vérifie.
-4. Replacer l’option sur `none` avant de redemander `save` plus tard : l’action
-   est déclenchée par le **changement de valeur**, pas en permanence.
+1. Attendre la fin des transitions et fermer les interfaces modales sur les bornes.
+2. Sur l'hôte, choisir `save` pour `devilutionx_nelfeplay_checkpoint`, puis fermer
+   le menu rapide de RetroArch.
+3. Attendre la confirmation collective. Chaque moteur écrit son snapshot et
+   vérifie son empreinte avant la validation du manifeste commun.
+4. Replacer l'option sur `none` avant de redemander `save` : l'action est
+   déclenchée par le **changement de valeur**.
 
 Pour reprendre :
 
-1. Relancer RetroArch sur chaque borne et recréer la session Netplay avec la
-   **même release du core, les mêmes fichiers de jeu et le même mode de quêtes**.
-2. Sélectionner les mêmes personnages dans les **mêmes places**. L’hôte crée une
-   nouvelle partie native et les invités la rejoignent ; attendre tout le groupe
-   en ville avec les menus fermés.
-3. Sur l’hôte, sélectionner `resume`, fermer le menu rapide de RetroArch et
-   attendre le message de réussite. L’hôte choisit son dernier checkpoint
-   confirmé ; chaque invité doit posséder sa propre partie de ce checkpoint.
-4. Replacer l’option sur `none` avant une autre demande identique.
+1. Recréer la session Netplay avec la **même release, les mêmes fichiers de jeu et
+   le même mode de quêtes**.
+2. Sélectionner les mêmes personnages dans les **mêmes places**. L'hôte crée une
+   partie native, les invités la rejoignent ; attendre le groupe et fermer les
+   interfaces modales. La reprise peut partir de cette nouvelle ville.
+3. Sur l'hôte, choisir `resume`, fermer le menu rapide et attendre la confirmation.
+   Chaque invité doit posséder sa partie du dernier checkpoint confirmé de l'hôte.
+4. Replacer l'option sur `none` avant une autre demande identique.
 
-L’identité du groupe repose sur les places, noms et classes des personnages ;
-elle ne remplace pas l’identification des comptes NelfePlay. La reprise vérifie
-également les empreintes des fichiers de jeu, l’édition, la release, le manifeste
-commun et les fichiers de chaque place. Un fichier manquant, modifié ou issu
-d’une autre sauvegarde provoque un refus.
-
-| État conservé par le checkpoint | Contenu |
-|---|---|
-| Personnages et places | Enregistrements natifs des joueurs actifs, positions en ville, caractéristiques, expérience, sorts, inventaires, ceintures, équipement et raccourcis |
-| Campagne | Graines des niveaux et état du générateur aléatoire, quêtes, portails, objets et monstres des niveaux déjà visités selon les deltas multijoueurs du moteur |
-| Ville | Objets au sol et état natif de la scène de ville |
-| Exploration locale | Cartes découvertes de chaque joueur, conservées sur sa borne |
-| Coffre | Or, objets, pages et disposition du coffre local du mode multijoueur |
-| Marchands | Stocks de Griswold, Pepin, Adria et Wirt, tous les objets premium et niveaux des stocks |
-
-Le checkpoint ne capture pas une image de toute la mémoire du processus. Les
-animations, interfaces ouvertes, transactions de boutique et échanges réseau
-intermédiaires ne sont pas rejoués. La restriction à une ville au repos évite de
-reprendre au milieu d’un combat ou d’un transfert d’objet. Le format est lié à
-cette release du moteur ; aucune migration de checkpoint entre versions n’est
-annoncée.
+L'identité du groupe repose sur les places, noms et classes ; elle ne remplace pas
+l'identification des comptes NelfePlay. La reprise vérifie également l'édition,
+le contenu, la release, le manifeste et les fichiers de chaque place. Un fichier
+manquant, modifié ou issu d'une autre sauvegarde provoque un refus collectif.
 
 ### Fichiers et comportement en cas d’échec
 
 Chaque borne écrit sous son dossier de sauvegardes de l’édition active :
 
 ```text
-checkpoints/<identifiant>/seat-N/native.sv
-checkpoints/<identifiant>/seat-N/delta.bin
+checkpoints/<identifiant>/seat-N/engine.bin
 checkpoints/<identifiant>/seat-N/metadata.bin
 checkpoints/<identifiant>/seat-N/manifest.bin
 checkpoints/latest-seat-N
 ```
 
-`N` va de `0` à `3`. `native.sv` contient les enregistrements natifs et les
-extensions joueurs/marchands ; `delta.bin` contient les deltas du monde et
-l’exploration locale ; `metadata.bin` contient les paramètres et le tour de la
-campagne. Le manifeste commun associe les empreintes SHA-256 des parties du
-groupe. Un nouveau checkpoint utilise un nouvel identifiant ; les données du
-checkpoint précédent ne sont pas écrasées pendant sa préparation.
+`N` va de `0` à `3`. `engine.bin` contient l'archive native en mémoire, les
+champs complets supplémentaires, les deltas et l'exploration locale.
+`metadata.bin` contient l'identité de la campagne et le tour commun. Le manifeste
+associe les SHA-256 des fichiers de chaque place. Un nouveau checkpoint utilise
+un nouvel identifiant ; la préparation ne remplace pas le checkpoint précédent.
 
-Le format de checkpoint actuel est **2**. `native.sv` est une composante interne
-qui conserve les identifiants d’objets du moteur ; son chargement exige le routage
-et le marqueur de format du checkpoint. Conserver ce fichier dans son bundle :
-le renommer en sauvegarde ordinaire de personnage (`multi_0.sv`, par exemple)
-ne produit pas un fichier natif interchangeable. Les checkpoints des prototypes
-au format 1 sont refusés ; créer un nouveau checkpoint avec cette release.
+Le format actuel est **3**. Les formats 1 et 2 des alphas précédentes sont refusés ;
+créer un nouveau checkpoint avec cette release. `engine.bin` n'est pas une
+sauvegarde native `.sv` et ne doit pas être renommé en fichier de personnage.
 
 **Une copie du dossier de l’hôte seul ne sauvegarde pas tout le groupe.** Les
 fichiers locaux des autres places sont nécessaires. Le transport réseau transmet
@@ -234,14 +254,68 @@ relancer le groupe. Une fermeture pendant cette phase ne doit pas sauvegarder un
 mélange de campagne restaurée et de nouvelle partie. Les écritures natives
 ordinaires reprennent après la confirmation du groupe.
 
+### Replay de la vue locale
+
+Dans une session `play`, passer `devilutionx_nelfeplay_recording` sur `on`.
+L'enregistrement commence à la prochaine scène capturable. Le fichier est
+`replays/latest.npr`, sous le dossier de sauvegardes de l'édition. Repasser sur
+`off` ferme le journal ; une fermeture normale de RetroArch le ferme également.
+Un enregistrement précédent est conservé sous `recording-<identifiant>.npr`
+avant la création d'un nouveau `latest.npr`.
+
+Pour lire, relancer le core avec les mêmes données et
+`devilutionx_nelfeplay_session = "replay"`. Le core lit `replays/latest.npr`
+sans rejoindre une partie. Pour choisir une archive plus ancienne, en copier
+le fichier vers `latest.npr` après avoir conservé le dernier enregistrement.
+La vue ne contrôle pas de personnage et n'écrit pas de héros ou de coffre.
+
+Le format `.npr` est un **journal compressé de la vue d'un joueur**, avec états
+moteur successifs et son PCM 44,1 kHz stéréo. Les passages non restaurables
+(menus, transactions, chargements) utilisent des images XRGB8888 avec le son ;
+la lecture revient aux états moteur dès la prochaine frontière sûre. La capture
+ne commence pas dans les menus précédant la première scène de jeu. Le format
+est hybride et propre au core : ce n'est pas un film BSV ni une resimulation
+des entrées réseau. Il n'offre pas de montage, de recherche temporelle ni de
+mosaïque de quatre caméras. L'édition, la release et le contenu doivent correspondre.
+Un fichier tronqué ou corrompu est rejeté ; ne pas le présenter comme complet.
+
+### Spectateur sans place Diablo
+
+Le spectateur est un client Netpacket supplémentaire, avec :
+
+```ini
+devilutionx_nelfeplay_session = "observer"
+devilutionx_nelfeplay_view = "player2"
+devilutionx_nelfeplay_netplay = "enabled"
+```
+
+Il rejoint la session RetroArch comme un client Netpacket ordinaire. Le rôle
+`observer` doit être configuré **avant le chargement du core**. Il ne passe pas
+par les menus de création/rejoindre de Diablo et ne réserve aucun des quatre
+personnages. `player1` à `player4` désignent les places natives, pas les identifiants
+des connexions du frontend. Le choix de vue s'applique au prochain lancement.
+
+Le transport autorise au plus **quatre acteurs et quatre observateurs**. Chaque
+observateur reçoit la vue et le son de la place choisie, directement ou via l'hôte.
+Les données sont contrôlées, découpées et acquittées avec une fenêtre bornée ; un
+spectateur lent ne doit pas bloquer les commandes de la partie. Il reçoit alors
+des états plus espacés. Le tampon audio est limité à 200 ms par frame publiée,
+ce qui peut produire des coupures sur une liaison trop lente.
+
+Ce rôle est fourni par le core et utilise le Netpacket existant. Ce n'est pas le
+mode « Watch »/spectateur standard de RetroArch. Le lanceur NelfePlay doit fournir
+ces options au client caché et laisser la cinquième connexion atteindre le core.
+La recette du relais réellement utilisé par NelfePlay reste distincte des tests
+du transport et du frontend de validation.
+
 ### Limites générales
 
-Ce core n’annonce pas les fonctionnalités suivantes :
+Les fonctions suivantes ne sont pas annoncées :
 
-- savestates RetroArch, retour arrière ou runahead ;
-- replays BSV déterministes reproduisant les quatre joueurs ;
-- spectateur passif ou mosaïque de quatre écrans ;
-- migration d'hôte et reprise transparente d'une session après déconnexion.
+- runahead ou replay BSV déterministe des quatre joueurs ;
+- rembobinage dans NelfePlay ou restauration unilatérale en multijoueur ;
+- mosaïque de quatre écrans ou caméra libre hors de la vue enregistrée ;
+- migration d'hôte et reprise transparente après une déconnexion.
 
 **Une seule exécution du moteur est admise par chargement du module du core.**
 Après avoir démarré le jeu, fermer complètement RetroArch et le relancer pour une
@@ -272,7 +346,8 @@ Cette architecture suit le principe du fork PPSSPP Netpacket de NelfePlay :
 - le thread du jeu et ses workers ne doivent jamais appeler les callbacks du
   frontend directement : les échanges passent par des files ;
 - les callbacks libretro sont exécutés sur le thread du frontend ;
-- les identifiants de clients réseau sont associés à au plus quatre participants ;
+- les identifiants des acteurs sont associés à au plus quatre personnages ;
+- les observateurs utilisent un rôle distinct et ne rejoignent pas le fournisseur natif ;
 - le protocole et les tailles des messages doivent être validés à la réception.
 
 Le rendu, le son et les entrées sont adaptés au frontend libretro. Une SDL statique
@@ -280,7 +355,7 @@ privée fournit les services attendus par le moteur ; elle ne doit pas exporter 
 symboles ou partager son état avec la SDL de RetroArch. Cela est particulièrement
 important pour que son nettoyage SDL ne ferme pas la vidéo ou l'audio du frontend.
 
-## Télémétrie APIExpose — ABI 2
+## Télémétrie APIExpose — ABI 3
 
 Un instantané **en lecture seule**, de 512 octets, est déclaré dans la carte mémoire
 libretro à l'adresse `0x00000000`. Il sert à lire l'état de la partie ; écrire dans
@@ -289,7 +364,7 @@ cette copie ne modifie pas le jeu. Les entiers sont little-endian.
 | Décalage | Type / taille | Signification |
 |---:|---|---|
 | `0` | 4 octets | Signature ASCII `NPDX` |
-| `4` | `u16` | Version d’ABI : `2` |
+| `4` | `u16` | Version d’ABI : `3` |
 | `6` | `u16` | Taille : `512` |
 | `8` | `u32` | Drapeaux : en cours `1`, multijoueur `2`, transport actif `4`, Hellfire `8` |
 | `12` | `u32` | Identifiant du joueur local dans le moteur |
@@ -312,7 +387,19 @@ cette copie ne modifie pas le jeu. Les entiers sont little-endian.
 | `328` | `u32` | Empreinte de diagnostic FNV-32 des marchands |
 | `332` | `u32` | Expérience du personnage local |
 | `336` | `u32` | Empreinte de diagnostic FNV-32 des quêtes |
-| `340` | 172 octets | Réservés |
+| `340` | `u32` | Mode : jeu `0`, replay `1`, observateur `2` |
+| `344` | `u32` | Enregistrement : inactif `0`, actif `1`, fermé `2`, erreur `3` |
+| `348` | `u32` | Lecture : initial `0`, attente/ouverture `1`, active `2`, fin `3`, erreur `4` |
+| `352` | `u32` | Nombre de frames capturées ou appliquées |
+| `356` | `u32` | Taille du dernier snapshot moteur ou insert vidéo |
+| `360` | `u32` | Nombre de restaurations solo réussies |
+| `364` | `u32` | Nombre de monstres actifs |
+| `368` | `u32` | Nombre de monstres actifs ayant encore des points de vie |
+| `372` | `u32` | Empreinte de diagnostic FNV-32 des monstres |
+| `376` | `u32` | Nombre de missiles actifs |
+| `380` | `u32` | Empreinte de diagnostic FNV-32 des missiles |
+| `384` | `u32` | Niveau courant |
+| `388` | 124 octets | Réservés |
 
 Les statuts de checkpoint sont `0` (aucune opération), `1` (coordination),
 `2` (barrière atteinte), `3` (écriture du snapshot local), `4` (sauvegarde
@@ -353,11 +440,12 @@ Le catalogue actuel accepte un nom de core, des `options` communes et des
 `seat_options` locales. Le frontend `MultiplayerLaunchPlan` remplace `{players}`
 et `{seat}` dans les valeurs. Les autres forks utilisent déjà ces mécanismes.
 
-Pour les premiers essais, conserver le niveau `classique` : menus natifs,
-aucun départ préparé par savestate, aucun résultat compétitif présenté comme
-certifié. Ne pas ajouter de bloc `spectator` : le spectateur caché existant de
-NelfePlay crée un client RetroArch supplémentaire et ne doit pas occuper une place
-Diablo.
+Le lancement normal utilise `session=play`. Le client caché de spectateur doit
+utiliser `session=observer` et une `view` explicite avant chargement, pour ne pas
+occuper une place Diablo. La politique de lancement conserve le rewind désactivé,
+y compris en Adventure. Les checkpoints multijoueurs passent par l'option
+coordonnée du core, jamais par un chargement de state local sur un seul client.
+La télémétrie reste une interface de lecture, sans certification de résultat.
 
 Le core peut emprunter les arguments de lancement hôte/invité, le lobby et le
 relais RetroArch existants. La prise en compte du jeu par le catalogue nécessite
@@ -380,7 +468,13 @@ et les notices de licence.
 
 ## Recette et statut
 
-La release `1.6.0-dev-nelfeplay.2` a réussi le scénario complet de checkpoint
+Les résultats et limites de la release `.3` sont consignés dans
+[VALIDATION_NELFEPLAY.md](VALIDATION_NELFEPLAY.md). Une compilation Windows réussie
+et une inspection PE ne constituent pas une recette d'exécution sous Windows.
+Les scénarios de jeu utilisent les données de démonstration autorisées ; la
+campagne complète, Hellfire et le relais de production demandent leur propre recette.
+
+Historique : la release `1.6.0-dev-nelfeplay.2` a réussi le scénario complet de checkpoint
 avec quatre processus réels du core Linux : sauvegarde au même tour, arrêt des
 quatre processus, nouveau réseau, refus collectif d’un fichier invité corrompu,
 puis reprise et poursuite du jeu. Les inventaires, la massue déposée au sol,

@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#ifdef DEVILUTIONX_LIBRETRO
+#include <span>
+#endif
 
 #include "multi.h"
 
@@ -140,5 +143,13 @@ std::vector<GameInfo> DvlNet_GetGamelist();
 void DvlNet_SetPassword(std::string pw);
 void DvlNet_ClearPassword();
 bool DvlNet_IsPublicGame();
+#ifdef DEVILUTIONX_LIBRETRO
+// Engine-worker snapshot hooks. Validation does not require an active game.
+std::vector<std::byte> CaptureLoopbackSnapshot();
+void ValidateLoopbackSnapshot(std::span<const std::byte> bytes);
+void RestoreLoopbackSnapshot(std::span<const std::byte> bytes);
+void DvlNet_InitSnapshotLoopback();
+bool DvlNet_HasSnapshotLoopback();
+#endif
 
 } // namespace devilution

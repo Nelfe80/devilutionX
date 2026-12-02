@@ -20,7 +20,7 @@ from libretro_four_player import Room, create_game, exercise_movement, game_stat
 
 def world_state(room):
     room.command(list(room.connections), {'op': 'telemetry'})
-    return {state['local_player']: state['world'] for state in room.state.values()}
+    return {room.state[client]['local_player']: room.state[client]['world'] for client in room.clients}
 
 
 def drop_starting_item(room):
@@ -55,7 +55,7 @@ def request_checkpoint(room, action):
     initial_replies = room.command(list(room.connections), {'op': 'telemetry'})
     old_generations = {}
     for client, state in room.state.items():
-        assert state['abi_version'] == 2, 'The core needs checkpoint telemetry ABI 2'
+        assert state['abi_version'] >= 2, 'The core needs checkpoint telemetry ABI 2 or newer'
         old_generations[client] = state['checkpoint']['completed_generation']
     room.command([0], {'op': 'option', 'key': 'devilutionx_nelfeplay_checkpoint', 'value': 'none'})
     room.settle(4)
@@ -106,7 +106,7 @@ def local_files(root):
 
 
 def reject_corrupt_guest_bundle(room, checkpoint_id):
-    candidates = list(room.saves.glob(f'saves-3/**/{checkpoint_id}/seat-3/delta.bin'))
+    candidates = list(room.saves.glob(f'saves-3/**/{checkpoint_id}/seat-3/engine.bin'))
     assert len(candidates) == 1, candidates
     path = candidates[0]
     original = path.read_bytes()

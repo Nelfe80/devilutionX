@@ -4,6 +4,7 @@
 #include "platform/libretro/libretro.h"
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_content.h"
+#include "platform/libretro/retro_runtime.h"
 
 #include <algorithm>
 #include <array>
@@ -24,6 +25,8 @@
 #include "diablo.h"
 #include "dvlnet/retro_netpacket.h"
 #include "init.h"
+#include "missiles.h"
+#include "monster.h"
 #include "options.h"
 #include "player.h"
 #include "qol/stash.h"
@@ -307,7 +310,7 @@ std::array<uint8_t, MemorySize> SnapshotMemory()
 {
 	std::array<uint8_t, MemorySize> result {};
 	std::memcpy(result.data(), "NPDX", 4);
-	Put16(result, 4, 2);
+	Put16(result, 4, 3);
 	Put16(result, 6, MemorySize);
 	Put32(result, 8, (gbRunGame ? 1U : 0U) | (gbIsMultiplayer ? 2U : 0U) | (net::RetroNetIsActive() ? 4U : 0U) | (gbIsHellfire ? 8U : 0U));
 	Put32(result, 12, MyPlayerId);
@@ -337,6 +340,37 @@ std::array<uint8_t, MemorySize> SnapshotMemory()
 	Put32(result, 292, RetroCheckpointGeneration());
 	Put32(result, 296, sgdwGameLoops);
 	SnapshotCampaign(result);
+	Put32(result, 340, RetroRuntimeMode());
+	Put32(result, 344, RetroRuntimeRecordingStatus());
+	Put32(result, 348, RetroRuntimePlaybackStatus());
+	Put32(result, 352, RetroRuntimeSnapshotCount());
+	Put32(result, 356, RetroRuntimeSnapshotBytes());
+	Put32(result, 360, RetroRuntimeStateGeneration());
+	if (gbRunGame) {
+		uint32_t living = 0, monsters = 2166136261U, missiles = 2166136261U;
+		for (size_t i = 0; i < ActiveMonsterCount; ++i) {
+			const auto &monster = Monsters[ActiveMonsters[i]];
+			if (monster.hitPoints > 0) ++living;
+			FingerprintValue(monsters, ActiveMonsters[i]);
+			FingerprintValue(monsters, monster.position.tile.x);
+			FingerprintValue(monsters, monster.position.tile.y);
+			FingerprintValue(monsters, monster.hitPoints);
+			FingerprintValue(monsters, static_cast<uint32_t>(monster.mode));
+		}
+		for (const auto &missile : Missiles) {
+			FingerprintValue(missiles, static_cast<uint32_t>(missile._mitype));
+			FingerprintValue(missiles, missile.position.tile.x);
+			FingerprintValue(missiles, missile.position.tile.y);
+			FingerprintValue(missiles, missile._midam);
+			FingerprintValue(missiles, missile.lastCollisionTargetHash);
+		}
+		Put32(result, 364, ActiveMonsterCount);
+		Put32(result, 368, living);
+		Put32(result, 372, monsters);
+		Put32(result, 376, Missiles.size());
+		Put32(result, 380, missiles);
+		Put32(result, 384, currlevel);
+	}
 	return result;
 }
 
@@ -385,6 +419,7 @@ void StopEngine()
 {
 	Unloading.store(true);
 	Stopping.store(true);
+	RetroRuntimeShutdown();
 	NetStop();
 	FrameCondition.notify_all();
 	if (EngineThread.joinable())
@@ -399,6 +434,40 @@ bool RetroCoreIsUnloading()
 {
 	return Unloading.load();
 }
+bool RetroCoreStateApplying() { return RetroRuntimeApplying(); }
+bool RetroCoreReadOnly() { return RetroRuntimeReadOnly(); }
+void RetroCoreStateRestored()
+{
+	auto memory = SnapshotMemory();
+	std::lock_guard lock(StateMutex);
+	Put32(memory, 20, static_cast<uint32_t>(FrameSequence));
+	PendingMemory = OutputMemory = memory;
+}
+
+void RetroCoreResetInputAfterState()
+{
+	// Drop events belonging to the abandoned timeline. The next retro_run
+	// supplies current frontend input and generates fresh virtual-pad events.
+	{
+		std::lock_guard lock(StateMutex);
+		KeyboardEvents.clear();
+		PendingInput = {};
+	}
+	if (VirtualJoystick != nullptr) {
+		for (unsigned button = 0; button < SDL_CONTROLLER_BUTTON_MAX; ++button)
+			SDL_JoystickSetVirtualButton(VirtualJoystick, button, 0);
+		for (unsigned axis = 0; axis < SDL_CONTROLLER_AXIS_MAX; ++axis)
+			SDL_JoystickSetVirtualAxis(VirtualJoystick, axis, axis >= SDL_CONTROLLER_AXIS_TRIGGERLEFT ? -32768 : 0);
+		SDL_JoystickUpdate();
+	}
+	for (uint32_t type : { SDL_KEYDOWN, SDL_KEYUP, SDL_TEXTINPUT, SDL_TEXTEDITING,
+	         SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEMOTION,
+	         SDL_JOYAXISMOTION, SDL_JOYBALLMOTION, SDL_JOYHATMOTION, SDL_JOYBUTTONDOWN, SDL_JOYBUTTONUP,
+	         SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLERBUTTONUP })
+		SDL_FlushEvent(type);
+	SDL_SetModState(KMOD_NONE);
+}
+void RetroCoreWake() { FrameCondition.notify_all(); }
 
 [[noreturn]] void RetroCoreExit(int status)
 {
@@ -496,7 +565,7 @@ void RetroCorePollInput()
 		input = PendingInput;
 		events.swap(KeyboardEvents);
 	}
-	if (RetroCheckpointInputBlocked()) {
+	if (RetroCheckpointInputBlocked() || RetroRuntimeReadOnly()) {
 		input = {};
 		events.erase(std::remove_if(events.begin(), events.end(), [](const SDL_Event &event) { return event.type != SDL_KEYUP; }), events.end());
 	}
@@ -542,6 +611,11 @@ void RetroCorePresent(SDL_Surface *surface)
 		RetroCoreExit(0);
 	if (surface == nullptr || surface->w != static_cast<int>(Width) || surface->h != static_cast<int>(Height))
 		RetroCoreFatal("Unexpected video surface; the libretro core requires 640x480.");
+	// Resource reconstruction can draw progress screens. The frontend is
+	// synchronously waiting for restore, so these nested presents must not wait.
+	if (RetroCheckpointApplying()) return;
+	RetroRuntimeEngineFrame();
+	RetroRuntimeCapturePresentation(surface);
 	auto memory = SnapshotMemory();
 	std::unique_lock<std::mutex> lock(StateMutex);
 	if (SDL_ConvertPixels(Width, Height, surface->format->format, surface->pixels,
@@ -553,7 +627,15 @@ void RetroCorePresent(SDL_Surface *surface)
 	Put32(memory, 20, static_cast<uint32_t>(++FrameSequence));
 	PendingMemory = memory;
 	FrameCondition.notify_all();
-	FrameCondition.wait(lock, [] { return FrameRequested || Stopping.load(); });
+	while (!FrameRequested && !Stopping.load()) {
+		if (RetroRuntimeHasRequest()) {
+			lock.unlock();
+			RetroRuntimeService();
+			lock.lock();
+			continue;
+		}
+		FrameCondition.wait(lock, [] { return FrameRequested || Stopping.load() || RetroRuntimeHasRequest(); });
+	}
 	FrameRequested = false;
 	lock.unlock();
 	if (Stopping.load())
@@ -569,7 +651,10 @@ RETRO_API void retro_set_environment(retro_environment_t cb)
 	static const retro_variable variables[] = {
 		{ "devilutionx_nelfeplay_mode", "Game (restart required); diablo|hellfire" },
 		{ "devilutionx_nelfeplay_netplay", "RetroArch / NelfePlay networking (restart required); enabled|disabled" },
-		{ "devilutionx_nelfeplay_checkpoint", "Group checkpoint (host, everyone idle in town); none|save|resume" },
+		{ "devilutionx_nelfeplay_checkpoint", "Coordinated group state (host); none|save|resume" },
+		{ "devilutionx_nelfeplay_session", "Session (restart required); play|replay|observer" },
+		{ "devilutionx_nelfeplay_view", "Spectator view (restart required); player1|player2|player3|player4" },
+		{ "devilutionx_nelfeplay_recording", "Record this player's world view and audio; off|on" },
 		{ nullptr, nullptr }
 	};
 	cb(RETRO_ENVIRONMENT_SET_VARIABLES, const_cast<retro_variable *>(variables));
@@ -594,7 +679,7 @@ RETRO_API void retro_init()
 RETRO_API void retro_deinit() { StopEngine(); }
 RETRO_API void retro_get_system_info(retro_system_info *info)
 {
-	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.2", "mpq|MPQ", true, false };
+	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.3", "mpq|MPQ", true, false };
 }
 RETRO_API void retro_get_system_av_info(retro_system_av_info *info)
 {
@@ -663,6 +748,14 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 			}
 		}
 		RetroCheckpointConfigure(SavePath, checkpointContent);
+		const auto session = Option("devilutionx_nelfeplay_session", "play");
+		const auto view = Option("devilutionx_nelfeplay_view", "player1");
+		const uint8_t viewSlot = view.size() == 7 && view.back() >= '1' && view.back() <= '4' ? view.back() - '1' : 0;
+		RetroRuntimeConfigure(SavePath, session, viewSlot, Option("devilutionx_nelfeplay_recording", "off") == "on",
+		    RetroCheckpointContentHash(), (Spawn ? 1 : 0) | (Hellfire ? 2 : 0));
+		if (session == "replay") NetplayEnabled = false;
+		uint64_t quirks = RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE;
+		Environment(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &quirks);
 		CheckpointOption = "none";
 		retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
 		if (!Environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
@@ -709,6 +802,7 @@ RETRO_API void retro_run()
 	try {
 		if (!Loaded)
 			return;
+		RetroRuntimeRecord(Option("devilutionx_nelfeplay_recording", "off") == "on");
 		const auto checkpointOption = Option("devilutionx_nelfeplay_checkpoint", "none");
 		if (checkpointOption != CheckpointOption) {
 			CheckpointOption = checkpointOption;
@@ -765,6 +859,7 @@ RETRO_API void retro_run()
 			Video(OutputVideo.data(), Width, Height, Width * sizeof(uint32_t));
 		std::array<int16_t, AudioFrames * 2> samples {};
 		RetroCoreMixAudio(samples.data(), AudioFrames);
+		RetroRuntimeMainFrame(samples.data(), AudioFrames);
 		if (AudioBatch != nullptr)
 			AudioBatch(samples.data(), AudioFrames);
 		else if (Audio != nullptr) {
@@ -806,9 +901,25 @@ RETRO_API void retro_reset()
 	DisplayMessage("Restart RetroArch to reset DevilutionX. Characters are saved by the game.");
 	Environment(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
 }
-RETRO_API size_t retro_serialize_size() { return 0; }
-RETRO_API bool retro_serialize(void *, size_t) { return false; }
-RETRO_API bool retro_unserialize(const void *, size_t) { return false; }
+RETRO_API size_t retro_serialize_size() { return RetroRuntimeStateSize(); }
+RETRO_API bool retro_serialize(void *data, size_t size)
+{
+	try {
+		return Loaded && EverStarted && (OutputMemory[8] & 1U) != 0 && RetroRuntimeSerialize(data, size);
+	} catch (const std::exception &error) {
+		DisplayMessage(error.what());
+		return false;
+	}
+}
+RETRO_API bool retro_unserialize(const void *data, size_t size)
+{
+	try {
+		return Loaded && EverStarted && RetroRuntimeUnserialize(data, size);
+	} catch (const std::exception &error) {
+		DisplayMessage(error.what());
+		return false;
+	}
+}
 RETRO_API void retro_cheat_reset() { }
 RETRO_API void retro_cheat_set(unsigned, bool, const char *) { }
 RETRO_API bool retro_load_game_special(unsigned, const retro_game_info *, size_t) { return false; }

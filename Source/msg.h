@@ -756,6 +756,7 @@ bool MultiplayerCheckpointMessagesIdle();
 std::vector<std::byte> CaptureMultiplayerDelta();
 /** Structural/mode validation without changing live state. */
 bool ValidateMultiplayerDelta(std::span<const std::byte> bytes, std::string &error);
+bool ValidateMultiplayerDeltaForMode(std::span<const std::byte> bytes, bool multiplayerQuests, std::string &error);
 /** Validates the whole blob before installing it; call after delta_init().
  * Apply DeltaSyncJunk() after quests/portals initialization, and load the native
  * current-level snapshot separately. The caller must stop game/network workers.
