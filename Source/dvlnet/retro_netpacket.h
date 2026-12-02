@@ -1,0 +1,154 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <set>
+#include <vector>
+
+namespace devilution::net {
+
+// The engine protocol is intentionally distinct from the standalone TCP and
+// ZeroTier protocols. All peers must load the same NelfePlay core build.
+inline constexpr char RetroNetProtocolVersion[] = "nelfeplay-devilutionx-2";
+inline constexpr std::size_t RetroNetMaxPlayers = 4;
+inline constexpr std::size_t RetroNetHeaderSize = 12;
+inline constexpr std::size_t RetroNetMaxPayload = 65536 - RetroNetHeaderSize;
+
+enum class RetroPacketKind : std::uint8_t { Data = 1,
+	Reject = 2,
+	Control = 3 };
+
+inline constexpr std::uint8_t CheckpointBroadcast = 0xFF;
+inline constexpr std::size_t CheckpointControlMaxBytes = 4096;
+
+struct CheckpointControl {
+	enum class Kind { Message,
+		PeerLeft,
+		SessionEnded };
+	Kind kind = Kind::Message;
+	std::uint8_t senderSlot = CheckpointBroadcast;
+	std::vector<unsigned char> bytes;
+};
+
+struct CheckpointPeerState {
+	bool joined = false;
+	std::uint8_t localSlot = CheckpointBroadcast;
+	std::uint8_t playerMask = 0;
+	std::uint64_t generation = 0;
+	std::uint32_t epoch = 0;
+};
+
+struct CheckpointQueueState {
+	std::size_t nativeMessages = 0;   // parsed messages waiting for game dispatch
+	std::size_t inboundMessages = 0;  // wire PT_MESSAGE awaiting provider parsing
+	std::size_t outboundMessages = 0; // wire PT_MESSAGE not yet handed to frontend
+	std::size_t pendingLifecycle = 0; // join/connect/leave awaiting provider parsing
+	std::size_t pendingControlRequests = 0;
+};
+
+struct CheckpointControlRequest {
+	std::uint8_t destinationSlot = CheckpointBroadcast;
+	std::vector<unsigned char> bytes;
+};
+
+struct RetroNetEvent {
+	enum class Type { Packet,
+		Disconnected };
+	Type type = Type::Packet;
+	std::uint16_t client = 0;
+	std::uint32_t epoch = 0;
+	RetroPacketKind kind = RetroPacketKind::Data;
+	std::vector<unsigned char> data;
+};
+
+struct RetroNetOutbound {
+	std::uint16_t destination;
+	std::vector<unsigned char> wire;
+};
+
+struct RetroNetState {
+	bool active = false;
+	bool healthy = true;
+	std::uint16_t client = 0;
+	std::uint64_t generation = 0;
+};
+
+/**
+ * Queue boundary between RetroArch's thread and the engine/network workers.
+ * No method invokes a frontend callback. A failed/overflowed transport stays
+ * failed until Start(), so lost reliable packets cannot silently desynchronize
+ * a game. Client IDs are opaque 16-bit addresses, never Diablo player indices.
+ */
+class RetroNetTransport {
+public:
+	static constexpr std::size_t QueuePacketLimit = 1024;
+	static constexpr std::size_t QueueByteLimit = 4 * 1024 * 1024;
+
+	void Start(std::uint16_t client);
+	void Stop();
+	bool Connected(std::uint16_t client);
+	void Disconnected(std::uint16_t client);
+	bool Receive(const void *data, std::size_t size, std::uint16_t client);
+	bool Queue(std::uint64_t generation, std::uint16_t destination,
+	    std::uint32_t epoch, const std::vector<unsigned char> &data,
+	    RetroPacketKind kind = RetroPacketKind::Data);
+	bool TakeIncoming(std::uint64_t generation, RetroNetEvent &event);
+	std::deque<RetroNetOutbound> TakeOutgoing(std::uint64_t generation);
+	RetroNetState State() const;
+	bool HasPeer(std::uint16_t client) const;
+	std::uint32_t NewGameEpoch();
+	void PublishCheckpointState(std::uint64_t generation, std::uint32_t epoch,
+	    std::uint8_t localSlot, std::uint8_t playerMask, bool joined,
+	    std::size_t nativeMessages);
+	CheckpointPeerState CheckpointState() const;
+	CheckpointQueueState CheckpointQueues() const;
+	bool QueueCheckpointControl(std::uint8_t destination, const std::vector<unsigned char> &bytes);
+	bool TakeCheckpointControlRequest(std::uint64_t generation, std::uint32_t epoch, CheckpointControlRequest &request);
+	bool PushCheckpointControl(std::uint64_t generation, std::uint32_t epoch, CheckpointControl control);
+	std::vector<CheckpointControl> TakeCheckpointControls();
+	void SetCheckpointRosterLocked(bool locked);
+	bool CheckpointRosterLocked() const;
+
+private:
+	void ClearQueues();
+	void Fail();
+	mutable std::mutex mutex_;
+	RetroNetState state_;
+	std::set<std::uint16_t> peers_;
+	std::deque<RetroNetEvent> incoming_;
+	std::deque<RetroNetOutbound> outgoing_;
+	std::size_t incomingBytes_ = 0;
+	std::size_t outgoingBytes_ = 0;
+	std::uint32_t nextEpoch_ = 0;
+	CheckpointPeerState checkpointState_;
+	std::size_t checkpointNativeMessages_ = 0;
+	std::deque<CheckpointControlRequest> checkpointRequests_;
+	std::vector<CheckpointControl> checkpointEvents_;
+	bool checkpointRosterLocked_ = false;
+};
+
+// These callbacks are called ONLY on the RetroArch thread. The engine can use
+// RetroNetBridge(), RetroNetIsActive() and RetroNetIsHost() from its worker.
+using RetroNetSend = void (*)(int, const void *, std::size_t, std::uint16_t);
+void RetroNetStart(std::uint16_t client, RetroNetSend send);
+void RetroNetStop();
+bool RetroNetConnected(std::uint16_t client);
+void RetroNetDisconnected(std::uint16_t client);
+void RetroNetReceive(const void *data, std::size_t size, std::uint16_t client);
+void RetroNetPump();
+bool RetroNetIsActive();
+bool RetroNetIsHost();
+RetroNetTransport &RetroNetBridge();
+
+// Game-worker API. Pump the native provider with
+// DvlNet_PumpCheckpointControl() before polling/probing, including while game
+// logic is paused at a checkpoint barrier. Broadcast excludes the sender.
+bool SendCheckpointControl(std::uint8_t destinationSlot, const std::vector<unsigned char> &bytes);
+std::vector<CheckpointControl> PollCheckpointControls();
+CheckpointPeerState GetCheckpointPeerState();
+CheckpointQueueState GetCheckpointQueueState();
+void SetCheckpointRosterLocked(bool locked);
+
+} // namespace devilution::net

@@ -1,0 +1,405 @@
+#include "dvlnet/retro_netpacket.h"
+
+#include <algorithm>
+#include <cstring>
+#include <utility>
+
+namespace devilution::net {
+namespace {
+
+constexpr unsigned char Magic[] { 'N', 'D', 'X', '1' };
+constexpr std::uint16_t Broadcast = 0xFFFF;
+RetroNetTransport Bridge;
+RetroNetSend FrontendSend = nullptr; // accessed only on the frontend thread
+
+} // namespace
+
+void RetroNetTransport::ClearQueues()
+{
+	incoming_.clear();
+	outgoing_.clear();
+	incomingBytes_ = outgoingBytes_ = 0;
+	checkpointRequests_.clear();
+	checkpointEvents_.clear();
+	checkpointState_ = {};
+	checkpointNativeMessages_ = 0;
+	checkpointRosterLocked_ = false;
+}
+
+void RetroNetTransport::Fail()
+{
+	state_.healthy = false;
+	ClearQueues();
+}
+
+void RetroNetTransport::Start(std::uint16_t client)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	++state_.generation;
+	state_.active = client != Broadcast;
+	state_.healthy = true;
+	state_.client = client;
+	peers_.clear();
+	ClearQueues();
+}
+
+void RetroNetTransport::Stop()
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	const bool wasJoined = checkpointState_.joined;
+	++state_.generation;
+	state_.active = false;
+	peers_.clear();
+	ClearQueues();
+	if (wasJoined)
+		checkpointEvents_.push_back({ CheckpointControl::Kind::SessionEnded, CheckpointBroadcast, {} });
+}
+
+bool RetroNetTransport::Connected(std::uint16_t client)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || !state_.healthy || state_.client != 0 || client == 0 || client == Broadcast)
+		return false;
+	if (peers_.count(client) != 0)
+		return true;
+	if (checkpointRosterLocked_)
+		return false;
+	if (peers_.size() >= RetroNetMaxPlayers - 1)
+		return false;
+	peers_.insert(client);
+	return true;
+}
+
+void RetroNetTransport::Disconnected(std::uint16_t client)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || state_.client != 0 || peers_.erase(client) == 0)
+		return;
+	// An address can be reused by the frontend. Never deliver queued traffic
+	// belonging to its former connection to a later occupant of that address.
+	for (auto it = incoming_.begin(); it != incoming_.end();) {
+		if (it->client == client) {
+			incomingBytes_ -= it->data.size();
+			it = incoming_.erase(it);
+		} else {
+			++it;
+		}
+	}
+	for (auto it = outgoing_.begin(); it != outgoing_.end();) {
+		if (it->destination == client) {
+			outgoingBytes_ -= it->wire.size();
+			it = outgoing_.erase(it);
+		} else {
+			++it;
+		}
+	}
+	if (incoming_.size() >= QueuePacketLimit) {
+		Fail();
+		return;
+	}
+	RetroNetEvent event;
+	event.type = RetroNetEvent::Type::Disconnected;
+	event.client = client;
+	incoming_.push_back(std::move(event));
+}
+
+bool RetroNetTransport::Receive(const void *data, std::size_t size, std::uint16_t client)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || !state_.healthy || data == nullptr || size < RetroNetHeaderSize || size > 65536)
+		return false;
+	// Guests send only to the host; all guest-to-guest data is validated and
+	// relayed by that host. A guest therefore accepts no direct peer packets.
+	if (state_.client == 0 ? peers_.count(client) == 0 : client != 0)
+		return false;
+	const auto *bytes = static_cast<const unsigned char *>(data);
+	if (std::memcmp(bytes, Magic, sizeof(Magic)) != 0 || bytes[5] != 0 || bytes[6] != 0 || bytes[7] != 0)
+		return false;
+	const auto kind = static_cast<RetroPacketKind>(bytes[4]);
+	const std::size_t payloadSize = size - RetroNetHeaderSize;
+	if ((kind != RetroPacketKind::Data && kind != RetroPacketKind::Reject && kind != RetroPacketKind::Control)
+	    || (kind == RetroPacketKind::Data && payloadSize < 3)
+	    || (kind == RetroPacketKind::Reject && payloadSize != 5)
+	    || (kind == RetroPacketKind::Control && (payloadSize < 2 || payloadSize > CheckpointControlMaxBytes + 2)))
+		return false;
+	if (incoming_.size() >= QueuePacketLimit || payloadSize > QueueByteLimit - incomingBytes_) {
+		Fail();
+		return false;
+	}
+	RetroNetEvent event;
+	event.client = client;
+	event.kind = kind;
+	event.epoch = static_cast<std::uint32_t>(bytes[8])
+	    | (static_cast<std::uint32_t>(bytes[9]) << 8)
+	    | (static_cast<std::uint32_t>(bytes[10]) << 16)
+	    | (static_cast<std::uint32_t>(bytes[11]) << 24);
+	event.data.assign(bytes + RetroNetHeaderSize, bytes + size);
+	incomingBytes_ += payloadSize;
+	incoming_.push_back(std::move(event));
+	return true;
+}
+
+bool RetroNetTransport::Queue(std::uint64_t generation, std::uint16_t destination,
+    std::uint32_t epoch, const std::vector<unsigned char> &data, RetroPacketKind kind)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || !state_.healthy || state_.generation != generation || data.size() > RetroNetMaxPayload
+	    || (kind == RetroPacketKind::Data && data.size() < 3)
+	    || (kind == RetroPacketKind::Reject && data.size() != 5)
+	    || (kind == RetroPacketKind::Control && (data.size() < 2 || data.size() > CheckpointControlMaxBytes + 2))
+	    || (kind != RetroPacketKind::Data && kind != RetroPacketKind::Reject && kind != RetroPacketKind::Control))
+		return false;
+	if (state_.client == 0 ? peers_.count(destination) == 0 : destination != 0)
+		return false;
+	const std::size_t bytes = data.size() + RetroNetHeaderSize;
+	if (outgoing_.size() >= QueuePacketLimit || bytes > QueueByteLimit - outgoingBytes_) {
+		Fail();
+		return false;
+	}
+	RetroNetOutbound outgoing { destination, std::vector<unsigned char>(RetroNetHeaderSize, 0) };
+	std::copy(std::begin(Magic), std::end(Magic), outgoing.wire.begin());
+	outgoing.wire[4] = static_cast<unsigned char>(kind);
+	for (unsigned i = 0; i < 4; ++i)
+		outgoing.wire[8 + i] = static_cast<unsigned char>(epoch >> (8 * i));
+	outgoing.wire.insert(outgoing.wire.end(), data.begin(), data.end());
+	outgoingBytes_ += bytes;
+	outgoing_.push_back(std::move(outgoing));
+	return true;
+}
+
+bool RetroNetTransport::TakeIncoming(std::uint64_t generation, RetroNetEvent &event)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (state_.generation != generation || !state_.active || !state_.healthy || incoming_.empty())
+		return false;
+	event = std::move(incoming_.front());
+	incoming_.pop_front();
+	incomingBytes_ -= event.data.size();
+	return true;
+}
+
+std::deque<RetroNetOutbound> RetroNetTransport::TakeOutgoing(std::uint64_t generation)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	std::deque<RetroNetOutbound> result;
+	if (state_.generation != generation || !state_.active || !state_.healthy)
+		return result;
+	result.swap(outgoing_);
+	outgoingBytes_ = 0;
+	return result;
+}
+
+RetroNetState RetroNetTransport::State() const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	return state_;
+}
+
+bool RetroNetTransport::HasPeer(std::uint16_t client) const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	return state_.active && peers_.count(client) != 0;
+}
+
+std::uint32_t RetroNetTransport::NewGameEpoch()
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (++nextEpoch_ == 0)
+		++nextEpoch_;
+	return nextEpoch_;
+}
+
+void RetroNetTransport::PublishCheckpointState(std::uint64_t generation, std::uint32_t epoch,
+    std::uint8_t localSlot, std::uint8_t playerMask, bool joined, std::size_t nativeMessages)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (state_.generation != generation || !state_.active)
+		return;
+	if (checkpointState_.epoch != epoch) {
+		checkpointRequests_.clear();
+		checkpointEvents_.clear();
+	}
+	checkpointState_ = { joined, localSlot, playerMask, generation, epoch };
+	checkpointNativeMessages_ = nativeMessages;
+	if (!joined)
+		checkpointRequests_.clear();
+}
+
+CheckpointPeerState RetroNetTransport::CheckpointState() const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	auto result = checkpointState_;
+	if (!state_.active || !state_.healthy)
+		result.joined = false;
+	return result;
+}
+
+CheckpointQueueState RetroNetTransport::CheckpointQueues() const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	CheckpointQueueState result;
+	result.nativeMessages = checkpointNativeMessages_;
+	result.pendingControlRequests = checkpointRequests_.size();
+	for (const auto &event : incoming_) {
+		if (event.type == RetroNetEvent::Type::Disconnected) {
+			++result.pendingLifecycle;
+			continue;
+		}
+		if (event.kind != RetroPacketKind::Data || event.data.empty())
+			continue;
+		if (event.data[0] == 0x01 /* PT_MESSAGE */)
+			++result.inboundMessages;
+		if (event.data[0] >= 0x11 && event.data[0] <= 0x14)
+			++result.pendingLifecycle;
+	}
+	for (const auto &packet : outgoing_) {
+		if (packet.wire.size() > RetroNetHeaderSize && packet.wire[4] == static_cast<unsigned char>(RetroPacketKind::Data)
+		    && packet.wire[RetroNetHeaderSize] == 0x01)
+			++result.outboundMessages;
+	}
+	return result;
+}
+
+bool RetroNetTransport::QueueCheckpointControl(std::uint8_t destination, const std::vector<unsigned char> &bytes)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || !state_.healthy || !checkpointState_.joined || bytes.size() > CheckpointControlMaxBytes
+	    || (destination != CheckpointBroadcast && (destination >= RetroNetMaxPlayers || (checkpointState_.playerMask & (1U << destination)) == 0)))
+		return false;
+	if (checkpointRequests_.size() >= 128) {
+		Fail();
+		return false;
+	}
+	checkpointRequests_.push_back({ destination, bytes });
+	return true;
+}
+
+bool RetroNetTransport::TakeCheckpointControlRequest(std::uint64_t generation, std::uint32_t epoch, CheckpointControlRequest &request)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || !state_.healthy || state_.generation != generation || checkpointState_.epoch != epoch || checkpointRequests_.empty())
+		return false;
+	request = std::move(checkpointRequests_.front());
+	checkpointRequests_.pop_front();
+	return true;
+}
+
+bool RetroNetTransport::PushCheckpointControl(std::uint64_t generation, std::uint32_t epoch, CheckpointControl control)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (!state_.active || !state_.healthy || state_.generation != generation || checkpointState_.epoch != epoch || control.bytes.size() > CheckpointControlMaxBytes)
+		return false;
+	if (checkpointEvents_.size() >= 128) {
+		Fail();
+		return false;
+	}
+	checkpointEvents_.push_back(std::move(control));
+	return true;
+}
+
+std::vector<CheckpointControl> RetroNetTransport::TakeCheckpointControls()
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	std::vector<CheckpointControl> result;
+	result.swap(checkpointEvents_);
+	return result;
+}
+
+void RetroNetTransport::SetCheckpointRosterLocked(bool locked)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	checkpointRosterLocked_ = locked;
+}
+
+bool RetroNetTransport::CheckpointRosterLocked() const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	return checkpointRosterLocked_;
+}
+
+RetroNetTransport &RetroNetBridge()
+{
+	return Bridge;
+}
+
+void RetroNetStart(std::uint16_t client, RetroNetSend send)
+{
+	FrontendSend = send;
+	Bridge.Start(client);
+	if (send == nullptr)
+		Bridge.Stop();
+}
+
+void RetroNetStop()
+{
+	FrontendSend = nullptr;
+	Bridge.Stop();
+}
+
+bool RetroNetConnected(std::uint16_t client)
+{
+	return Bridge.Connected(client);
+}
+
+void RetroNetDisconnected(std::uint16_t client)
+{
+	Bridge.Disconnected(client);
+}
+
+void RetroNetReceive(const void *data, std::size_t size, std::uint16_t client)
+{
+	Bridge.Receive(data, size, client);
+}
+
+void RetroNetPump()
+{
+	const auto state = Bridge.State();
+	if (FrontendSend == nullptr || !state.active || !state.healthy)
+		return;
+	auto outgoing = Bridge.TakeOutgoing(state.generation);
+	for (const auto &packet : outgoing) {
+		// A frontend is allowed to stop the session inside a callback.
+		if (FrontendSend == nullptr || Bridge.State().generation != state.generation)
+			break;
+		FrontendSend(1 /* RETRO_NETPACKET_RELIABLE */, packet.wire.data(), packet.wire.size(), packet.destination);
+	}
+}
+
+bool RetroNetIsActive()
+{
+	const auto state = Bridge.State();
+	return state.active && state.healthy;
+}
+
+bool RetroNetIsHost()
+{
+	const auto state = Bridge.State();
+	return state.active && state.healthy && state.client == 0;
+}
+
+bool SendCheckpointControl(std::uint8_t destinationSlot, const std::vector<unsigned char> &bytes)
+{
+	return Bridge.QueueCheckpointControl(destinationSlot, bytes);
+}
+
+std::vector<CheckpointControl> PollCheckpointControls()
+{
+	return Bridge.TakeCheckpointControls();
+}
+
+CheckpointPeerState GetCheckpointPeerState()
+{
+	return Bridge.CheckpointState();
+}
+
+CheckpointQueueState GetCheckpointQueueState()
+{
+	return Bridge.CheckpointQueues();
+}
+
+void SetCheckpointRosterLocked(bool locked)
+{
+	Bridge.SetCheckpointRosterLocked(locked);
+}
+
+} // namespace devilution::net

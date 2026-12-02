@@ -9,6 +9,12 @@
 #include <list>
 #include <memory>
 #include <unordered_map>
+#ifdef DEVILUTIONX_LIBRETRO
+#include <span>
+#include <stdexcept>
+#include <string_view>
+#include <vector>
+#endif
 
 #include <fmt/format.h>
 
@@ -272,6 +278,11 @@ DJunk sgJunk;
 uint8_t sgbDeltaChunks;
 std::list<TMegaPkt> MegaPktList;
 Item ItemLimbo;
+#ifdef DEVILUTIONX_LIBRETRO
+// ItemLimbo remains a valid moved-from Item after a drop. Track commands, not
+// that object's contents, so a completed drop never blocks future checkpoints.
+uint32_t PendingLocalItemDrops = 0;
+#endif
 
 /** @brief Last sent player command for the local player. */
 TCmdLocParam5 lastSentPlayerCmd;
@@ -1328,6 +1339,11 @@ size_t OnItemExtra(const TCmd *pCmd, Player &player)
 size_t OnPutItem(const TCmd *pCmd, Player &player)
 {
 	const auto &message = *reinterpret_cast<const TCmdPItem *>(pCmd);
+
+#ifdef DEVILUTIONX_LIBRETRO
+	if (gbBufferMsgs != 1 && &player == MyPlayer && PendingLocalItemDrops != 0)
+		--PendingLocalItemDrops;
+#endif
 
 	if (gbBufferMsgs == 1) {
 		SendPacket(player, &message, sizeof(message));
@@ -2530,7 +2546,465 @@ void delta_init()
 	memset(&sgJunk, 0xFF, sizeof(sgJunk));
 	DeltaLevels.clear();
 	LocalLevels.clear();
+#ifdef DEVILUTIONX_LIBRETRO
+	PendingLocalItemDrops = 0;
+#endif
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+bool MultiplayerCheckpointMessagesIdle()
+{
+	// Pickup retries live in tmsg and ordinary sends in multi's high/low
+	// priority buffers. The coordinator must also drain those and transport
+	// queues at the common turn barrier before accepting this result.
+	return gbBufferMsgs == 0 && MegaPktList.empty() && PendingLocalItemDrops == 0;
+}
+
+namespace {
+
+// NPDL version 1 is an explicit little-endian format. It contains no native
+// struct layout, pointers, size_t values, or unordered-map iteration order.
+constexpr size_t CheckpointDeltaLimit = 1024 * 1024;
+constexpr uint16_t CheckpointDeltaVersion = 1;
+
+struct CheckpointDeltaState {
+	std::unordered_map<uint8_t, DLevel> levels;
+	std::unordered_map<uint8_t, LocalLevel> localLevels;
+	DJunk junk {};
+};
+
+class DeltaCheckpointWriter {
+public:
+	std::vector<std::byte> bytes;
+
+	void U8(uint8_t value)
+	{
+		if (bytes.size() >= CheckpointDeltaLimit)
+			throw std::runtime_error("Multiplayer checkpoint delta exceeds the size limit.");
+		bytes.push_back(static_cast<std::byte>(value));
+	}
+	void U16(uint16_t value)
+	{
+		U8(static_cast<uint8_t>(value));
+		U8(static_cast<uint8_t>(value >> 8));
+	}
+	void U32(uint32_t value)
+	{
+		U16(static_cast<uint16_t>(value));
+		U16(static_cast<uint16_t>(value >> 16));
+	}
+};
+
+class DeltaCheckpointReader {
+	std::span<const std::byte> bytes_;
+	size_t offset_ = 0;
+
+public:
+	explicit DeltaCheckpointReader(std::span<const std::byte> bytes)
+	    : bytes_(bytes)
+	{
+		Require(bytes.size() <= CheckpointDeltaLimit, "Checkpoint delta exceeds the size limit.");
+	}
+
+	static void Require(bool condition, const char *message)
+	{
+		if (!condition)
+			throw std::runtime_error(message);
+	}
+	uint8_t U8()
+	{
+		Require(offset_ < bytes_.size(), "Truncated checkpoint delta.");
+		return static_cast<uint8_t>(bytes_[offset_++]);
+	}
+	uint16_t U16()
+	{
+		const uint16_t lo = U8();
+		return lo | (static_cast<uint16_t>(U8()) << 8);
+	}
+	uint32_t U32()
+	{
+		const uint32_t lo = U16();
+		return lo | (static_cast<uint32_t>(U16()) << 16);
+	}
+	void End()
+	{
+		Require(offset_ == bytes_.size(), "Trailing data in checkpoint delta.");
+	}
+};
+
+uint8_t CheckpointDeltaFlags()
+{
+	return (gbIsHellfire ? 1U : 0U) | (gbIsSpawn ? 2U : 0U) | (UseMultiplayerQuests() ? 4U : 0U);
+}
+
+template <typename Map>
+auto SortedDeltaKeys(const Map &map)
+{
+	std::vector<typename Map::key_type> keys;
+	keys.reserve(map.size());
+	for (const auto &entry : map)
+		keys.push_back(entry.first);
+	std::sort(keys.begin(), keys.end());
+	return keys;
+}
+
+bool ValidDeltaObjectCommand(uint8_t command)
+{
+	return command == CMD_OPENDOOR || command == CMD_CLOSEDOOR
+	    || command == CMD_OPERATEOBJ || command == CMD_BREAKOBJ;
+}
+
+void WriteCheckpointItem(DeltaCheckpointWriter &out, const TCmdPItem &item)
+{
+	out.U8(item.bCmd);
+	out.U8(item.x);
+	out.U8(item.y);
+	const uint16_t index = SDL_SwapLE16(static_cast<uint16_t>(item.def.wIndx));
+	out.U16(index);
+	out.U16(SDL_SwapLE16(item.def.wCI));
+	out.U32(SDL_SwapLE32(item.def.dwSeed));
+	if (index == IDI_EAR) {
+		out.U8(item.ear.bCursval);
+		bool ended = false;
+		for (char ch : item.ear.heroname) {
+			ended = ended || ch == '\0';
+			out.U8(ended ? 0 : static_cast<uint8_t>(ch));
+		}
+	} else {
+		out.U8(item.item.bId);
+		out.U8(item.item.bDur);
+		out.U8(item.item.bMDur);
+		out.U8(item.item.bCh);
+		out.U8(item.item.bMCh);
+		out.U16(SDL_SwapLE16(item.item.wValue));
+		out.U32(SDL_SwapLE32(item.item.dwBuff));
+		out.U16(SDL_SwapLE16(item.item.wToHit));
+		out.U16(SDL_SwapLE16(item.item.wMaxDam));
+	}
+}
+
+TCmdPItem ReadCheckpointItem(DeltaCheckpointReader &in)
+{
+	TCmdPItem item {};
+	item.bCmd = static_cast<_cmd_id>(in.U8());
+	DeltaCheckpointReader::Require(item.bCmd == TCmdPItem::FloorItem || item.bCmd == TCmdPItem::PickedUpItem
+	        || item.bCmd == TCmdPItem::DroppedItem,
+	    "Invalid item delta command.");
+	item.x = in.U8();
+	item.y = in.U8();
+	DeltaCheckpointReader::Require(item.x < MAXDUNX && item.y < MAXDUNY, "Invalid item delta position.");
+	const uint16_t index = in.U16();
+	DeltaCheckpointReader::Require(index < AllItemsList.size(), "Invalid item delta type.");
+	item.def.wIndx = static_cast<_item_indexes>(SDL_SwapLE16(index));
+	item.def.wCI = SDL_SwapLE16(in.U16());
+	item.def.dwSeed = SDL_SwapLE32(in.U32());
+	if (index == IDI_EAR) {
+		item.ear.bCursval = in.U8();
+		bool ended = false;
+		for (char &ch : item.ear.heroname) {
+			const uint8_t value = in.U8();
+			DeltaCheckpointReader::Require(!ended || value == 0, "Non-canonical ear name in checkpoint delta.");
+			ch = static_cast<char>(value);
+			ended = ended || value == 0;
+		}
+		DeltaCheckpointReader::Require(ended, "Unterminated ear name in checkpoint delta.");
+	} else {
+		item.item.bId = in.U8();
+		DeltaCheckpointReader::Require(item.item.bId <= 1, "Invalid item identification flag.");
+		item.item.bDur = in.U8();
+		item.item.bMDur = in.U8();
+		item.item.bCh = in.U8();
+		item.item.bMCh = in.U8();
+		item.item.wValue = SDL_SwapLE16(in.U16());
+		item.item.dwBuff = SDL_SwapLE32(in.U32());
+		item.item.wToHit = SDL_SwapLE16(in.U16());
+		item.item.wMaxDam = SDL_SwapLE16(in.U16());
+	}
+	return item;
+}
+
+CheckpointDeltaState ReadCheckpointDelta(std::span<const std::byte> bytes)
+{
+	DeltaCheckpointReader in(bytes);
+	for (char ch : std::string_view("NPDL"))
+		DeltaCheckpointReader::Require(in.U8() == static_cast<uint8_t>(ch), "Invalid checkpoint delta signature.");
+	DeltaCheckpointReader::Require(in.U16() == CheckpointDeltaVersion && in.U16() == 0, "Unsupported checkpoint delta version.");
+	for (uint16_t expected : { uint16_t(NUMLEVELS), uint16_t(SL_LAST), uint16_t(MAXITEMS), uint16_t(MaxMonsters),
+	         uint16_t(MAXOBJECTS), uint16_t(DMAXX), uint16_t(DMAXY), uint16_t(MAXPORTAL), uint16_t(MAXQUESTS) })
+		DeltaCheckpointReader::Require(in.U16() == expected, "Checkpoint delta engine dimensions do not match.");
+	DeltaCheckpointReader::Require(in.U8() == CheckpointDeltaFlags() && in.U8() == 0, "Checkpoint delta game mode does not match.");
+
+	CheckpointDeltaState state;
+	const uint16_t levelCount = in.U16();
+	DeltaCheckpointReader::Require(levelCount <= MAX_MULTIPLAYERLEVELS + 1, "Too many checkpoint delta levels.");
+	int previousLevel = -1;
+	for (unsigned n = 0; n < levelCount; ++n) {
+		const uint8_t level = in.U8();
+		DeltaCheckpointReader::Require(level <= MAX_MULTIPLAYERLEVELS && level > previousLevel, "Invalid or repeated checkpoint delta level.");
+		previousLevel = level;
+		DLevel &value = state.levels[level];
+		memset(value.item, 0xFF, sizeof(value.item));
+		memset(value.monster, 0xFF, sizeof(value.monster));
+		const uint16_t items = in.U16();
+		DeltaCheckpointReader::Require(items <= MAXITEMS, "Too many item deltas.");
+		int previous = -1;
+		for (unsigned i = 0; i < items; ++i) {
+			const uint16_t index = in.U16();
+			DeltaCheckpointReader::Require(index < MAXITEMS && index > previous, "Invalid or repeated item delta index.");
+			previous = index;
+			value.item[index] = ReadCheckpointItem(in);
+		}
+		const uint16_t objects = in.U16();
+		DeltaCheckpointReader::Require(objects <= MAXOBJECTS, "Too many object deltas.");
+		previous = -1;
+		for (unsigned i = 0; i < objects; ++i) {
+			const uint8_t x = in.U8();
+			const uint8_t y = in.U8();
+			const uint8_t command = in.U8();
+			const int key = (int(x) << 8) | y;
+			DeltaCheckpointReader::Require(x < MAXDUNX && y < MAXDUNY && key > previous && ValidDeltaObjectCommand(command), "Invalid or repeated object delta.");
+			previous = key;
+			value.object.emplace(WorldTilePosition { x, y }, DObjectStr { static_cast<_cmd_id>(command) });
+		}
+		const uint16_t monsters = in.U16();
+		DeltaCheckpointReader::Require(monsters <= MaxMonsters, "Too many monster deltas.");
+		previous = -1;
+		for (unsigned i = 0; i < monsters; ++i) {
+			const uint16_t index = in.U16();
+			DeltaCheckpointReader::Require(index < MaxMonsters && index > previous, "Invalid or repeated monster delta index.");
+			previous = index;
+			auto &monster = value.monster[index];
+			monster.position.x = in.U8();
+			monster.position.y = in.U8();
+			monster._menemy = in.U8();
+			monster._mactive = in.U8();
+			monster.hitPoints = static_cast<int32_t>(in.U32());
+			monster.mWhoHit = static_cast<int8_t>(in.U8());
+			DeltaCheckpointReader::Require(monster.position.x < MAXDUNX && monster.position.y < MAXDUNY && monster.hitPoints >= -1
+			        && (monster.hitPoints == 0 || monster._menemy < MAX_PLRS + MaxMonsters),
+			    "Invalid monster delta state.");
+		}
+		const uint16_t spawned = in.U16();
+		DeltaCheckpointReader::Require(spawned <= MaxMonsters, "Too many spawned monster deltas.");
+		previous = -1;
+		for (unsigned i = 0; i < spawned; ++i) {
+			const uint16_t index = in.U16();
+			const uint32_t type = in.U32();
+			const uint32_t seed = in.U32();
+			DeltaCheckpointReader::Require(index < MaxMonsters && index > previous && type < MaxLvlMTypes
+			        && value.monster[index].position.x != 0xFF,
+			    "Invalid spawned monster delta.");
+			previous = index;
+			value.spawnedMonsters.emplace(index, DSpawnedMonster { type, seed });
+		}
+	}
+	const uint16_t maps = in.U16();
+	DeltaCheckpointReader::Require(maps <= MAX_MULTIPLAYERLEVELS + 1, "Too many local automaps.");
+	previousLevel = -1;
+	for (unsigned n = 0; n < maps; ++n) {
+		const uint8_t level = in.U8();
+		DeltaCheckpointReader::Require(level <= MAX_MULTIPLAYERLEVELS && level > previousLevel, "Invalid or repeated local automap level.");
+		previousLevel = level;
+		uint8_t map[DMAXX][DMAXY];
+		for (auto &row : map) {
+			for (uint8_t &cell : row) {
+				cell = in.U8();
+				DeltaCheckpointReader::Require(cell <= MAP_EXP_SELF, "Invalid automap exploration value.");
+			}
+		}
+		state.localLevels.emplace(level, map);
+	}
+	for (auto &portal : state.junk.portal) {
+		const uint8_t present = in.U8();
+		DeltaCheckpointReader::Require(present <= 1, "Invalid portal presence flag.");
+		if (present == 0) {
+			memset(&portal, 0xFF, sizeof(portal));
+			continue;
+		}
+		portal.x = in.U8();
+		portal.y = in.U8();
+		portal.level = in.U8();
+		portal.ltype = in.U8();
+		portal.setlvl = in.U8();
+		DeltaCheckpointReader::Require(portal.x < MAXDUNX && portal.y < MAXDUNY && portal.setlvl <= 1
+		        && IsValidLevel(portal.level, portal.setlvl != 0) && portal.ltype <= DTYPE_LAST,
+		    "Invalid portal delta.");
+	}
+	for (auto &quest : state.junk.quests) {
+		quest.qstate = static_cast<quest_state>(in.U8());
+		quest.qlog = in.U8();
+		quest.qvar1 = in.U8();
+		quest.qvar2 = in.U8();
+		quest.qmsg = static_cast<int16_t>(in.U16());
+		DeltaCheckpointReader::Require((quest.qstate <= QUEST_HIVE_DONE || quest.qstate == QUEST_INVALID) && quest.qlog <= 1,
+		    "Invalid quest delta.");
+	}
+	in.End();
+	return state;
+}
+
+} // namespace
+
+std::vector<std::byte> CaptureMultiplayerDelta()
+{
+	if (!gbIsMultiplayer || MyPlayer == nullptr || !gbRunGame)
+		throw std::runtime_error("A running multiplayer game is required for a checkpoint.");
+
+	// Refresh a COPY of the local level. DeltaSaveLevel also discards remote
+	// graphics and changes the town seed, neither of which capture may do.
+	CheckpointDeltaState state { DeltaLevels, LocalLevels, sgJunk };
+	const uint8_t current = GetLevelForMultiplayer(*MyPlayer);
+	state.localLevels.insert_or_assign(current, AutomapView);
+	if (leveltype != DTYPE_TOWN) {
+		auto [entry, inserted] = state.levels.try_emplace(current);
+		if (inserted) {
+			memset(entry->second.item, 0xFF, sizeof(entry->second.item));
+			memset(entry->second.monster, 0xFF, sizeof(entry->second.monster));
+		}
+		for (size_t n = 0; n < ActiveMonsterCount; ++n) {
+			const int index = ActiveMonsters[n];
+			if (index < 0 || static_cast<size_t>(index) >= MaxMonsters)
+				throw std::runtime_error("Invalid active monster index during checkpoint.");
+			const Monster &monster = Monsters[index];
+			if (monster.hitPoints == 0)
+				continue;
+			auto &delta = entry->second.monster[index];
+			delta.position = monster.position.tile;
+			delta._menemy = monster.enemy + (((monster.flags & MFLAG_TARGETS_MONSTER) != 0) ? MAX_PLRS : 0);
+			delta._mactive = monster.activeForTicks;
+			delta.hitPoints = monster.hitPoints;
+			delta.mWhoHit = monster.whoHit;
+		}
+	}
+	for (unsigned n = 0; n < MAXPORTAL; ++n) {
+		const Portal &portal = Portals[n];
+		if (!portal.open) {
+			memset(&state.junk.portal[n], 0xFF, sizeof(DPortal));
+		} else {
+			state.junk.portal[n] = { static_cast<uint8_t>(portal.position.x), static_cast<uint8_t>(portal.position.y),
+				static_cast<uint8_t>(portal.level), static_cast<uint8_t>(portal.ltype), static_cast<uint8_t>(portal.setlvl) };
+		}
+	}
+	unsigned q = 0;
+	for (const auto &quest : Quests) {
+		if (QuestsData[quest._qidx].isSinglePlayerOnly && UseMultiplayerQuests())
+			continue;
+		state.junk.quests[q++] = { quest._qactive, static_cast<uint8_t>(quest._qlog), quest._qvar1, quest._qvar2, static_cast<int16_t>(quest._qmsg) };
+	}
+
+	DeltaCheckpointWriter out;
+	for (char ch : std::string_view("NPDL"))
+		out.U8(static_cast<uint8_t>(ch));
+	out.U16(CheckpointDeltaVersion);
+	out.U16(0);
+	for (uint16_t dimension : { uint16_t(NUMLEVELS), uint16_t(SL_LAST), uint16_t(MAXITEMS), uint16_t(MaxMonsters),
+	         uint16_t(MAXOBJECTS), uint16_t(DMAXX), uint16_t(DMAXY), uint16_t(MAXPORTAL), uint16_t(MAXQUESTS) })
+		out.U16(dimension);
+	out.U8(CheckpointDeltaFlags());
+	out.U8(0);
+	out.U16(static_cast<uint16_t>(state.levels.size()));
+	for (uint8_t number : SortedDeltaKeys(state.levels)) {
+		const auto &level = state.levels.at(number);
+		out.U8(number);
+		out.U16(static_cast<uint16_t>(std::count_if(std::begin(level.item), std::end(level.item), [](const auto &item) { return item.bCmd != CMD_INVALID; })));
+		for (unsigned i = 0; i < MAXITEMS; ++i) {
+			if (level.item[i].bCmd != CMD_INVALID) {
+				out.U16(i);
+				WriteCheckpointItem(out, level.item[i]);
+			}
+		}
+		std::vector<uint16_t> positions;
+		for (const auto &[position, unused] : level.object)
+			positions.push_back((uint16_t(position.x) << 8) | position.y);
+		std::sort(positions.begin(), positions.end());
+		out.U16(static_cast<uint16_t>(positions.size()));
+		for (uint16_t key : positions) {
+			const WorldTilePosition position { static_cast<uint8_t>(key >> 8), static_cast<uint8_t>(key) };
+			out.U8(position.x);
+			out.U8(position.y);
+			out.U8(level.object.at(position).bCmd);
+		}
+		out.U16(static_cast<uint16_t>(std::count_if(std::begin(level.monster), std::end(level.monster), [](const auto &monster) { return monster.position.x != 0xFF; })));
+		for (unsigned i = 0; i < MaxMonsters; ++i) {
+			const auto &monster = level.monster[i];
+			if (monster.position.x == 0xFF)
+				continue;
+			out.U16(i);
+			out.U8(monster.position.x);
+			out.U8(monster.position.y);
+			out.U8(monster._menemy);
+			out.U8(monster._mactive);
+			out.U32(static_cast<uint32_t>(monster.hitPoints));
+			out.U8(static_cast<uint8_t>(monster.mWhoHit));
+		}
+		out.U16(static_cast<uint16_t>(level.spawnedMonsters.size()));
+		for (size_t index : SortedDeltaKeys(level.spawnedMonsters)) {
+			const auto &monster = level.spawnedMonsters.at(index);
+			out.U16(static_cast<uint16_t>(index));
+			out.U32(static_cast<uint32_t>(monster.typeIndex));
+			out.U32(monster.seed);
+		}
+	}
+	out.U16(static_cast<uint16_t>(state.localLevels.size()));
+	for (uint8_t number : SortedDeltaKeys(state.localLevels)) {
+		out.U8(number);
+		for (const auto &row : state.localLevels.at(number).automapsv) {
+			for (uint8_t value : row)
+				out.U8(value);
+		}
+	}
+	for (const auto &portal : state.junk.portal) {
+		out.U8(portal.x == 0xFF ? 0 : 1);
+		if (portal.x == 0xFF)
+			continue;
+		out.U8(portal.x);
+		out.U8(portal.y);
+		out.U8(portal.level);
+		out.U8(portal.ltype);
+		out.U8(portal.setlvl);
+	}
+	for (const auto &quest : state.junk.quests) {
+		out.U8(quest.qstate);
+		const bool valid = quest.qstate != QUEST_INVALID;
+		out.U8(valid ? quest.qlog : 0);
+		out.U8(valid ? quest.qvar1 : 0);
+		out.U8(valid ? quest.qvar2 : 0);
+		out.U16(valid ? static_cast<uint16_t>(quest.qmsg) : 0);
+	}
+	// The same bounds and semantic checks apply to captured and loaded data.
+	// Reject a transient/invalid engine state before any checkpoint is committed.
+	(void)ReadCheckpointDelta(out.bytes);
+	return std::move(out.bytes);
+}
+
+bool ValidateMultiplayerDelta(std::span<const std::byte> bytes, std::string &error)
+{
+	try {
+		(void)ReadCheckpointDelta(bytes);
+		error.clear();
+		return true;
+	} catch (const std::exception &exception) {
+		error = exception.what();
+		return false;
+	}
+}
+
+bool RestoreMultiplayerDelta(std::span<const std::byte> bytes, std::string &error)
+{
+	try {
+		auto state = ReadCheckpointDelta(bytes);
+		// Parse and validate the entire payload before changing live state.
+		DeltaLevels.swap(state.levels);
+		LocalLevels.swap(state.localLevels);
+		sgJunk = state.junk;
+		error.clear();
+		return true;
+	} catch (const std::exception &exception) {
+		error = exception.what();
+		return false;
+	}
+}
+#endif
 
 void DeltaClearLevel(uint8_t level)
 {
@@ -3065,6 +3539,10 @@ void NetSendCmdPItem(bool bHiPri, _cmd_id bCmd, Point position, const Item &item
 	PrepareItemForNetwork(item, cmd);
 
 	ItemLimbo = item;
+#ifdef DEVILUTIONX_LIBRETRO
+	if (bCmd == CMD_PUTITEM)
+		++PendingLocalItemDrops;
+#endif
 
 	if (bHiPri)
 		NetSendHiPri(MyPlayerId, (std::byte *)&cmd, sizeof(cmd));

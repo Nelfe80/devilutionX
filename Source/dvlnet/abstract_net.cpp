@@ -6,6 +6,10 @@
 #ifndef NONET
 #include "dvlnet/cdwrap.h"
 
+#ifdef DEVILUTIONX_LIBRETRO
+#include "dvlnet/retro_provider.h"
+#endif
+
 #ifndef DISABLE_ZERO_TIER
 #include "dvlnet/base_protocol.h"
 #include "dvlnet/protocol_zt.h"
@@ -24,6 +28,12 @@ std::unique_ptr<abstract_net> abstract_net::MakeNet(provider_t provider)
 	return std::make_unique<loopback>();
 #else
 	switch (provider) {
+#ifdef DEVILUTIONX_LIBRETRO
+	case SELCONN_RETRO:
+		return std::make_unique<cdwrap>([]() {
+			return std::make_unique<retro_provider>();
+		});
+#endif
 #ifndef DISABLE_TCP
 	case SELCONN_TCP:
 		return std::make_unique<cdwrap>([]() {

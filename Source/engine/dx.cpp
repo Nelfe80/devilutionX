@@ -4,6 +4,9 @@
  * Implementation of functions setting up the graphics pipeline.
  */
 #include "engine/dx.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_frontend.h"
+#endif
 
 #include <SDL.h>
 #include <cstdint>
@@ -214,6 +217,10 @@ void Blit(SDL_Surface *src, SDL_Rect *srcRect, SDL_Rect *dstRect)
 
 void RenderPresent()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroCorePresent(GetOutputSurface());
+	return;
+#endif
 	if (HeadlessMode)
 		return;
 

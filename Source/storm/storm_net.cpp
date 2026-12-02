@@ -203,6 +203,15 @@ bool SNetSetBasePlayer(int /*unused*/)
 	return true;
 }
 
+void DvlNet_PumpCheckpointControl()
+{
+#ifndef NONET
+	std::lock_guard<SdlMutex> lg(storm_net_mutex);
+#endif
+	if (dvlnet_inst)
+		dvlnet_inst->PumpCheckpointControl();
+}
+
 bool DvlNet_SendInfoRequest()
 {
 	return dvlnet_inst->send_info_request();

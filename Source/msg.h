@@ -6,6 +6,12 @@
 #pragma once
 
 #include <cstdint>
+#ifdef DEVILUTIONX_LIBRETRO
+#include <cstddef>
+#include <span>
+#include <string>
+#include <vector>
+#endif
 
 #include "engine/point.hpp"
 #include "items.h"
@@ -738,6 +744,24 @@ void run_delta_info();
 void DeltaExportData(uint8_t pnum);
 void DeltaSyncJunk();
 void delta_init();
+#ifdef DEVILUTIONX_LIBRETRO
+/**
+ * Captures a canonical NPDL v1 copy of multiplayer level deltas, local automaps,
+ * portals and quest deltas. Call on the engine thread at a coordinated pause.
+ * Does not mutate gameplay state; throws if the state cannot be represented.
+ * Native current-level/player snapshots and transport barriers remain separate.
+ */
+/** True when local drop commands and join/resync staging are settled. */
+bool MultiplayerCheckpointMessagesIdle();
+std::vector<std::byte> CaptureMultiplayerDelta();
+/** Structural/mode validation without changing live state. */
+bool ValidateMultiplayerDelta(std::span<const std::byte> bytes, std::string &error);
+/** Validates the whole blob before installing it; call after delta_init().
+ * Apply DeltaSyncJunk() after quests/portals initialization, and load the native
+ * current-level snapshot separately. The caller must stop game/network workers.
+ */
+bool RestoreMultiplayerDelta(std::span<const std::byte> bytes, std::string &error);
+#endif
 void DeltaClearLevel(uint8_t level);
 void delta_kill_monster(const Monster &monster, Point position, const Player &player);
 void delta_monster_hp(const Monster &monster, const Player &player);

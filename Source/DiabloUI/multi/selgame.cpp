@@ -14,6 +14,9 @@
 #include "menu.h"
 #include "options.h"
 #include "storm/storm_net.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "dvlnet/retro_netpacket.h"
+#endif
 #include "utils/language.h"
 #include "utils/str_cat.hpp"
 #include "utils/utf8.hpp"
@@ -144,11 +147,22 @@ void UiInitGameSelectionList(std::string_view search)
 	SDL_Rect rect4 = { (Sint16)(uiPosition.x + 300), (Sint16)(uiPosition.y + 211), 295, 33 };
 	vecSelGameDialog.push_back(std::make_unique<UiArtText>(_("Select Action").data(), rect4, UiFlags::AlignCenter | UiFlags::FontSize30 | UiFlags::ColorUiSilver, 3));
 
-#ifdef PACKET_ENCRYPTION
-	vecSelGameDlgItems.push_back(std::make_unique<UiListItem>(_("Create Game"), 0, UiFlags::ColorUiGold));
+#ifdef DEVILUTIONX_LIBRETRO
+	if (provider == SELCONN_RETRO) {
+		if (net::RetroNetIsHost())
+			vecSelGameDlgItems.push_back(std::make_unique<UiListItem>(_("Create Game"), 1, UiFlags::ColorUiGold));
+		else
+			vecSelGameDlgItems.push_back(std::make_unique<UiListItem>("Join Host", 2, UiFlags::ColorUiGold));
+	} else {
 #endif
-	vecSelGameDlgItems.push_back(std::make_unique<UiListItem>(_("Create Public Game"), 1, UiFlags::ColorUiGold));
-	vecSelGameDlgItems.push_back(std::make_unique<UiListItem>(_("Join Game"), 2, UiFlags::ColorUiGold));
+#ifdef PACKET_ENCRYPTION
+		vecSelGameDlgItems.push_back(std::make_unique<UiListItem>(_("Create Game"), 0, UiFlags::ColorUiGold));
+#endif
+		vecSelGameDlgItems.push_back(std::make_unique<UiListItem>(_("Create Public Game"), 1, UiFlags::ColorUiGold));
+		vecSelGameDlgItems.push_back(std::make_unique<UiListItem>(_("Join Game"), 2, UiFlags::ColorUiGold));
+#ifdef DEVILUTIONX_LIBRETRO
+	}
+#endif
 
 	if (provider == SELCONN_ZT) {
 		vecSelGameDlgItems.push_back(std::make_unique<UiListItem>("", -1, UiFlags::ElementDisabled));
@@ -215,10 +229,15 @@ void selgame_GameSelection_Focus(size_t value)
 		CopyUtf8(selgame_Description, _("Create a new game with a difficulty setting of your choice."), sizeof(selgame_Description));
 		break;
 	case 1:
-		CopyUtf8(selgame_Description, _("Create a new public game that anyone can join with a difficulty setting of your choice."), sizeof(selgame_Description));
+		if (provider == SELCONN_RETRO)
+			CopyUtf8(selgame_Description, "Create a game for the players in your RetroArch room.", sizeof(selgame_Description));
+		else
+			CopyUtf8(selgame_Description, _("Create a new public game that anyone can join with a difficulty setting of your choice."), sizeof(selgame_Description));
 		break;
 	case 2:
-		if (provider == SELCONN_ZT) {
+		if (provider == SELCONN_RETRO) {
+			CopyUtf8(selgame_Description, "Join the game created by your RetroArch room host.", sizeof(selgame_Description));
+		} else if (provider == SELCONN_ZT) {
 			CopyUtf8(selgame_Description, _("Enter Game ID to join a game already in progress."), sizeof(selgame_Description));
 		} else {
 			CopyUtf8(selgame_Description, _("Enter an IP or a hostname to join a game already in progress."), sizeof(selgame_Description));
@@ -342,6 +361,13 @@ void selgame_GameSelection_Select(size_t value)
 		break;
 	}
 	case 2: {
+#ifdef DEVILUTIONX_LIBRETRO
+		if (provider == SELCONN_RETRO) {
+			selgame_Ip[0] = selgame_Password[0] = '\0';
+			selgame_Password_Select(2);
+			return;
+		}
+#endif
 		selgame_Title = fmt::format(fmt::runtime(_("Join {:s} Games")), _(ConnectionNames[provider]));
 		title = selgame_Title.c_str();
 
@@ -647,7 +673,9 @@ void selgame_Password_Select(size_t /*value*/)
 				error = "Unknown network error";
 			UiSelOkDialog(_("Multi Player Game").data(), error.c_str(), false);
 			selgame_Init();
-			if (selgame_selectedGame == 2)
+			if (provider == SELCONN_RETRO)
+				UiInitGameSelectionList("");
+			else if (selgame_selectedGame == 2)
 				selgame_Password_Init(selgame_selectedGame);
 			else
 				UiInitGameSelectionList("");
@@ -671,7 +699,10 @@ void selgame_Password_Select(size_t /*value*/)
 			error = "Unknown network error";
 		UiSelOkDialog(_("Multi Player Game").data(), error.c_str(), false);
 		selgame_Init();
-		selgame_Password_Init(0);
+		if (provider == SELCONN_RETRO)
+			UiInitGameSelectionList("");
+		else
+			selgame_Password_Init(0);
 	}
 }
 

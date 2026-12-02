@@ -1,0 +1,58 @@
+name: NelfePlay libretro cores
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [nelfeplay-netplay]
+  pull_request:
+    branches: [nelfeplay-netplay]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nelfeplay-libretro-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, windows]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ zlib1g-dev gettext smpq
+          if [ "${{ matrix.platform }}" = windows ]; then
+            sudo apt-get install -y gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix libz-mingw-w64-dev
+          fi
+      - name: Build core
+        run: bash Packaging/libretro/build-core.sh "${{ matrix.platform }}" build
+      - name: Test packet transport
+        if: matrix.platform == 'linux'
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -pthread -ISource Source/dvlnet/retro_netpacket.cpp test/nelfeplay/retro_netpacket_test.cpp -o build/retro_netpacket_test
+          build/retro_netpacket_test
+          python3 test/nelfeplay/run_provider_test.py --build-dir build
+          python3 test/nelfeplay/run_storage_test.py
+          python3 test/nelfeplay/run_delta_test.py --build-dir build
+          python3 test/nelfeplay/run_item_test.py --build-dir build
+      - name: Assemble artifact
+        shell: bash
+        run: |
+          python3 Packaging/libretro/package-core.py --build-dir build --output package --platform "${{ matrix.platform }}"
+          if [ "${{ matrix.platform }}" = windows ]; then
+            x86_64-w64-mingw32-objdump -p package/cores/*.dll | sed -n '/DLL Name:/p' > package/windows-imports.txt
+          fi
+          git rev-parse HEAD > package/SOURCE_COMMIT.txt
+          (cd package && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Upload core and engine resources
+        uses: actions/upload-artifact@v4
+        with:
+          name: devilutionx-nelfeplay-${{ matrix.platform }}-x64
+          path: package/
+          if-no-files-found: error

@@ -56,6 +56,11 @@ public:
 		return std::vector<GameInfo>();
 	}
 
+	// Poll transport controls without advancing native game turns.
+	virtual void PumpCheckpointControl()
+	{
+	}
+
 	static std::unique_ptr<abstract_net> MakeNet(provider_t provider);
 };
 

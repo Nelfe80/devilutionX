@@ -6,6 +6,12 @@
 #include "nthread.h"
 
 #include <cstdint>
+#include <mutex>
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_frontend.h"
+#include <atomic>
+#include <exception>
+#endif
 
 #include <fmt/core.h>
 
@@ -31,7 +37,11 @@ uint8_t ProgressToNextGameTick = 0;
 namespace {
 
 SdlMutex MemCrit;
+#ifdef DEVILUTIONX_LIBRETRO
+std::atomic<bool> nthread_should_run { false };
+#else
 bool nthread_should_run;
+#endif
 int8_t sgbSyncCountdown;
 uint32_t turn_upper_bit;
 bool sgbTicsOutOfSync;
@@ -39,23 +49,25 @@ int8_t sgbPacketCountdown;
 bool sgbThreadIsRunning;
 SdlThread Thread;
 
-void NthreadHandler()
+void NthreadHandlerImpl()
 {
-	if (!nthread_should_run) {
+	if (!nthread_should_run)
 		return;
-	}
 
 	while (true) {
-		MemCrit.lock();
-		if (!nthread_should_run) {
-			MemCrit.unlock();
+		// Unwind safely if a core shutdown interrupts a provider operation.
+		std::unique_lock<SdlMutex> lock(MemCrit);
+		if (!nthread_should_run)
 			break;
-		}
+#ifdef DEVILUTIONX_LIBRETRO
+		if (RetroCoreIsUnloading())
+			break;
+#endif
 		nthread_send_and_recv_turn(0, 0);
 		int delta = gnTickDelay;
 		if (nthread_recv_turns())
 			delta = last_tick - SDL_GetTicks();
-		MemCrit.unlock();
+		lock.unlock();
 		if (delta > 0)
 			SDL_Delay(delta);
 		if (!nthread_should_run)
@@ -63,23 +75,65 @@ void NthreadHandler()
 	}
 }
 
+void NthreadHandler()
+{
+#ifdef DEVILUTIONX_LIBRETRO
+	try {
+		NthreadHandlerImpl();
+	} catch (const RetroCoreShutdown &) {
+		// RetroCoreExit/Fatal already signalled the engine worker. Do not let
+		// a C++ exception cross SDL's thread entry point or clean up here.
+		nthread_should_run = false;
+	} catch (const std::exception &error) {
+		nthread_should_run = false;
+		try {
+			RetroCoreFatal(error.what());
+		} catch (const RetroCoreShutdown &) {
+		}
+	} catch (...) {
+		nthread_should_run = false;
+		try {
+			RetroCoreFatal("The Diablo network worker stopped unexpectedly.");
+		} catch (const RetroCoreShutdown &) {
+		}
+	}
+#else
+	NthreadHandlerImpl();
+#endif
+}
+
 } // namespace
 
 void nthread_terminate_game(const char *pszFcn)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// The frontend closes the transport to unblock joins during unload.
+	// A failed turn operation in that window is expected, not a fatal error.
+	if (RetroCoreIsUnloading()) {
+		nthread_should_run = false;
+		return;
+	}
+#endif
 	app_fatal(pszFcn);
 	gbGameDestroyed = true;
 }
 
 uint32_t nthread_send_and_recv_turn(uint32_t curTurn, int turnDelta)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroCoreIsUnloading())
+		return curTurn;
+#endif
 	uint32_t curTurnsInTransit;
 	if (!SNetGetTurnsInTransit(&curTurnsInTransit)) {
 		nthread_terminate_game("SNetGetTurnsInTransit");
 		return 0;
 	}
 	while (curTurnsInTransit++ < gdwTurnsInTransit) {
-
+#ifdef DEVILUTIONX_LIBRETRO
+		if (RetroCoreIsUnloading())
+			return curTurn;
+#endif
 		uint32_t turnTmp = turn_upper_bit | (curTurn & 0x7FFFFFFF);
 		turn_upper_bit = 0;
 		uint32_t turn = turnTmp;
@@ -100,6 +154,10 @@ bool nthread_recv_turns(bool *pfSendAsync)
 {
 	if (pfSendAsync != nullptr)
 		*pfSendAsync = false;
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroCoreIsUnloading())
+		return false;
+#endif
 	sgbPacketCountdown--;
 	if (sgbPacketCountdown > 0) {
 		last_tick += gnTickDelay;
@@ -183,14 +241,16 @@ void nthread_start(bool setTurnUpperBit)
 void nthread_cleanup()
 {
 	nthread_should_run = false;
-	gdwTurnsInTransit = 0;
-	gdwNormalMsgSize = 0;
-	gdwLargestMsgSize = 0;
 	if (Thread.joinable() && Thread.get_id() != this_sdl_thread::get_id()) {
 		if (!sgbThreadIsRunning)
 			MemCrit.unlock();
 		Thread.join();
 	}
+	// The worker reads these fields while exchanging turns. Reset them only
+	// after joining it, including an unload during a level transition.
+	gdwTurnsInTransit = 0;
+	gdwNormalMsgSize = 0;
+	gdwLargestMsgSize = 0;
 }
 
 void nthread_ignore_mutex(bool bStart)

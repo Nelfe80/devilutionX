@@ -17,6 +17,12 @@ void cdwrap::reset()
 		dvlnet_wrap->SNetRegisterEventHandler(eventType, eventHandler);
 }
 
+void cdwrap::PumpCheckpointControl()
+{
+	if (dvlnet_wrap)
+		dvlnet_wrap->PumpCheckpointControl();
+}
+
 int cdwrap::create(std::string addrstr)
 {
 	reset();

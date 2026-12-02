@@ -53,6 +53,13 @@ void tmsg_add(const std::byte *msg, uint8_t len)
 	TimedMsgList.emplace_back(time, msg, len);
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+bool tmsg_checkpoint_idle()
+{
+	return TimedMsgList.empty();
+}
+#endif
+
 void tmsg_start()
 {
 	assert(TimedMsgList.empty());

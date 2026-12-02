@@ -1,0 +1,27 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+struct SDL_Surface;
+
+namespace devilution {
+
+// Caught at the engine worker boundary, never propagated through the libretro C ABI.
+struct RetroCoreShutdown {
+	int status;
+};
+
+[[noreturn]] void RetroCoreExit(int status);
+[[noreturn]] void RetroCoreFatal(std::string_view message);
+void RetroCoreNotify(const std::string &message);
+void RetroCoreApplyOptions();
+void RetroCoreSdlReady();
+void RetroCorePollInput();
+void RetroCorePresent(SDL_Surface *surface);
+void RetroCoreMixAudio(int16_t *samples, size_t frames);
+bool RetroCoreIsUnloading();
+
+} // namespace devilution

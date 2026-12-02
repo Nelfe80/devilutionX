@@ -1,3 +1,17 @@
+# DevilutionX NelfePlay — modified build
+
+**This is a modified version of DevilutionX.** The `nelfeplay-netplay` branch adds
+an experimental libretro core and native networking for up to four players over
+RetroArch Netpacket. It is not an upstream DevilutionX release.
+
+Read the [NelfePlay integration guide](docs/NELFEPLAY.md) for installation,
+controls, required game data, saves, validation status and limitations, and the
+[core build instructions](Packaging/libretro/BUILD.md) to compile it.
+The original [Sustainable Use License](LICENSE.md) and resource notices remain
+applicable. Original Diablo and Hellfire game data are not included.
+
+---
+
 <p align="center">
 <img width="554" src="https://user-images.githubusercontent.com/204594/113575181-c946a400-961d-11eb-8347-a8829fa3830c.png">
 </p>

@@ -1,0 +1,818 @@
+// NelfePlay libretro adaptation. Modified from upstream DevilutionX.
+// See docs/NELFEPLAY.md and LICENSE.md.
+#include "platform/libretro/retro_frontend.h"
+#include "platform/libretro/libretro.h"
+#include "platform/libretro/retro_checkpoint.h"
+#include "platform/libretro/retro_content.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <filesystem>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <SDL.h>
+
+#include "diablo.h"
+#include "dvlnet/retro_netpacket.h"
+#include "init.h"
+#include "options.h"
+#include "player.h"
+#include "qol/stash.h"
+#include "quests.h"
+#include "stores.h"
+#include "utils/display.h"
+#include "utils/paths.h"
+
+namespace {
+using namespace devilution;
+constexpr unsigned Width = 640;
+constexpr unsigned Height = 480;
+constexpr size_t AudioFrames = 735;
+constexpr size_t MemorySize = 512;
+retro_environment_t Environment = nullptr;
+retro_video_refresh_t Video = nullptr;
+retro_audio_sample_t Audio = nullptr;
+retro_audio_sample_batch_t AudioBatch = nullptr;
+retro_input_poll_t InputPoll = nullptr;
+retro_input_state_t InputState = nullptr;
+retro_log_printf_t Logger = nullptr;
+retro_netpacket_poll_receive_t NetworkReceivePoll = nullptr;
+
+struct InputSnapshot {
+	std::array<bool, 16> buttons {};
+	std::array<int16_t, 4> axes {};
+};
+
+std::mutex StateMutex;
+std::condition_variable FrameCondition;
+std::thread EngineThread;
+std::atomic<bool> Stopping { false };
+std::atomic<int> ExitStatus { 0 };
+std::atomic<bool> Unloading { false };
+bool EngineDone = false;
+bool Loaded = false;
+bool EverStarted = false;
+bool FrameRequested = false;
+bool ShutdownReported = false;
+bool NetplayEnabled = true;
+bool Hellfire = false;
+bool Spawn = false;
+uint64_t FrameSequence = 0;
+uint64_t DeliveredSequence = 0;
+InputSnapshot PendingInput;
+std::deque<SDL_Event> KeyboardEvents;
+std::deque<std::pair<retro_log_level, std::string>> Logs;
+std::string FatalMessage;
+std::string CheckpointOption = "none";
+std::deque<std::string> Notifications;
+std::vector<uint32_t> PendingVideo(Width *Height);
+std::vector<uint32_t> OutputVideo(Width *Height);
+std::array<uint8_t, MemorySize> PendingMemory {};
+std::array<uint8_t, MemorySize> OutputMemory {};
+std::string DataPath;
+std::string SavePath;
+std::string AssetPath;
+SDL_Joystick *VirtualJoystick = nullptr;
+bool QuitEventSent = false;
+
+void QueueLog(retro_log_level level, std::string message)
+{
+	const std::lock_guard<std::mutex> lock(StateMutex);
+	if (Logs.size() < 128)
+		Logs.emplace_back(level, std::move(message));
+}
+
+void FlushLogs()
+{
+	std::deque<std::pair<retro_log_level, std::string>> messages;
+	{
+		const std::lock_guard<std::mutex> lock(StateMutex);
+		messages.swap(Logs);
+	}
+	if (Logger != nullptr) {
+		for (const auto &message : messages)
+			Logger(message.first, "[DevilutionX NelfePlay] %s\n", message.second.c_str());
+	}
+}
+
+void DisplayMessage(const char *text)
+{
+	if (Environment != nullptr) {
+		retro_message message { text, 360 };
+		Environment(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
+	}
+	if (Logger != nullptr)
+		Logger(RETRO_LOG_WARN, "[DevilutionX NelfePlay] %s\n", text);
+}
+
+std::string Option(const char *key, const char *fallback)
+{
+	retro_variable variable { key, nullptr };
+	if (Environment != nullptr && Environment(RETRO_ENVIRONMENT_GET_VARIABLE, &variable) && variable.value != nullptr)
+		return variable.value;
+	return fallback;
+}
+
+SDL_Keycode KeyToSdl(unsigned key)
+{
+	if (key < 127)
+		return static_cast<SDL_Keycode>(key);
+	switch (key) {
+	case RETROK_UP: return SDLK_UP;
+	case RETROK_DOWN: return SDLK_DOWN;
+	case RETROK_LEFT: return SDLK_LEFT;
+	case RETROK_RIGHT: return SDLK_RIGHT;
+	case RETROK_HOME: return SDLK_HOME;
+	case RETROK_END: return SDLK_END;
+	case RETROK_PAGEUP: return SDLK_PAGEUP;
+	case RETROK_PAGEDOWN: return SDLK_PAGEDOWN;
+	case RETROK_LSHIFT: return SDLK_LSHIFT;
+	case RETROK_RSHIFT: return SDLK_RSHIFT;
+	case RETROK_LCTRL: return SDLK_LCTRL;
+	case RETROK_RCTRL: return SDLK_RCTRL;
+	case RETROK_LALT: return SDLK_LALT;
+	case RETROK_RALT: return SDLK_RALT;
+	default:
+		if (key >= RETROK_F1 && key <= RETROK_F12)
+			return SDLK_F1 + static_cast<int>(key - RETROK_F1);
+		return SDLK_UNKNOWN;
+	}
+}
+
+void RETRO_CALLCONV Keyboard(bool down, unsigned key, uint32_t character, uint16_t modifiers)
+{
+	SDL_Event event {};
+	event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+	event.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+	event.key.keysym.sym = KeyToSdl(key);
+	event.key.keysym.mod = ((modifiers & RETROKMOD_SHIFT) ? KMOD_SHIFT : 0)
+	    | ((modifiers & RETROKMOD_CTRL) ? KMOD_CTRL : 0)
+	    | ((modifiers & RETROKMOD_ALT) ? KMOD_ALT : 0);
+	const std::lock_guard<std::mutex> lock(StateMutex);
+	if (KeyboardEvents.size() >= 64)
+		return;
+	KeyboardEvents.push_back(event);
+	// RetroArch supplies Unicode code points separately from physical keys.
+	if (down && character >= 32 && character <= 0x10FFFF && !(character >= 0xD800 && character <= 0xDFFF)) {
+		SDL_Event text {};
+		text.type = SDL_TEXTINPUT;
+		char *p = text.text.text;
+		if (character < 0x80) {
+			*p++ = static_cast<char>(character);
+		} else if (character < 0x800) {
+			*p++ = static_cast<char>(0xC0 | (character >> 6));
+			*p++ = static_cast<char>(0x80 | (character & 0x3F));
+		} else if (character < 0x10000) {
+			*p++ = static_cast<char>(0xE0 | (character >> 12));
+			*p++ = static_cast<char>(0x80 | ((character >> 6) & 0x3F));
+			*p++ = static_cast<char>(0x80 | (character & 0x3F));
+		} else {
+			*p++ = static_cast<char>(0xF0 | (character >> 18));
+			*p++ = static_cast<char>(0x80 | ((character >> 12) & 0x3F));
+			*p++ = static_cast<char>(0x80 | ((character >> 6) & 0x3F));
+			*p++ = static_cast<char>(0x80 | (character & 0x3F));
+		}
+		*p = '\0';
+		KeyboardEvents.push_back(text);
+	}
+}
+
+void RETRO_CALLCONV NetStart(uint16_t client, retro_netpacket_send_t send, retro_netpacket_poll_receive_t receive)
+{
+	NetworkReceivePoll = receive;
+	net::RetroNetStart(client, send);
+}
+
+void RETRO_CALLCONV NetStop()
+{
+	NetworkReceivePoll = nullptr;
+	net::RetroNetStop();
+}
+
+void PollNetwork()
+{
+	net::RetroNetPump();
+	// The receive callback may call NetStop and invalidate itself.
+	const auto receive = NetworkReceivePoll;
+	if (receive != nullptr)
+		receive();
+}
+
+void Put16(std::array<uint8_t, MemorySize> &memory, size_t offset, uint16_t value)
+{
+	memory[offset] = static_cast<uint8_t>(value);
+	memory[offset + 1] = static_cast<uint8_t>(value >> 8);
+}
+void Put32(std::array<uint8_t, MemorySize> &memory, size_t offset, uint32_t value)
+{
+	Put16(memory, offset, static_cast<uint16_t>(value));
+	Put16(memory, offset + 2, static_cast<uint16_t>(value >> 16));
+}
+
+void FingerprintValue(uint32_t &hash, uint32_t value)
+{
+	for (unsigned i = 0; i < 4; ++i) {
+		hash ^= static_cast<uint8_t>(value >> (8 * i));
+		hash *= 16777619;
+	}
+}
+void FingerprintItem(uint32_t &hash, const Item &item)
+{
+	FingerprintValue(hash, item.isEmpty() ? 0 : 1);
+	if (item.isEmpty()) return;
+	for (uint32_t value : { item._iSeed, uint32_t(item._iCreateInfo), uint32_t(item.IDidx), uint32_t(item._itype),
+	         uint32_t(item._iCharges), uint32_t(item._iMaxCharges), uint32_t(item._iDurability), uint32_t(item._iMaxDur),
+	         uint32_t(item._ivalue), uint32_t(item._iIdentified), uint32_t(item._iMagical) })
+		FingerprintValue(hash, value);
+}
+
+void SnapshotCampaign(std::array<uint8_t, MemorySize> &result)
+{
+	if (!gbRunGame || MyPlayer == nullptr) return;
+	uint32_t inventory = 2166136261U;
+	for (const auto &item : MyPlayer->InvBody)
+		FingerprintItem(inventory, item);
+	for (int i = 0; i < MyPlayer->_pNumInv; ++i)
+		FingerprintItem(inventory, MyPlayer->InvList[i]);
+	for (const auto &item : MyPlayer->SpdList)
+		FingerprintItem(inventory, item);
+	FingerprintValue(inventory, MyPlayer->_pNumInv);
+	for (int8_t cell : MyPlayer->InvGrid)
+		FingerprintValue(inventory, static_cast<uint8_t>(cell));
+	FingerprintItem(inventory, MyPlayer->HoldItem);
+	Put32(result, 300, inventory);
+	Put32(result, 304, ActiveItemCount);
+	std::vector<std::array<uint32_t, 4>> ground;
+	for (unsigned i = 0; i < ActiveItemCount; ++i) {
+		const auto &item = Items[ActiveItems[i]];
+		uint32_t itemHash = 2166136261U;
+		FingerprintItem(itemHash, item);
+		ground.push_back({ item._iSeed, uint32_t(item.position.x), uint32_t(item.position.y), itemHash });
+	}
+	std::sort(ground.begin(), ground.end());
+	uint32_t groundHash = 2166136261U;
+	for (const auto &item : ground)
+		for (uint32_t value : item)
+			FingerprintValue(groundHash, value);
+	Put32(result, 308, groundHash);
+	Put32(result, 312, MyPlayer->_pGold);
+	Put32(result, 316, Stash.gold);
+	Put32(result, 320, static_cast<uint32_t>(Stash.stashList.size()));
+	uint32_t stash = 2166136261U;
+	for (const auto &item : Stash.stashList)
+		FingerprintItem(stash, item);
+	for (const auto &page : Stash.stashGrids) {
+		FingerprintValue(stash, page.first);
+		for (const auto &row : page.second)
+			for (uint16_t cell : row)
+				FingerprintValue(stash, cell);
+	}
+	Put32(result, 324, stash);
+	uint32_t vendors = 2166136261U;
+	for (const auto &item : smithitem)
+		FingerprintItem(vendors, item);
+	for (const auto &item : healitem)
+		FingerprintItem(vendors, item);
+	for (const auto &item : witchitem)
+		FingerprintItem(vendors, item);
+	for (const auto &item : premiumitems)
+		FingerprintItem(vendors, item);
+	FingerprintItem(vendors, boyitem);
+	FingerprintValue(vendors, numpremium);
+	FingerprintValue(vendors, premiumlevel);
+	FingerprintValue(vendors, boylevel);
+	Put32(result, 328, vendors);
+	Put32(result, 332, MyPlayer->_pExperience);
+	uint32_t quests = 2166136261U;
+	for (const auto &quest : Quests) {
+		FingerprintValue(quests, quest._qactive);
+		FingerprintValue(quests, quest._qvar1);
+		FingerprintValue(quests, quest._qvar2);
+		FingerprintValue(quests, quest._qlog);
+		FingerprintValue(quests, quest._qmsg);
+	}
+	Put32(result, 336, quests);
+}
+
+std::array<uint8_t, MemorySize> SnapshotMemory()
+{
+	std::array<uint8_t, MemorySize> result {};
+	std::memcpy(result.data(), "NPDX", 4);
+	Put16(result, 4, 2);
+	Put16(result, 6, MemorySize);
+	Put32(result, 8, (gbRunGame ? 1U : 0U) | (gbIsMultiplayer ? 2U : 0U) | (net::RetroNetIsActive() ? 4U : 0U) | (gbIsHellfire ? 8U : 0U));
+	Put32(result, 12, MyPlayerId);
+	uint32_t active = 0;
+	for (size_t i = 0; i < std::min<size_t>(4, Players.size()); ++i) {
+		const auto &player = Players[i];
+		const size_t offset = 32 + i * 56;
+		std::memcpy(result.data() + offset, player._pName, std::min<size_t>(31, sizeof(player._pName)));
+		result[offset + 32] = player.plractive;
+		result[offset + 33] = player.getCharacterLevel();
+		result[offset + 34] = player.plrlevel;
+		result[offset + 35] = static_cast<uint8_t>(player._pClass);
+		Put16(result, offset + 36, static_cast<uint16_t>(player.position.tile.x));
+		Put16(result, offset + 38, static_cast<uint16_t>(player.position.tile.y));
+		Put32(result, offset + 40, player._pHitPoints);
+		Put32(result, offset + 44, player._pMaxHP);
+		Put32(result, offset + 48, player._pMana);
+		Put32(result, offset + 52, player._pMaxMana);
+		if (player.plractive)
+			active |= 1U << i;
+	}
+	Put32(result, 16, active);
+	Put32(result, 24, RetroCheckpointStatus());
+	Put32(result, 28, RetroCheckpointTick());
+	const auto checkpointId = RetroCheckpointId();
+	std::memcpy(result.data() + 256, checkpointId.data(), std::min<size_t>(32, checkpointId.size()));
+	Put32(result, 292, RetroCheckpointGeneration());
+	Put32(result, 296, sgdwGameLoops);
+	SnapshotCampaign(result);
+	return result;
+}
+
+void RunEngine()
+{
+	try {
+		// SDL is statically linked and hidden in this core. No environment variables
+		// are changed, and RetroArch's SDL/window/audio state is never touched.
+		SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
+		SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
+		SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+		SDL_LogSetOutputFunction([](void *, int, SDL_LogPriority priority, const char *message) {
+			QueueLog(priority >= SDL_LOG_PRIORITY_ERROR ? RETRO_LOG_ERROR : RETRO_LOG_INFO, message);
+		},
+		    nullptr);
+		paths::SetBasePath(DataPath);
+		paths::SetPrefPath(SavePath);
+		paths::SetConfigPath(SavePath);
+		paths::SetAssetsPath(AssetPath);
+		std::vector<std::string> arguments { "devilutionx-nelfeplay", "-n", Hellfire ? "--hellfire" : "--diablo" };
+		if (Spawn)
+			arguments.emplace_back("--spawn");
+		std::vector<char *> argv;
+		for (auto &arg : arguments)
+			argv.push_back(arg.data());
+		argv.push_back(nullptr);
+		DiabloMain(static_cast<int>(arguments.size()), argv.data());
+	} catch (const RetroCoreShutdown &exit) {
+		if (exit.status != 0)
+			QueueLog(RETRO_LOG_ERROR, "Engine stopped after a reported error.");
+	} catch (const std::exception &error) {
+		QueueLog(RETRO_LOG_ERROR, error.what());
+	} catch (...) {
+		QueueLog(RETRO_LOG_ERROR, "Unexpected engine exception.");
+	}
+	VirtualJoystick = nullptr; // private SDL was shut down by DiabloMain cleanup
+	{
+		const std::lock_guard<std::mutex> lock(StateMutex);
+		EngineDone = true;
+	}
+	FrameCondition.notify_all();
+}
+
+void StopEngine()
+{
+	Unloading.store(true);
+	Stopping.store(true);
+	NetStop();
+	FrameCondition.notify_all();
+	if (EngineThread.joinable())
+		EngineThread.join();
+	Loaded = false;
+	FlushLogs();
+}
+} // namespace
+
+namespace devilution {
+bool RetroCoreIsUnloading()
+{
+	return Unloading.load();
+}
+
+[[noreturn]] void RetroCoreExit(int status)
+{
+	if (status != 0)
+		ExitStatus.store(status);
+	Stopping.store(true);
+	FrameCondition.notify_all();
+	throw RetroCoreShutdown { ExitStatus.load() };
+}
+
+[[noreturn]] void RetroCoreFatal(std::string_view message)
+{
+	{
+		const std::lock_guard<std::mutex> lock(StateMutex);
+		FatalMessage = std::string(message);
+	}
+	QueueLog(RETRO_LOG_ERROR, std::string(message));
+	RetroCoreExit(1);
+}
+
+void RetroCoreNotify(const std::string &message)
+{
+	const std::lock_guard<std::mutex> lock(StateMutex);
+	if (Notifications.size() < 32)
+		Notifications.push_back(message);
+}
+
+void RetroCoreApplyOptions()
+{
+	// Options are loaded before SDL/video initialization. Standalone callbacks
+	// would immediately recreate a window/audio device when a value changes.
+	for (auto *option : sgOptions.Graphics.GetEntries())
+		option->SetValueChangedCallback({});
+	sgOptions.Gameplay.grabInput.SetValueChangedCallback({});
+	sgOptions.Audio.sampleRate.SetValueChangedCallback({});
+	sgOptions.Audio.channels.SetValueChangedCallback({});
+	sgOptions.Audio.bufferSize.SetValueChangedCallback({});
+	sgOptions.Audio.device.SetValueChangedCallback({});
+	forceResolution = { Width, Height };
+	sgOptions.Graphics.fullscreen.SetValue(false);
+	sgOptions.Graphics.upscale.SetValue(false);
+	sgOptions.Graphics.fitToScreen.SetValue(false);
+	sgOptions.Graphics.vSync.SetValue(false);
+	sgOptions.Graphics.limitFPS.SetValue(false);
+	sgOptions.Graphics.hardwareCursor.SetValue(false);
+	sgOptions.Graphics.hardwareCursorForItems.SetValue(false);
+	sgOptions.Gameplay.grabInput.SetValue(false);
+	sgOptions.Audio.sampleRate.SetValue(44100);
+	sgOptions.Audio.channels.SetValue(2);
+	sgOptions.Audio.bufferSize.SetValue(1024);
+	sgOptions.StartUp.splash.SetValue(StartUpSplash::None);
+	sgOptions.StartUp.diabloIntro.SetValue(StartUpIntro::Off);
+	sgOptions.StartUp.hellfireIntro.SetValue(StartUpIntro::Off);
+	// The frontend owns display size and audio format. Changing these while
+	// loaded would invalidate the libretro AV contract and the dummy driver.
+	for (auto *option : sgOptions.Graphics.GetEntries())
+		option->flags |= OptionEntryFlags::Invisible;
+	sgOptions.Audio.sampleRate.flags |= OptionEntryFlags::Invisible;
+	sgOptions.Audio.channels.flags |= OptionEntryFlags::Invisible;
+	sgOptions.Audio.bufferSize.flags |= OptionEntryFlags::Invisible;
+	sgOptions.Audio.device.flags |= OptionEntryFlags::Invisible;
+}
+
+void RetroCoreSdlReady()
+{
+	const int index = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+	    SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+	if (index < 0)
+		RetroCoreFatal(SDL_GetError());
+	char guid[33];
+	SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(index), guid, sizeof(guid));
+	const std::string mapping = std::string(guid) + ",NelfePlay RetroPad,a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,leftstick:b7,rightstick:b8,leftshoulder:b9,rightshoulder:b10,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,";
+	if (SDL_GameControllerAddMapping(mapping.c_str()) < 0)
+		RetroCoreFatal(SDL_GetError());
+	VirtualJoystick = SDL_JoystickOpen(index);
+	if (VirtualJoystick == nullptr)
+		RetroCoreFatal(SDL_GetError());
+}
+
+void RetroCorePollInput()
+{
+	if (Stopping.load()) {
+		if (!QuitEventSent) {
+			SDL_Event quit {};
+			quit.type = SDL_QUIT;
+			SDL_PushEvent(&quit);
+			QuitEventSent = true;
+		}
+		return;
+	}
+	InputSnapshot input;
+	std::deque<SDL_Event> events;
+	{
+		const std::lock_guard<std::mutex> lock(StateMutex);
+		input = PendingInput;
+		events.swap(KeyboardEvents);
+	}
+	if (RetroCheckpointInputBlocked()) {
+		input = {};
+		events.erase(std::remove_if(events.begin(), events.end(), [](const SDL_Event &event) { return event.type != SDL_KEYUP; }), events.end());
+	}
+	if (VirtualJoystick != nullptr) {
+		constexpr std::array<std::pair<unsigned, unsigned>, 14> buttons { {
+			{ RETRO_DEVICE_ID_JOYPAD_B, SDL_CONTROLLER_BUTTON_A },
+			{ RETRO_DEVICE_ID_JOYPAD_A, SDL_CONTROLLER_BUTTON_B },
+			{ RETRO_DEVICE_ID_JOYPAD_Y, SDL_CONTROLLER_BUTTON_X },
+			{ RETRO_DEVICE_ID_JOYPAD_X, SDL_CONTROLLER_BUTTON_Y },
+			{ RETRO_DEVICE_ID_JOYPAD_SELECT, SDL_CONTROLLER_BUTTON_BACK },
+			{ RETRO_DEVICE_ID_JOYPAD_START, SDL_CONTROLLER_BUTTON_START },
+			{ RETRO_DEVICE_ID_JOYPAD_L, SDL_CONTROLLER_BUTTON_LEFTSHOULDER },
+			{ RETRO_DEVICE_ID_JOYPAD_R, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER },
+			{ RETRO_DEVICE_ID_JOYPAD_L3, SDL_CONTROLLER_BUTTON_LEFTSTICK },
+			{ RETRO_DEVICE_ID_JOYPAD_R3, SDL_CONTROLLER_BUTTON_RIGHTSTICK },
+			{ RETRO_DEVICE_ID_JOYPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_UP },
+			{ RETRO_DEVICE_ID_JOYPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN },
+			{ RETRO_DEVICE_ID_JOYPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT },
+			{ RETRO_DEVICE_ID_JOYPAD_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT },
+		} };
+		for (const auto &[retro, sdl] : buttons)
+			SDL_JoystickSetVirtualButton(VirtualJoystick, sdl, input.buttons[retro]);
+		for (unsigned axis = 0; axis < 4; ++axis)
+			SDL_JoystickSetVirtualAxis(VirtualJoystick, axis, input.axes[axis]);
+		SDL_JoystickSetVirtualAxis(VirtualJoystick, SDL_CONTROLLER_AXIS_TRIGGERLEFT,
+		    input.buttons[RETRO_DEVICE_ID_JOYPAD_L2] ? 32767 : -32768);
+		SDL_JoystickSetVirtualAxis(VirtualJoystick, SDL_CONTROLLER_AXIS_TRIGGERRIGHT,
+		    input.buttons[RETRO_DEVICE_ID_JOYPAD_R2] ? 32767 : -32768);
+		SDL_JoystickUpdate();
+	}
+	for (auto &event : events) {
+		if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
+			event.key.keysym.scancode = SDL_GetScancodeFromKey(event.key.keysym.sym);
+			SDL_SetModState(static_cast<SDL_Keymod>(event.key.keysym.mod));
+		}
+		SDL_PushEvent(&event);
+	}
+}
+
+void RetroCorePresent(SDL_Surface *surface)
+{
+	if (Stopping.load())
+		RetroCoreExit(0);
+	if (surface == nullptr || surface->w != static_cast<int>(Width) || surface->h != static_cast<int>(Height))
+		RetroCoreFatal("Unexpected video surface; the libretro core requires 640x480.");
+	auto memory = SnapshotMemory();
+	std::unique_lock<std::mutex> lock(StateMutex);
+	if (SDL_ConvertPixels(Width, Height, surface->format->format, surface->pixels,
+	        surface->pitch, SDL_PIXELFORMAT_RGB888, PendingVideo.data(), Width * sizeof(uint32_t))
+	    != 0) {
+		lock.unlock();
+		RetroCoreFatal(SDL_GetError());
+	}
+	Put32(memory, 20, static_cast<uint32_t>(++FrameSequence));
+	PendingMemory = memory;
+	FrameCondition.notify_all();
+	FrameCondition.wait(lock, [] { return FrameRequested || Stopping.load(); });
+	FrameRequested = false;
+	lock.unlock();
+	if (Stopping.load())
+		RetroCoreExit(0);
+	RetroCorePollInput();
+}
+} // namespace devilution
+
+extern "C" {
+RETRO_API void retro_set_environment(retro_environment_t cb)
+{
+	Environment = cb;
+	static const retro_variable variables[] = {
+		{ "devilutionx_nelfeplay_mode", "Game (restart required); diablo|hellfire" },
+		{ "devilutionx_nelfeplay_netplay", "RetroArch / NelfePlay networking (restart required); enabled|disabled" },
+		{ "devilutionx_nelfeplay_checkpoint", "Group checkpoint (host, everyone idle in town); none|save|resume" },
+		{ nullptr, nullptr }
+	};
+	cb(RETRO_ENVIRONMENT_SET_VARIABLES, const_cast<retro_variable *>(variables));
+	bool supportNoGame = false;
+	cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &supportNoGame);
+	retro_keyboard_callback keyboard { Keyboard };
+	cb(RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK, &keyboard);
+}
+RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { Video = cb; }
+RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { Audio = cb; }
+RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { AudioBatch = cb; }
+RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { InputPoll = cb; }
+RETRO_API void retro_set_input_state(retro_input_state_t cb) { InputState = cb; }
+RETRO_API unsigned retro_api_version() { return RETRO_API_VERSION; }
+
+RETRO_API void retro_init()
+{
+	retro_log_callback log {};
+	if (Environment != nullptr && Environment(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log))
+		Logger = log.log;
+}
+RETRO_API void retro_deinit() { StopEngine(); }
+RETRO_API void retro_get_system_info(retro_system_info *info)
+{
+	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.2", "mpq|MPQ", true, false };
+}
+RETRO_API void retro_get_system_av_info(retro_system_av_info *info)
+{
+	*info = { { Width, Height, Width, Height, 4.0F / 3.0F }, { 60.0, 44100.0 } };
+}
+RETRO_API void retro_set_controller_port_device(unsigned, unsigned) { }
+
+RETRO_API bool retro_load_game(const retro_game_info *game)
+{
+	if (Loaded || EverStarted) {
+		DisplayMessage("Restart RetroArch to load another DevilutionX session; in-process engine reload is not supported.");
+		return false;
+	}
+	if (game == nullptr || game->path == nullptr || Environment == nullptr)
+		return false;
+	try {
+		const auto content = std::filesystem::u8path(game->path);
+		std::error_code error;
+		if (!std::filesystem::is_regular_file(content, error)) {
+			DisplayMessage("Select your DIABDAT.MPQ (or the official spawn.mpq demo).");
+			return false;
+		}
+		std::string filename = content.filename().string();
+		std::transform(filename.begin(), filename.end(), filename.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+		if (filename != "diabdat.mpq" && filename != "spawn.mpq") {
+			DisplayMessage("Load DIABDAT.MPQ for the full game, or spawn.mpq for shareware.");
+			return false;
+		}
+		std::string contentError;
+		if (!ValidateContentArchive(content, contentError)) {
+			DisplayMessage(contentError.c_str());
+			return false;
+		}
+		Spawn = filename == "spawn.mpq";
+		Hellfire = Option("devilutionx_nelfeplay_mode", "diablo") == "hellfire";
+		NetplayEnabled = Option("devilutionx_nelfeplay_netplay", "enabled") != "disabled";
+		if (Hellfire && Spawn) {
+			DisplayMessage("Hellfire needs DIABDAT.MPQ and the four Hellfire archives.");
+			return false;
+		}
+		DataPath = content.parent_path().string();
+		const char *saveDirectory = nullptr;
+		const char *systemDirectory = nullptr;
+		Environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saveDirectory);
+		Environment(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &systemDirectory);
+		const auto saveRoot = saveDirectory != nullptr && *saveDirectory != '\0' ? std::filesystem::u8path(saveDirectory) : content.parent_path();
+		SavePath = (saveRoot / "devilutionx-nelfeplay" / (Hellfire ? "hellfire" : "diablo")).string();
+		std::filesystem::create_directories(SavePath);
+		auto assets = systemDirectory != nullptr ? std::filesystem::u8path(systemDirectory) / "devilutionx" / "assets" : content.parent_path() / "assets";
+		if (!std::filesystem::is_directory(assets))
+			assets = content.parent_path() / "assets";
+		AssetPath = assets.string();
+		if (!std::filesystem::is_regular_file(assets / "txtdata" / "Experience.tsv")) {
+			DisplayMessage("Install the matching bundled assets into RetroArch/system/devilutionx/assets.");
+			return false;
+		}
+		std::vector<std::string> checkpointContent { content.string() };
+		if (Hellfire) {
+			for (const char *name : { "hellfire.mpq", "hfmonk.mpq", "hfmusic.mpq", "hfvoice.mpq" }) {
+				const auto archive = content.parent_path() / name;
+				if (!ValidateContentArchive(archive, contentError)) {
+					DisplayMessage(contentError.c_str());
+					return false;
+				}
+				checkpointContent.push_back(archive.string());
+			}
+		}
+		RetroCheckpointConfigure(SavePath, checkpointContent);
+		CheckpointOption = "none";
+		retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
+		if (!Environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
+			return false;
+		if (NetplayEnabled) {
+			retro_netpacket_callback callbacks { NetStart, net::RetroNetReceive, NetStop, net::RetroNetPump,
+				net::RetroNetConnected, net::RetroNetDisconnected, net::RetroNetProtocolVersion };
+			if (!Environment(RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE, &callbacks)) {
+				DisplayMessage("Networking requires RetroArch 1.17+ with the Netpacket interface. Disable the core networking option for solo play.");
+				return false;
+			}
+		}
+		static const retro_input_descriptor descriptors[] = {
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B, "Confirm menu / speedbook / cancel" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A, "Primary action / attack / talk" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y, "Spell" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X, "Secondary action / pick up" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L, "Health potion" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R, "Mana potion" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L2, "Character" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2, "Inventory" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3, "Automap" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START, "Radial navigator (with Select: game menu)" },
+			{ 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT, "Back / modifier (with Start: game menu)" },
+			{ 0, 0, 0, 0, nullptr }
+		};
+		Environment(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, const_cast<retro_input_descriptor *>(descriptors));
+		static const retro_memory_descriptor descriptor { RETRO_MEMDESC_CONST, OutputMemory.data(), 0, 0, 0, 0, MemorySize, "NelfePlay" };
+		retro_memory_map map { &descriptor, 1 };
+		Environment(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
+		Stopping.store(false);
+		Unloading.store(false);
+		ExitStatus.store(0);
+		Loaded = true;
+		return true;
+	} catch (const std::exception &error) {
+		DisplayMessage(error.what());
+		return false;
+	}
+}
+
+RETRO_API void retro_run()
+{
+	try {
+		if (!Loaded)
+			return;
+		const auto checkpointOption = Option("devilutionx_nelfeplay_checkpoint", "none");
+		if (checkpointOption != CheckpointOption) {
+			CheckpointOption = checkpointOption;
+			if (checkpointOption == "save" || checkpointOption == "resume")
+				RetroCheckpointRequest(checkpointOption == "resume");
+		}
+		std::deque<std::string> notices;
+		{
+			const std::lock_guard<std::mutex> lock(StateMutex);
+			notices.swap(Notifications);
+		}
+		for (const auto &notice : notices)
+			DisplayMessage(notice.c_str());
+		if (InputPoll != nullptr)
+			InputPoll();
+		InputSnapshot input;
+		if (InputState != nullptr) {
+			for (unsigned button = 0; button < 16; ++button)
+				input.buttons[button] = InputState(0, RETRO_DEVICE_JOYPAD, 0, button) != 0;
+			for (unsigned stick = 0; stick < 2; ++stick) {
+				for (unsigned axis = 0; axis < 2; ++axis)
+					input.axes[stick * 2 + axis] = InputState(0, RETRO_DEVICE_ANALOG, stick, axis);
+			}
+		}
+		{
+			const std::lock_guard<std::mutex> lock(StateMutex);
+			PendingInput = input;
+			FrameRequested = true;
+		}
+		if (!EverStarted) {
+			EverStarted = true;
+			EngineThread = std::thread(RunEngine);
+		}
+		FrameCondition.notify_all();
+		PollNetwork();
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(12);
+		bool done = false;
+		for (;;) {
+			std::unique_lock<std::mutex> lock(StateMutex);
+			if (FrameSequence > DeliveredSequence || EngineDone) {
+				OutputVideo = PendingVideo;
+				OutputMemory = PendingMemory;
+				DeliveredSequence = FrameSequence;
+				done = EngineDone;
+				break;
+			}
+			if (std::chrono::steady_clock::now() >= deadline)
+				break;
+			FrameCondition.wait_for(lock, std::chrono::milliseconds(1));
+			lock.unlock();
+			PollNetwork();
+		}
+		if (Video != nullptr)
+			Video(OutputVideo.data(), Width, Height, Width * sizeof(uint32_t));
+		std::array<int16_t, AudioFrames * 2> samples {};
+		RetroCoreMixAudio(samples.data(), AudioFrames);
+		if (AudioBatch != nullptr)
+			AudioBatch(samples.data(), AudioFrames);
+		else if (Audio != nullptr) {
+			for (size_t frame = 0; frame < AudioFrames; ++frame)
+				Audio(samples[frame * 2], samples[frame * 2 + 1]);
+		}
+		FlushLogs();
+		if (done && !ShutdownReported) {
+			ShutdownReported = true;
+			std::string message;
+			{
+				const std::lock_guard<std::mutex> lock(StateMutex);
+				message = FatalMessage;
+			}
+			if (!message.empty())
+				DisplayMessage(message.c_str());
+			Environment(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+		}
+	} catch (const std::exception &error) {
+		ExitStatus.store(1);
+		Stopping.store(true);
+		FrameCondition.notify_all();
+		DisplayMessage(error.what());
+		if (Environment != nullptr)
+			Environment(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+	} catch (...) {
+		ExitStatus.store(1);
+		Stopping.store(true);
+		FrameCondition.notify_all();
+		DisplayMessage("DevilutionX stopped after a frontend or audio error.");
+		if (Environment != nullptr)
+			Environment(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+	}
+}
+
+RETRO_API void retro_unload_game() { StopEngine(); }
+RETRO_API void retro_reset()
+{
+	DisplayMessage("Restart RetroArch to reset DevilutionX. Characters are saved by the game.");
+	Environment(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+}
+RETRO_API size_t retro_serialize_size() { return 0; }
+RETRO_API bool retro_serialize(void *, size_t) { return false; }
+RETRO_API bool retro_unserialize(const void *, size_t) { return false; }
+RETRO_API void retro_cheat_reset() { }
+RETRO_API void retro_cheat_set(unsigned, bool, const char *) { }
+RETRO_API bool retro_load_game_special(unsigned, const retro_game_info *, size_t) { return false; }
+RETRO_API unsigned retro_get_region() { return RETRO_REGION_NTSC; }
+RETRO_API void *retro_get_memory_data(unsigned id) { return id == RETRO_MEMORY_SYSTEM_RAM ? OutputMemory.data() : nullptr; }
+RETRO_API size_t retro_get_memory_size(unsigned id) { return id == RETRO_MEMORY_SYSTEM_RAM ? MemorySize : 0; }
+}

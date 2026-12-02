@@ -1,4 +1,7 @@
 #include "utils/display.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_frontend.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -312,6 +315,9 @@ bool SpawnWindow(const char *lpWindowName)
 		ErrSdl();
 	}
 	RegisterCustomEvents();
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroCoreSdlReady();
+#endif
 
 #ifndef USE_SDL1
 	if (sgOptions.Controller.szMapping[0] != '\0') {

@@ -10,6 +10,9 @@
 #include <cstring>
 #include <numeric>
 #include <unordered_map>
+#ifdef DEVILUTIONX_LIBRETRO
+#include <stdexcept>
+#endif
 
 #include <SDL.h>
 #include <fmt/core.h>
@@ -83,7 +86,7 @@ T SwapBE(T in)
 class LoadHelper {
 	std::unique_ptr<std::byte[]> m_buffer_;
 	size_t m_cur_ = 0;
-	size_t m_size_;
+	size_t m_size_ = 0;
 
 	template <class T>
 	T Next()
@@ -107,6 +110,14 @@ public:
 		else
 			m_buffer_ = nullptr;
 	}
+
+#ifdef DEVILUTIONX_LIBRETRO
+	size_t Position() const
+	{
+		return m_cur_;
+	}
+	size_t Size() const { return m_size_; }
+#endif
 
 	bool IsValid(size_t size = 1)
 	{
@@ -180,6 +191,20 @@ public:
 	    , m_capacity_(bufferLen)
 	{
 	}
+
+#ifdef DEVILUTIONX_LIBRETRO
+	size_t Position() const
+	{
+		return m_cur_;
+	}
+	void PatchLE32(size_t offset, uint32_t value)
+	{
+		if (offset > m_cur_ || m_cur_ - offset < sizeof(value))
+			throw std::runtime_error("Invalid checkpoint player size offset.");
+		value = SwapLE(value);
+		memcpy(&m_buffer_[offset], &value, sizeof(value));
+	}
+#endif
 
 	bool IsValid(size_t len = 1)
 	{
@@ -306,12 +331,16 @@ void LoadItemData(LoadHelper &file, Item &item)
 	file.Skip(1); // Alignment
 	item._iStatFlag = file.NextBool32();
 	item.IDidx = static_cast<_item_indexes>(file.NextLE<int32_t>());
-	if (gbIsSpawn) {
-		item.IDidx = RemapItemIdxFromSpawn(item.IDidx);
+#ifdef DEVILUTIONX_LIBRETRO
+	if (!pfile_checkpoint_reading()) {
+#endif
+		if (gbIsSpawn)
+			item.IDidx = RemapItemIdxFromSpawn(item.IDidx);
+		if (!gbIsHellfireSaveGame)
+			item.IDidx = RemapItemIdxFromDiablo(item.IDidx);
+#ifdef DEVILUTIONX_LIBRETRO
 	}
-	if (!gbIsHellfireSaveGame) {
-		item.IDidx = RemapItemIdxFromDiablo(item.IDidx);
-	}
+#endif
 	item.dwBuff = file.NextLE<uint32_t>();
 	if (gbIsHellfireSaveGame)
 		item._iDamAcFlags = static_cast<ItemSpecialEffectHf>(file.NextLE<uint32_t>());
@@ -326,7 +355,7 @@ void LoadAndValidateItemData(LoadHelper &file, Item &item)
 	RemoveInvalidItem(item);
 }
 
-void LoadPlayer(LoadHelper &file, Player &player)
+void LoadPlayer(LoadHelper &file, Player &player, bool recalculate = true)
 {
 	player._pmode = static_cast<PLR_MODE>(file.NextLE<int32_t>());
 
@@ -550,10 +579,13 @@ void LoadPlayer(LoadHelper &file, Player &player)
 	file.Skip(14); // Available bytes
 
 	player.pDiabloKillLevel = file.NextLE<uint32_t>();
-	sgGameInitInfo.nDifficulty = static_cast<_difficulty>(file.NextLE<uint32_t>());
+	const auto difficulty = static_cast<_difficulty>(file.NextLE<uint32_t>());
+	if (recalculate)
+		sgGameInitInfo.nDifficulty = difficulty;
 	player.pDamAcFlags = static_cast<ItemSpecialEffectHf>(file.NextLE<uint32_t>());
 	file.Skip(20); // Available bytes
-	CalcPlrItemVals(player, false);
+	if (recalculate)
+		CalcPlrItemVals(player, false);
 
 	player.executedSpell = player.queuedSpell; // Ensures backwards compatibility
 
@@ -1034,10 +1066,16 @@ int getHellfireLevelType(int type)
 void SaveItem(SaveHelper &file, const Item &item)
 {
 	auto idx = item.IDidx;
-	if (!gbIsHellfire)
-		idx = RemapItemIdxToDiablo(idx);
-	if (gbIsSpawn)
-		idx = RemapItemIdxToSpawn(idx);
+#ifdef DEVILUTIONX_LIBRETRO
+	if (!pfile_checkpoint_writing()) {
+#endif
+		if (!gbIsHellfire)
+			idx = RemapItemIdxToDiablo(idx);
+		if (gbIsSpawn)
+			idx = RemapItemIdxToSpawn(idx);
+#ifdef DEVILUTIONX_LIBRETRO
+	}
+#endif
 	ItemType iType = item._itype;
 	if (idx == -1) {
 		idx = _item_indexes::IDI_GOLD;
@@ -2539,6 +2577,233 @@ void SaveGameData(SaveWriter &saveWriter)
 
 	SaveAdditionalMissiles(saveWriter);
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+namespace {
+
+constexpr uint32_t CheckpointPlayersMagic = 0x4C50504E; // NPPL
+constexpr uint16_t CheckpointPlayersVersion = 1;
+constexpr size_t CheckpointPlayersCapacity = MAX_PLRS * 32768 + 4096;
+
+void RequireCheckpointPlayer(bool condition, const char *message)
+{
+	if (!condition)
+		throw std::runtime_error(message);
+}
+
+void InitializeCheckpointSaveDimensions()
+{
+	giNumberOfLevels = gbIsHellfire ? 25 : 17;
+	giNumberQuests = gbIsHellfire ? 24 : 16;
+	giNumberOfSmithPremiumItems = gbIsHellfire ? 15 : 6;
+	gbIsHellfireSaveGame = gbIsHellfire;
+}
+
+void RequireTownCheckpointPlayer(const Player &player)
+{
+	RequireCheckpointPlayer(player.plrlevel == 0 && !player.plrIsOnSetLevel && !player._pLvlChanging
+	        && player._pmode == PM_STAND && player._pHitPoints > 0 && player.HoldItem.isEmpty()
+	        && player.position.tile.x < MAXDUNX && player.position.tile.y < MAXDUNY,
+	    "Checkpoint players must be alive, standing in town and holding no item.");
+	RequireCheckpointPlayer(static_cast<uint8_t>(player._pClass) <= static_cast<uint8_t>(HeroClass::LAST)
+	        && player._pNumInv >= 0 && player._pNumInv <= InventoryGridCells
+	        && std::memchr(player._pName, '\0', sizeof(player._pName)) != nullptr,
+	    "Invalid player record in campaign checkpoint.");
+}
+
+} // namespace
+
+void SaveCheckpointPlayers(SaveWriter &writer)
+{
+	RequireCheckpointPlayer(gbIsMultiplayer && Players.size() == MAX_PLRS && MyPlayerId < MAX_PLRS
+	        && MyPlayer != nullptr && MyPlayer->plractive && !setlevel && currlevel == 0,
+	    "Campaign checkpoint requires a multiplayer game in town.");
+	uint32_t activeMask = 0;
+	for (unsigned slot = 0; slot < MAX_PLRS; ++slot) {
+		if (Players[slot].plractive) {
+			RequireTownCheckpointPlayer(Players[slot]);
+			activeMask |= 1U << slot;
+		}
+	}
+	InitializeCheckpointSaveDimensions();
+	SaveHelper file(writer, "nelfeplayers", CheckpointPlayersCapacity);
+	file.WriteLE<uint32_t>(CheckpointPlayersMagic);
+	file.WriteLE<uint16_t>(CheckpointPlayersVersion);
+	file.WriteLE<uint8_t>(MyPlayerId);
+	file.WriteLE<uint8_t>(gbIsHellfire ? 1 : 0);
+	file.WriteLE<uint32_t>(activeMask);
+	file.WriteLE<uint16_t>(MAX_PLRS);
+	file.WriteLE<uint16_t>(NumHotkeys);
+	for (unsigned slot = 0; slot < MAX_PLRS; ++slot) {
+		if ((activeMask & (1U << slot)) == 0)
+			continue;
+		const auto &player = Players[slot];
+		file.WriteLE<uint8_t>(slot);
+		const size_t sizeOffset = file.Position();
+		file.WriteLE<uint32_t>(0);
+		const size_t start = file.Position();
+		SavePlayer(file, player);
+		// Native LoadPlayer uses the local global level and writes only the first
+		// four hotkeys. Preserve the explicit per-slot values as an extension.
+		file.WriteLE<uint8_t>(player.plrlevel);
+		file.WriteLE<uint8_t>(player.plrIsOnSetLevel ? 1 : 0);
+		file.WriteLE<uint8_t>(player.friendlyMode ? 1 : 0);
+		file.WriteLE<uint8_t>(player.plractive ? 1 : 0);
+		for (SpellID spell : player._pSplHotKey)
+			file.WriteLE<int32_t>(static_cast<int8_t>(spell));
+		for (SpellType type : player._pSplTHotKey)
+			file.WriteLE<uint8_t>(static_cast<uint8_t>(type));
+		file.PatchLE32(sizeOffset, static_cast<uint32_t>(file.Position() - start));
+	}
+}
+
+void LoadCheckpointPlayers()
+{
+	RequireCheckpointPlayer(gbIsMultiplayer && Players.size() == MAX_PLRS && MyPlayerId < MAX_PLRS
+	        && !setlevel && currlevel == 0,
+	    "Restore campaign checkpoint players only after the town has loaded.");
+	LoadHelper file(OpenSaveArchive(gSaveNumber), "nelfeplayers");
+	RequireCheckpointPlayer(file.IsValid(16) && file.Size() <= CheckpointPlayersCapacity,
+	    "Missing or invalid checkpoint player entry.");
+	RequireCheckpointPlayer(file.NextLE<uint32_t>() == CheckpointPlayersMagic
+	        && file.NextLE<uint16_t>() == CheckpointPlayersVersion,
+	    "Unsupported checkpoint player format.");
+	RequireCheckpointPlayer(file.NextLE<uint8_t>() == MyPlayerId && file.NextLE<uint8_t>() == (gbIsHellfire ? 1 : 0),
+	    "Checkpoint player slot or game edition does not match.");
+	const uint32_t activeMask = file.NextLE<uint32_t>();
+	RequireCheckpointPlayer(activeMask != 0 && (activeMask & ~((1U << MAX_PLRS) - 1)) == 0
+	        && (activeMask & (1U << MyPlayerId)) != 0
+	        && file.NextLE<uint16_t>() == MAX_PLRS && file.NextLE<uint16_t>() == NumHotkeys,
+	    "Invalid checkpoint player roster.");
+	InitializeCheckpointSaveDimensions();
+	std::vector<Player> restored(MAX_PLRS);
+	for (unsigned slot = 0; slot < MAX_PLRS; ++slot) {
+		if ((activeMask & (1U << slot)) == 0)
+			continue;
+		RequireCheckpointPlayer(file.IsValid(5) && file.NextLE<uint8_t>() == slot, "Invalid checkpoint player order.");
+		const uint32_t bytes = file.NextLE<uint32_t>();
+		RequireCheckpointPlayer(bytes <= 32768 && file.IsValid(bytes), "Truncated checkpoint player record.");
+		const size_t start = file.Position();
+		Player &player = restored[slot];
+		// Do not run CalcPlrItemVals on temporary players: it derives getId()
+		// from their address in the live Players vector and updates lighting.
+		LoadPlayer(file, player, /*recalculate=*/false);
+		player.plrlevel = file.NextLE<uint8_t>();
+		const uint8_t set = file.NextLE<uint8_t>();
+		const uint8_t friendly = file.NextLE<uint8_t>();
+		const uint8_t active = file.NextLE<uint8_t>();
+		RequireCheckpointPlayer(set <= 1 && friendly <= 1 && active == 1, "Invalid checkpoint player flags.");
+		player.plrIsOnSetLevel = set != 0;
+		player.friendlyMode = friendly != 0;
+		player.plractive = true;
+		for (SpellID &spell : player._pSplHotKey) {
+			const int32_t value = file.NextLE<int32_t>();
+			RequireCheckpointPlayer(value == -1 || (value >= 0 && value < MAX_SPELLS), "Invalid checkpoint spell hotkey.");
+			spell = static_cast<SpellID>(value);
+		}
+		for (SpellType &type : player._pSplTHotKey) {
+			const uint8_t value = file.NextLE<uint8_t>();
+			RequireCheckpointPlayer(value <= static_cast<uint8_t>(SpellType::Invalid), "Invalid checkpoint spell type.");
+			type = static_cast<SpellType>(value);
+		}
+		RequireCheckpointPlayer(file.Position() == start + bytes, "Checkpoint player record size does not match this build.");
+		RequireTownCheckpointPlayer(player);
+	}
+	RequireCheckpointPlayer(file.Position() == file.Size(), "Trailing data in checkpoint player entry.");
+	// Keep the vector storage stable because the engine holds pointers into it.
+	for (unsigned slot = 0; slot < MAX_PLRS; ++slot)
+		Players[slot] = std::move(restored[slot]);
+	MyPlayer = &Players[MyPlayerId];
+	InspectPlayer = MyPlayer;
+	PlayerUnderCursor = nullptr;
+	MyPlayerIsDead = false;
+	gbActivePlayers = 0;
+	memset(dPlayer, 0, sizeof(dPlayer));
+	for (auto &player : Players) {
+		if (!player.plractive)
+			continue;
+		++gbActivePlayers;
+		CalcPlrItemVals(player, false);
+		SetPlrAnims(player);
+		InitPlayerGFX(player);
+		SyncPlrAnim(player);
+		player.occupyTile(player.position.tile, false);
+	}
+}
+void SaveCheckpointStores(SaveWriter &writer)
+{
+	RequireCheckpointPlayer(gbIsMultiplayer && currlevel == 0 && !setlevel && stextflag == TalkID::None,
+	    "Checkpoint stores require an idle multiplayer town.");
+	RequireCheckpointPlayer(numpremium >= 0 && numpremium <= SMITH_PREMIUM_ITEMS
+	        && premiumlevel >= 0 && premiumlevel <= 255 && boylevel >= 0 && boylevel <= 255,
+	    "Invalid vendor state in campaign checkpoint.");
+	InitializeCheckpointSaveDimensions();
+	constexpr size_t StoreItems = SMITH_ITEMS + 20 + WITCH_ITEMS + SMITH_PREMIUM_ITEMS + 1;
+	const uint16_t itemSize = gbIsHellfire ? HellfireItemSaveSize : DiabloItemSaveSize;
+	SaveHelper file(writer, "nelfestores", 32 + StoreItems * itemSize);
+	file.WriteLE<uint32_t>(0x5453504E); // NPST
+	file.WriteLE<uint16_t>(1);
+	file.WriteLE<uint8_t>(gbIsHellfire ? 1 : 0);
+	file.WriteLE<uint8_t>(0);
+	for (uint16_t size : { uint16_t(SMITH_ITEMS), uint16_t(20), uint16_t(WITCH_ITEMS), uint16_t(SMITH_PREMIUM_ITEMS), uint16_t(1), itemSize })
+		file.WriteLE<uint16_t>(size);
+	file.WriteLE<int32_t>(numpremium);
+	file.WriteLE<int32_t>(premiumlevel);
+	file.WriteLE<int32_t>(boylevel);
+	for (const Item &item : smithitem)
+		SaveItem(file, item);
+	for (const Item &item : healitem)
+		SaveItem(file, item);
+	for (const Item &item : witchitem)
+		SaveItem(file, item);
+	for (const Item &item : premiumitems)
+		SaveItem(file, item);
+	SaveItem(file, boyitem);
+}
+
+void LoadCheckpointStores()
+{
+	RequireCheckpointPlayer(gbIsMultiplayer && currlevel == 0 && !setlevel && stextflag == TalkID::None,
+	    "Restore checkpoint stores only after the town has loaded.");
+	InitializeCheckpointSaveDimensions();
+	constexpr size_t StoreItems = SMITH_ITEMS + 20 + WITCH_ITEMS + SMITH_PREMIUM_ITEMS + 1;
+	const uint16_t itemSize = gbIsHellfire ? HellfireItemSaveSize : DiabloItemSaveSize;
+	LoadHelper file(OpenSaveArchive(gSaveNumber), "nelfestores");
+	RequireCheckpointPlayer(file.IsValid(32) && file.Size() == 32 + StoreItems * itemSize,
+	    "Missing or invalid checkpoint store entry.");
+	RequireCheckpointPlayer(file.NextLE<uint32_t>() == 0x5453504E && file.NextLE<uint16_t>() == 1
+	        && file.NextLE<uint8_t>() == (gbIsHellfire ? 1 : 0) && file.NextLE<uint8_t>() == 0,
+	    "Unsupported checkpoint store format.");
+	for (uint16_t size : { uint16_t(SMITH_ITEMS), uint16_t(20), uint16_t(WITCH_ITEMS), uint16_t(SMITH_PREMIUM_ITEMS), uint16_t(1), itemSize })
+		RequireCheckpointPlayer(file.NextLE<uint16_t>() == size, "Checkpoint store dimensions do not match this build.");
+	const int premiumCount = file.NextLE<int32_t>();
+	const int premiumLevel = file.NextLE<int32_t>();
+	const int boyLevel = file.NextLE<int32_t>();
+	RequireCheckpointPlayer(premiumCount >= 0 && premiumCount <= SMITH_PREMIUM_ITEMS
+	        && premiumLevel >= 0 && premiumLevel <= 255 && boyLevel >= 0 && boyLevel <= 255,
+	    "Invalid vendor state in campaign checkpoint.");
+	// Decode the complete entry before installing stock. Store UI is closed, so
+	// transient confirmation/storehold state cannot be part of this checkpoint.
+	std::vector<Item> items(StoreItems);
+	for (Item &item : items)
+		LoadAndValidateItemData(file, item);
+	RequireCheckpointPlayer(file.Position() == file.Size(), "Checkpoint store item size does not match this build.");
+	size_t next = 0;
+	for (Item &item : smithitem)
+		item = std::move(items[next++]);
+	for (Item &item : healitem)
+		item = std::move(items[next++]);
+	for (Item &item : witchitem)
+		item = std::move(items[next++]);
+	for (Item &item : premiumitems)
+		item = std::move(items[next++]);
+	boyitem = std::move(items[next]);
+	numpremium = premiumCount;
+	premiumlevel = premiumLevel;
+	boylevel = boyLevel;
+}
+
+#endif
 
 void SaveGame()
 {

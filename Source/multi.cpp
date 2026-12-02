@@ -15,6 +15,9 @@
 
 #include "DiabloUI/diabloui.h"
 #include "diablo.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_checkpoint.h"
+#endif
 #include "engine/demomode.h"
 #include "engine/point.hpp"
 #include "engine/random.hpp"
@@ -483,6 +486,22 @@ bool InitMulti(GameData *gameData)
 
 } // namespace
 
+#ifdef DEVILUTIONX_LIBRETRO
+bool multi_checkpoint_messages_idle()
+{
+	// A turn can request a delta export for the next game tick. Also reject
+	// partial player-info records and lifecycle events that have not yet been
+	// dispatched; freezing here would strand native join/leave work.
+	for (unsigned player = 0; player < MAX_PLRS; ++player) {
+		if (sgbSendDeltaTbl[player] || sgwPackPlrOffsetTbl[player] != 0
+		    || sgbPlayerLeftGameTbl[player] || playerInfoTimers[player] != 0)
+			return false;
+	}
+	return highPriorityBuffer.dwNextWriteOffset == 0 && lowPriorityBuffer.dwNextWriteOffset == 0
+	    && gbBufferMsgs == 0 && tmsg_checkpoint_idle() && MultiplayerCheckpointMessagesIdle();
+}
+#endif
+
 void InitGameInfo()
 {
 	sgGameInitInfo.size = sizeof(sgGameInitInfo);
@@ -501,6 +520,11 @@ void InitGameInfo()
 
 void NetSendLoPri(uint8_t playerId, const std::byte *data, size_t size)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// Loading a checkpoint reconstructs local resources, not new network actions.
+	if (RetroCheckpointApplying())
+		return;
+#endif
 	if (data != nullptr && size != 0) {
 		CopyPacket(&lowPriorityBuffer, data, size);
 		SendPacket(playerId, data, size);
@@ -509,6 +533,11 @@ void NetSendLoPri(uint8_t playerId, const std::byte *data, size_t size)
 
 void NetSendHiPri(uint8_t playerId, const std::byte *data, size_t size)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// Loading a checkpoint reconstructs local resources, not new network actions.
+	if (RetroCheckpointApplying())
+		return;
+#endif
 	if (data != nullptr && size != 0) {
 		CopyPacket(&highPriorityBuffer, data, size);
 		SendPacket(playerId, data, size);
@@ -531,6 +560,11 @@ void NetSendHiPri(uint8_t playerId, const std::byte *data, size_t size)
 
 void multi_send_msg_packet(uint32_t pmask, const std::byte *data, size_t size)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// Loading a checkpoint reconstructs local resources, not new network actions.
+	if (RetroCheckpointApplying())
+		return;
+#endif
 	TPkt pkt;
 	NetReceivePlayerData(&pkt);
 	const size_t len = size + sizeof(pkt.hdr);
@@ -687,6 +721,11 @@ void multi_process_network_packets()
 
 void multi_send_zero_packet(uint8_t pnum, _cmd_id bCmd, const std::byte *data, size_t size)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// Loading a checkpoint reconstructs local resources, not new network actions.
+	if (RetroCheckpointApplying())
+		return;
+#endif
 	assert(pnum != MyPlayerId);
 	assert(data != nullptr);
 	assert(size <= 0x0ffff);

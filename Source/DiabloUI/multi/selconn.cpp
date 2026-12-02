@@ -13,6 +13,7 @@ const char *ConnectionNames[] {
 	"ZeroTier",
 	N_("Client-Server (TCP)"),
 	N_("Offline"),
+	"NelfePlay / RetroArch",
 };
 
 namespace {
@@ -38,6 +39,9 @@ void SelconnLoad()
 	LoadBackgroundArt("ui_art\\selconn");
 
 #ifndef NONET
+#ifdef DEVILUTIONX_LIBRETRO
+	vecConnItems.push_back(std::make_unique<UiListItem>(ConnectionNames[SELCONN_RETRO], SELCONN_RETRO));
+#endif
 #ifndef DISABLE_ZERO_TIER
 	vecConnItems.push_back(std::make_unique<UiListItem>(ConnectionNames[SELCONN_ZT], SELCONN_ZT));
 #endif
@@ -112,6 +116,10 @@ void SelconnFocus(size_t value)
 		break;
 	case SELCONN_ZT:
 		CopyUtf8(selconn_Description, _("All computers must be connected to the internet."), sizeof(selconn_Description));
+		players = MAX_PLRS;
+		break;
+	case SELCONN_RETRO:
+		CopyUtf8(selconn_Description, "Start or join a RetroArch netplay room. Each player controls their own hero.", sizeof(selconn_Description));
 		players = MAX_PLRS;
 		break;
 	case SELCONN_LOOPBACK:

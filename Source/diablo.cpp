@@ -5,6 +5,11 @@
  */
 #include <array>
 #include <cstdint>
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_checkpoint.h"
+#include "platform/libretro/retro_frontend.h"
+#include <exception>
+#endif
 #include <string_view>
 
 #include <fmt/format.h>
@@ -210,6 +215,10 @@ void FreeGame()
 
 bool ProcessInput()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroCheckpointInputBlocked())
+		return true; // Keep settling native game ticks without accepting new actions.
+#endif
 	if (PauseMode == 2) {
 		return false;
 	}
@@ -849,6 +858,9 @@ void RunGameLoop(interface_mode uMsg)
 #endif
 
 	while (gbRunGame) {
+#ifdef DEVILUTIONX_LIBRETRO
+		RetroCheckpointUpdate();
+#endif
 
 #ifdef _DEBUG
 		if (!gbGameLoopStartup && !DebugCmdsFromCommandLine.empty()) {
@@ -868,10 +880,22 @@ void RunGameLoop(interface_mode uMsg)
 				gbRunGame = false;
 				break;
 			}
+#ifdef DEVILUTIONX_LIBRETRO
+			if (RetroCheckpointInputBlocked() && event.type != SDL_KEYUP && event.type != SDL_CONTROLLERBUTTONUP
+			    && event.type != SDL_CONTROLLERAXISMOTION && event.type != SDL_JOYAXISMOTION)
+				continue;
+#endif
 			HandleMessage(event, modState);
 		}
 		if (!gbRunGame)
 			break;
+#ifdef DEVILUTIONX_LIBRETRO
+		if (RetroCheckpointFrozen()) {
+			RedrawViewport();
+			DrawAndBlit();
+			continue;
+		}
+#endif
 
 		bool drawGame = true;
 		bool processInput = true;
@@ -1259,12 +1283,19 @@ void DiabloDeinit()
 	if (gbSndInited)
 		effects_cleanup_sfx();
 	snd_deinit();
-	if (was_ui_init)
+	if (was_ui_init) {
+		was_ui_init = false;
 		UiDestroy();
-	if (was_archives_init)
+	}
+	if (was_archives_init) {
+		was_archives_init = false;
 		init_cleanup();
-	if (was_window_init)
+	}
+	if (was_window_init) {
+		was_window_init = false;
 		dx_cleanup(); // Cleanup SDL surfaces stuff, so we have to do it before SDL_Quit().
+		ghMainWnd = nullptr;
+	}
 	UnloadFonts();
 	if (SDL_WasInit(SDL_INIT_EVERYTHING & ~SDL_INIT_HAPTIC) != 0)
 		SDL_Quit();
@@ -2511,10 +2542,16 @@ bool StartGame(bool bNewGame, bool bSinglePlayer)
 
 void diablo_quit(int exitStatus)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// A core must never terminate its frontend. The engine entry point owns
+	// cleanup, including calls made from the networking worker.
+	RetroCoreExit(exitStatus);
+#else
 	FreeGameMem();
 	music_stop();
 	DiabloDeinit();
 	exit(exitStatus);
+#endif
 }
 
 #ifdef __UWP__
@@ -2526,7 +2563,11 @@ void setOnInitialized(void (*callback)())
 }
 #endif
 
+#ifdef DEVILUTIONX_LIBRETRO
+static int DiabloMainImpl(int argc, char **argv)
+#else
 int DiabloMain(int argc, char **argv)
+#endif
 {
 #ifdef _DEBUG
 	SDL_LogSetAllPriority(SDL_LOG_PRIORITY_DEBUG);
@@ -2542,6 +2583,9 @@ int DiabloMain(int argc, char **argv)
 
 	// Read settings including translation next. This will use the presence of fonts.mpq and look for assets in devilutionx.mpq
 	LoadOptions();
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroCoreApplyOptions();
+#endif
 	// Then look for a voice pack file based on the selected translation
 	LoadLanguageArchive();
 
@@ -2569,10 +2613,63 @@ int DiabloMain(int argc, char **argv)
 
 	DiabloSplash();
 	mainmenu_loop();
+#ifndef DEVILUTIONX_LIBRETRO
 	DiabloDeinit();
+#endif
 
 	return 0;
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+int DiabloMain(int argc, char **argv)
+{
+	std::exception_ptr failure;
+	bool saveCharacter = true;
+	int result = 0;
+	try {
+		result = DiabloMainImpl(argc, argv);
+	} catch (const RetroCoreShutdown &shutdown) {
+		saveCharacter = shutdown.status == 0;
+		result = shutdown.status;
+		if (!saveCharacter)
+			failure = std::current_exception();
+	} catch (...) {
+		saveCharacter = false;
+		failure = std::current_exception();
+	}
+
+	// Finish each independent cleanup step even if a save or partially
+	// initialized subsystem fails. Never save a character after a fatal error.
+	const auto cleanup = [&](auto &&operation) {
+		try {
+			operation();
+		} catch (...) {
+			if (!failure)
+				failure = std::current_exception();
+		}
+	};
+	cleanup([] { nthread_cleanup(); });
+	if (saveCharacter && !failure && gbIsMultiplayer && gbRunGame && MyPlayer != nullptr) {
+		// Keep the hero and stash writes ordered: a failed hero save must not
+		// commit a stash transfer without its corresponding inventory change.
+		cleanup([] {
+			pfile_write_hero(/*writeGameData=*/false);
+			sfile_write_stash();
+		});
+	}
+	// init_cleanup must not write a second time after NetClose clears Players.
+	gbRunGame = false;
+	cleanup([] { FreeGameMem(); });
+	cleanup([] { music_stop(); });
+	cleanup([] { NetClose(); });
+	cleanup([] { SNetDestroy(); });
+	cleanup([] { DiabloDeinit(); });
+	gbActive = false;
+	if (failure)
+		std::rethrow_exception(failure);
+	return result;
+}
+#endif
 
 bool TryIconCurs()
 {
@@ -3127,6 +3224,11 @@ bool game_loop(bool bStartup)
 		TimeoutCursor(false);
 		GameLogic();
 		ClearLastSentPlayerCmd();
+#ifdef DEVILUTIONX_LIBRETRO
+		RetroCheckpointAfterGameTick();
+		if (RetroCheckpointFrozen())
+			break;
+#endif
 
 		if (!gbRunGame || !gbIsMultiplayer || demo::IsRunning() || demo::IsRecording() || !nthread_has_500ms_passed())
 			break;

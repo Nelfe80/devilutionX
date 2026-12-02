@@ -57,6 +57,10 @@ extern bool PublicGame;
 extern uint8_t gbDeltaSender;
 extern uint32_t player_state[MAX_PLRS];
 extern bool IsLoopback;
+#ifdef DEVILUTIONX_LIBRETRO
+extern uint32_t sgdwGameLoops;
+bool multi_checkpoint_messages_idle();
+#endif
 
 void InitGameInfo();
 void NetSendLoPri(uint8_t playerId, const std::byte *data, size_t size);

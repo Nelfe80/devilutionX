@@ -9,6 +9,9 @@
 #include <fmt/format.h>
 
 #include "diablo.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_frontend.h"
+#endif
 #include "multi.h"
 #include "storm/storm_net.hpp"
 #include "utils/language.h"
@@ -18,6 +21,7 @@
 
 namespace devilution {
 
+#ifndef DEVILUTIONX_LIBRETRO
 namespace {
 
 /** Set to true when a fatal error is encountered and the application should shut down. */
@@ -45,12 +49,17 @@ void FreeDlg()
 }
 
 } // namespace
+#endif
 
 void app_fatal(std::string_view str)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroCoreFatal(str);
+#else
 	FreeDlg();
 	UiErrorOkDialog(_("Error"), str);
 	diablo_quit(1);
+#endif
 }
 
 #ifdef _DEBUG
@@ -62,12 +71,16 @@ void assert_fail(int nLineNo, const char *pszFile, const char *pszFail)
 
 void ErrDlg(const char *title, std::string_view error, std::string_view logFilePath, int logLineNr)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroCoreFatal(fmt::format("{}: {} ({}:{})", title, error, logFilePath, logLineNr));
+#else
 	FreeDlg();
 
 	std::string text = fmt::format(fmt::runtime(_(/* TRANSLATORS: Error message that displays relevant information for bug report */ "{:s}\n\nThe error occurred at: {:s} line {:d}")), error, logFilePath, logLineNr);
 
 	UiErrorOkDialog(title, text);
 	diablo_quit(1);
+#endif
 }
 
 void InsertCDDlg(std::string_view archiveName)
@@ -78,16 +91,24 @@ void InsertCDDlg(std::string_view archiveName)
 	                   "Make sure that it is in the game folder.")),
 	    archiveName);
 
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroCoreFatal(text);
+#else
 	UiErrorOkDialog(_("Data File Error"), text);
 	diablo_quit(1);
+#endif
 }
 
 void DirErrorDlg(std::string_view error)
 {
 	std::string text = fmt::format(fmt::runtime(_(/* TRANSLATORS: Error when Program is not allowed to write data */ "Unable to write to location:\n{:s}")), error);
 
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroCoreFatal(text);
+#else
 	UiErrorOkDialog(_("Read-Only Directory Error"), text);
 	diablo_quit(1);
+#endif
 }
 
 } // namespace devilution

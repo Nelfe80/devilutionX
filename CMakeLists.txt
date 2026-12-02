@@ -30,6 +30,10 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMake/finders")
 include(functions/genex)
 
 # Options required by `VcPkgManifestFeatures`, which must be included before the `project` call.
+option(DEVILUTIONX_LIBRETRO "Build the NelfePlay libretro core" OFF)
+if(DEVILUTIONX_LIBRETRO)
+  include(CMake/LibretroDefaults.cmake)
+endif()
 option(USE_SDL1 "Use SDL1.2 instead of SDL2" OFF)
 option(NONET "Disable network support" OFF)
 cmake_dependent_option(PACKET_ENCRYPTION "Encrypt network packets" ON "NOT NONET" OFF)
@@ -324,7 +328,27 @@ if(NINTENDO_3DS)
   set(BIN_TARGET ${BIN_TARGET}.elf)
 endif()
 
-if(ANDROID)
+if(DEVILUTIONX_LIBRETRO)
+  set(BIN_TARGET devilutionx_nelfeplay_libretro)
+  add_library(${BIN_TARGET} SHARED
+    Source/platform/libretro/retro_frontend.cpp
+    Source/platform/libretro/retro_audio.cpp
+    Source/platform/libretro/retro_content.cpp
+    Source/platform/libretro/retro_checkpoint_store.cpp
+    Source/platform/libretro/retro_checkpoint.cpp)
+  set_target_properties(${BIN_TARGET} PROPERTIES PREFIX ""
+    CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+  foreach(_audio_fn OpenAudioDevice CloseAudioDevice PauseAudioDevice LockAudioDevice UnlockAudioDevice)
+    target_link_options(${BIN_TARGET} PRIVATE "LINKER:--wrap=SDL_${_audio_fn}")
+  endforeach()
+  if(WIN32)
+    target_link_options(${BIN_TARGET} PRIVATE -static "LINKER:--exclude-all-symbols")
+  else()
+    target_link_options(${BIN_TARGET} PRIVATE
+      "LINKER:--version-script=${PROJECT_SOURCE_DIR}/Source/platform/libretro/exports.map"
+      "LINKER:--exclude-libs,ALL")
+  endif()
+elseif(ANDROID)
   add_library(${BIN_TARGET} SHARED Source/main.cpp)
 elseif(UWP_LIB)
   add_custom_target(${BIN_TARGET})  # we only need libdevilutionx
@@ -362,7 +386,7 @@ if(EMSCRIPTEN)
   target_link_options(${BIN_TARGET} PRIVATE --preload-file assets)
 endif()
 
-if(NOT USE_SDL1 AND NOT UWP_LIB)
+if(NOT USE_SDL1 AND NOT UWP_LIB AND NOT DEVILUTIONX_LIBRETRO)
   target_link_libraries(${BIN_TARGET} PUBLIC ${SDL2_MAIN})
 endif()
 

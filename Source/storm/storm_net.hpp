@@ -13,6 +13,7 @@ enum conn_type : uint8_t {
 	SELCONN_ZT,
 	SELCONN_TCP,
 	SELCONN_LOOPBACK,
+	SELCONN_RETRO,
 };
 
 enum event_type : uint8_t {
@@ -132,6 +133,7 @@ bool SNetSetBasePlayer(int);
 bool SNetInitializeProvider(uint32_t provider, struct GameData *gameData);
 void SNetGetProviderCaps(struct _SNETCAPS *);
 
+void DvlNet_PumpCheckpointControl();
 bool DvlNet_SendInfoRequest();
 void DvlNet_ClearGamelist();
 std::vector<GameInfo> DvlNet_GetGamelist();

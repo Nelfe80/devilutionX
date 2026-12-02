@@ -98,6 +98,17 @@ std::optional<SaveReader> OpenStashArchive();
 const char *pfile_get_password();
 std::unique_ptr<std::byte[]> ReadArchive(SaveReader &archive, const char *pszName, size_t *pdwLen = nullptr);
 void pfile_write_hero(bool writeGameData = false);
+#ifdef DEVILUTIONX_LIBRETRO
+/** Writes a fresh staging archive and reopens every required entry to validate it. */
+void pfile_write_checkpoint(const std::string &path);
+/** Validates the matching edition, required native entries and bounded sizes. */
+void pfile_validate_checkpoint(const std::string &path);
+/** Engine-thread-only read override; pass an empty path to restore native reads. */
+void pfile_set_checkpoint_read_path(const std::string &path);
+bool pfile_checkpoint_reading();
+/** True only while writing a fresh checkpoint, for lossless modern item IDs. */
+bool pfile_checkpoint_writing();
+#endif
 
 #ifndef DISABLE_DEMOMODE
 /**

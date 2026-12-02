@@ -9,6 +9,9 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#ifdef DEVILUTIONX_LIBRETRO
+#include <stdexcept>
+#endif
 
 #include <fmt/core.h>
 
@@ -22,6 +25,7 @@
 #include "pack.h"
 #include "playerdat.hpp"
 #include "qol/stash.h"
+#include "stores.h"
 #include "utils/endian.hpp"
 #include "utils/file_util.h"
 #include "utils/language.h"
@@ -31,6 +35,10 @@
 #include "utils/str_cat.hpp"
 #include "utils/str_split.hpp"
 #include "utils/utf8.hpp"
+
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_checkpoint.h"
+#endif
 
 #ifdef UNPACKED_SAVES
 #include "utils/file_util.h"
@@ -51,6 +59,10 @@ namespace {
 
 /** List of character names for the character selection screen. */
 char hero_names[MAX_CHARACTERS][PlayerNameLength];
+#ifdef DEVILUTIONX_LIBRETRO
+std::string CheckpointReadPath;
+bool CheckpointWriting = false;
+#endif
 
 std::string GetSavePath(uint32_t saveNum, std::string_view savePrefix = {})
 {
@@ -153,11 +165,19 @@ void EncodeHero(SaveWriter &saveWriter, const PlayerPack *pack)
 
 SaveWriter GetSaveWriter(uint32_t saveNum)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (!CheckpointReadPath.empty())
+		throw std::runtime_error("Native save writes are forbidden while applying a checkpoint.");
+#endif
 	return SaveWriter(GetSavePath(saveNum));
 }
 
 SaveWriter GetStashWriter()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (!CheckpointReadPath.empty())
+		throw std::runtime_error("Native save writes are forbidden while applying a checkpoint.");
+#endif
 	return SaveWriter(GetStashSavePath());
 }
 
@@ -582,11 +602,19 @@ void SaveWriter::RemoveHashEntries(bool (*fnGetName)(uint8_t, char *))
 
 std::optional<SaveReader> OpenSaveArchive(uint32_t saveNum)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (!CheckpointReadPath.empty())
+		return CreateSaveReader(std::string(CheckpointReadPath));
+#endif
 	return CreateSaveReader(GetSavePath(saveNum));
 }
 
 std::optional<SaveReader> OpenStashArchive()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (!CheckpointReadPath.empty())
+		return CreateSaveReader(std::string(CheckpointReadPath));
+#endif
 	return CreateSaveReader(GetStashSavePath());
 }
 
@@ -616,8 +644,220 @@ const char *pfile_get_password()
 	return gbIsMultiplayer ? PASSWORD_MULTI : PASSWORD_SINGLE;
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+namespace {
+
+constexpr size_t CheckpointEntryLimit = 8 * 1024 * 1024;
+constexpr size_t CheckpointArchiveLimit = 16 * 1024 * 1024;
+
+struct CheckpointEntry {
+	std::unique_ptr<std::byte[]> data;
+	size_t size;
+};
+
+void RequireCheckpointArchive(bool condition, const char *message)
+{
+	if (!condition)
+		throw std::runtime_error(message);
+}
+
+CheckpointEntry ReadCheckpointEntry(SaveReader &archive, const char *name)
+{
+#ifndef UNPACKED_SAVES
+	uint32_t number;
+	RequireCheckpointArchive(archive.GetFileNumber(CalculateMpqFileHash(name), number), "A required checkpoint archive entry is missing.");
+	int32_t error;
+	const size_t unpacked = archive.GetUnpackedFileSize(number, error);
+	RequireCheckpointArchive(error == 0 && unpacked > 0 && unpacked <= CheckpointEntryLimit, "Checkpoint archive entry has an invalid size.");
+#endif
+	size_t size = 0;
+	auto data = ReadArchive(archive, name, &size);
+	RequireCheckpointArchive(data != nullptr && size > 0 && size <= CheckpointEntryLimit, "Checkpoint archive entry cannot be decoded.");
+	return { std::move(data), size };
+}
+
+void ValidateCheckpointPlayerEntry(const CheckpointEntry &entry)
+{
+	RequireCheckpointArchive(entry.size >= 16 && entry.size <= MAX_PLRS * 32768 + 4096
+	        && LoadLE32(entry.data.get()) == 0x4C50504E && LoadLE16(entry.data.get() + 4) == 1,
+	    "Invalid checkpoint player entry header.");
+	const uint8_t slot = static_cast<uint8_t>(entry.data[6]);
+	const uint8_t hellfire = static_cast<uint8_t>(entry.data[7]);
+	const uint32_t mask = LoadLE32(entry.data.get() + 8);
+	RequireCheckpointArchive(slot < MAX_PLRS && hellfire == (gbIsHellfire ? 1 : 0)
+	        && (mask & (1U << slot)) != 0 && (mask & ~((1U << MAX_PLRS) - 1)) == 0
+	        && LoadLE16(entry.data.get() + 12) == MAX_PLRS && LoadLE16(entry.data.get() + 14) == NumHotkeys,
+	    "Invalid checkpoint player entry roster.");
+	size_t offset = 16;
+	for (unsigned player = 0; player < MAX_PLRS; ++player) {
+		if ((mask & (1U << player)) == 0)
+			continue;
+		RequireCheckpointArchive(offset <= entry.size && entry.size - offset >= 5
+		        && static_cast<uint8_t>(entry.data[offset]) == player,
+		    "Invalid checkpoint player record header.");
+		const uint32_t size = LoadLE32(entry.data.get() + offset + 1);
+		offset += 5;
+		RequireCheckpointArchive(size >= 1024 && size <= 32768 && size <= entry.size - offset,
+		    "Invalid checkpoint player record length.");
+		offset += size;
+	}
+	RequireCheckpointArchive(offset == entry.size, "Trailing data in checkpoint player entry.");
+}
+
+void ValidateCheckpointStashEntry(const CheckpointEntry &entry)
+{
+	RequireCheckpointArchive(entry.size >= 17 && entry.data[0] == std::byte { 0 }, "Invalid checkpoint stash entry.");
+	const uint32_t pages = LoadLE32(entry.data.get() + 5);
+	constexpr size_t PageSize = 4 + 10 * 10 * 2;
+	RequireCheckpointArchive(pages <= 100 && size_t(pages) * PageSize <= entry.size - 17, "Invalid checkpoint stash page count.");
+	size_t offset = 9;
+	int previousPage = -1;
+	uint16_t largestCell = 0;
+	for (unsigned page = 0; page < pages; ++page) {
+		const uint32_t index = LoadLE32(entry.data.get() + offset);
+		RequireCheckpointArchive(index < 100 && static_cast<int>(index) > previousPage, "Invalid checkpoint stash page index.");
+		previousPage = static_cast<int>(index);
+		offset += 4;
+		for (unsigned cell = 0; cell < 100; ++cell) {
+			largestCell = std::max(largestCell, LoadLE16(entry.data.get() + offset));
+			offset += 2;
+		}
+	}
+	const uint32_t items = LoadLE32(entry.data.get() + offset);
+	offset += 4;
+	const size_t itemSize = gbIsHellfire ? 372 : 368;
+	RequireCheckpointArchive(items <= 10000 && largestCell <= items && size_t(items) * itemSize == entry.size - offset - 4,
+	    "Invalid checkpoint stash item count.");
+	offset += size_t(items) * itemSize;
+	RequireCheckpointArchive(LoadLE32(entry.data.get() + offset) < 100, "Invalid checkpoint current stash page.");
+}
+
+} // namespace
+
+void pfile_set_checkpoint_read_path(const std::string &path)
+{
+	// Engine-thread-only routing. The coordinator restores this with an RAII
+	// guard; normal hero and stash writers always retain their native paths.
+	CheckpointReadPath = path;
+}
+
+bool pfile_checkpoint_reading()
+{
+	return !CheckpointReadPath.empty();
+}
+
+bool pfile_checkpoint_writing()
+{
+	return CheckpointWriting;
+}
+
+void pfile_validate_checkpoint(const std::string &path)
+{
+#ifdef UNPACKED_SAVES
+	throw std::runtime_error("Campaign checkpoint archives require packed native saves.");
+#else
+	RequireCheckpointArchive(gbIsMultiplayer && !gbVanilla, "Campaign checkpoints require multiplayer DevilutionX saves.");
+	std::uintmax_t archiveSize = 0;
+	RequireCheckpointArchive(GetFileSize(path.c_str(), &archiveSize) && archiveSize > 0 && archiveSize <= CheckpointArchiveLimit,
+	    "Checkpoint archive is missing or has an invalid size.");
+	auto archive = CreateSaveReader(std::string(path));
+	RequireCheckpointArchive(archive.has_value(), "Checkpoint archive cannot be reopened.");
+	const auto format = ReadCheckpointEntry(*archive, "nelfeformat");
+	RequireCheckpointArchive(format.size == 8 && LoadLE32(format.data.get()) == 0x4643504E
+	        && LoadLE16(format.data.get() + 4) == 2
+	        && static_cast<uint8_t>(format.data[6]) == ((gbIsHellfire ? 1 : 0) | (gbIsSpawn ? 2 : 0))
+	        && format.data[7] == std::byte { 1 },
+	    "Checkpoint native format does not preserve matching modern item identities.");
+	const auto hero = ReadCheckpointEntry(*archive, "hero");
+	RequireCheckpointArchive(hero.size == sizeof(PlayerPack), "Checkpoint hero size does not match this build.");
+	const auto game = ReadCheckpointEntry(*archive, "game");
+	const uint32_t expectedMagic = LoadLE32(gbIsHellfire ? (gbIsSpawn ? "SHLF" : "HELF") : (gbIsSpawn ? "SHAR" : "RETL"));
+	RequireCheckpointArchive(game.size >= 4096 && LoadLE32(game.data.get()) == expectedMagic
+	        && game.data[4] == std::byte { 0 } && LoadBE32(game.data.get() + 9) == 0
+	        && LoadBE32(game.data.get() + 13) == DTYPE_TOWN,
+	    "Checkpoint world is not a matching town snapshot.");
+	const auto hotkeys = ReadCheckpointEntry(*archive, "hotkeys");
+	RequireCheckpointArchive(hotkeys.size == 1 + NumHotkeys * 5 + 5 && static_cast<uint8_t>(hotkeys.data[0]) == NumHotkeys,
+	    "Invalid checkpoint hotkeys entry.");
+	const auto items = ReadCheckpointEntry(*archive, "heroitems");
+	RequireCheckpointArchive(items.size == 1 + (NUM_INVLOC + InventoryGridCells + MaxBeltItems) * size_t(gbIsHellfire ? 372 : 368)
+	        && static_cast<uint8_t>(items.data[0]) == (gbIsHellfire ? 1 : 0),
+	    "Invalid checkpoint hero item entry.");
+	ValidateCheckpointPlayerEntry(ReadCheckpointEntry(*archive, "nelfeplayers"));
+	ValidateCheckpointStashEntry(ReadCheckpointEntry(*archive, "mpstashitems"));
+	const auto stores = ReadCheckpointEntry(*archive, "nelfestores");
+	const uint16_t storeItemSize = gbIsHellfire ? 372 : 368;
+	RequireCheckpointArchive(stores.size == 32 + size_t(SMITH_ITEMS + 20 + WITCH_ITEMS + SMITH_PREMIUM_ITEMS + 1) * storeItemSize
+	        && LoadLE32(stores.data.get()) == 0x5453504E && LoadLE16(stores.data.get() + 4) == 1
+	        && static_cast<uint8_t>(stores.data[6]) == (gbIsHellfire ? 1 : 0) && stores.data[7] == std::byte { 0 },
+	    "Invalid checkpoint store entry header.");
+	size_t storeOffset = 8;
+	for (uint16_t dimension : { uint16_t(SMITH_ITEMS), uint16_t(20), uint16_t(WITCH_ITEMS), uint16_t(SMITH_PREMIUM_ITEMS), uint16_t(1), storeItemSize }) {
+		RequireCheckpointArchive(LoadLE16(stores.data.get() + storeOffset) == dimension, "Invalid checkpoint store entry dimensions.");
+		storeOffset += 2;
+	}
+	RequireCheckpointArchive(LoadLE32(stores.data.get() + 20) <= SMITH_PREMIUM_ITEMS
+	        && LoadLE32(stores.data.get() + 24) <= 255 && LoadLE32(stores.data.get() + 28) <= 255,
+	    "Invalid checkpoint store entry levels.");
+	const auto missiles = ReadCheckpointEntry(*archive, "additionalMissiles");
+	RequireCheckpointArchive(missiles.size >= 8 && LoadLE32(missiles.data.get()) == 0
+	        && LoadLE32(missiles.data.get() + 4) <= 100000
+	        && size_t(LoadLE32(missiles.data.get() + 4)) * 180 == missiles.size - 8,
+	    "Invalid checkpoint additional missile entry.");
+#endif
+}
+
+void pfile_write_checkpoint(const std::string &path)
+{
+#ifdef UNPACKED_SAVES
+	throw std::runtime_error("Campaign checkpoint archives require packed native saves.");
+#else
+	RequireCheckpointArchive(!path.empty() && !FileExists(path) && !DirectoryExists(path.c_str()), "Checkpoint archive must use a fresh staging path.");
+	RequireCheckpointArchive(gbIsMultiplayer && !gbVanilla && MyPlayer != nullptr && gbRunGame
+	        && currlevel == 0 && !setlevel && MyPlayer->HoldItem.isEmpty(),
+	    "Campaign checkpoint requires an active multiplayer town game.");
+	RequireCheckpointArchive(!CheckpointWriting && !pfile_checkpoint_reading(), "Nested checkpoint archive operation.");
+	{
+		struct WriteScope {
+			WriteScope() { CheckpointWriting = true; }
+			~WriteScope() { CheckpointWriting = false; }
+		} writing;
+		SaveWriter writer(path);
+		// Checkpoints are pinned to this engine build. Keep engine item IDs,
+		// bypassing lossy legacy/shareware conversions in every native entry.
+		// The marker is mandatory before any checkpoint may be loaded.
+		const size_t encodedSize = codec_get_encoded_len(8);
+		auto format = std::make_unique<std::byte[]>(encodedSize);
+		format[0] = std::byte { 'N' };
+		format[1] = std::byte { 'P' };
+		format[2] = std::byte { 'C' };
+		format[3] = std::byte { 'F' };
+		format[4] = std::byte { 2 };
+		format[5] = std::byte { 0 };
+		format[6] = static_cast<std::byte>((gbIsHellfire ? 1 : 0) | (gbIsSpawn ? 2 : 0));
+		format[7] = std::byte { 1 }; // modern item IDs
+		codec_encode(format.get(), 8, encodedSize, pfile_get_password());
+		RequireCheckpointArchive(writer.WriteFile("nelfeformat", format.get(), encodedSize), "Cannot write checkpoint format marker.");
+		pfile_write_hero(writer, /*writeGameData=*/true);
+		SaveCheckpointPlayers(writer);
+		SaveCheckpointStores(writer);
+		// Write the current stash into the same staged archive even when its
+		// native dirty flag is clear. Never clear or write the live stash file.
+		SaveStash(writer);
+	}
+	// Native writers can report some failures only through their return value
+	// or log. A fresh archive must decode every required entry before ACK.
+	pfile_validate_checkpoint(path);
+#endif
+}
+#endif
+
 void pfile_write_hero(bool writeGameData)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (pfile_checkpoint_reading() || !RetroCheckpointMayPersistCharacters())
+		return;
+#endif
 	SaveWriter saveWriter = GetSaveWriter(gSaveNumber);
 	pfile_write_hero(saveWriter, writeGameData);
 }
@@ -651,6 +891,10 @@ HeroCompareResult pfile_compare_hero_demo(int demo, bool logDetails)
 
 void sfile_write_stash()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (pfile_checkpoint_reading() || !RetroCheckpointMayPersistCharacters())
+		return;
+#endif
 	if (!Stash.dirty)
 		return;
 
@@ -786,6 +1030,10 @@ void pfile_convert_levels()
 
 void pfile_remove_temp_files()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (pfile_checkpoint_reading())
+		return;
+#endif
 	if (gbIsMultiplayer)
 		return;
 
@@ -795,6 +1043,10 @@ void pfile_remove_temp_files()
 
 void pfile_update(bool forceSave)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (pfile_checkpoint_reading() || !RetroCheckpointMayPersistCharacters())
+		return;
+#endif
 	static Uint32 prevTick;
 
 	if (!gbIsMultiplayer)

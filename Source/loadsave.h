@@ -38,6 +38,16 @@ void LoadGame(bool firstflag);
 void SaveHotkeys(SaveWriter &saveWriter, const Player &player);
 void SaveHeroItems(SaveWriter &saveWriter, Player &player);
 void SaveGameData(SaveWriter &saveWriter);
+#ifdef DEVILUTIONX_LIBRETRO
+/** Native player records plus all hotkeys and stable slots for town checkpoints. */
+void SaveCheckpointPlayers(SaveWriter &saveWriter);
+/** Requires the checkpoint archive route, loaded town and identical player IDs.
+ * Validates all records before installing them and rebuilding player graphics. */
+void LoadCheckpointPlayers();
+/** All town vendor stock and vendor levels, with the store UI closed. */
+void SaveCheckpointStores(SaveWriter &saveWriter);
+void LoadCheckpointStores();
+#endif
 void SaveGame();
 void SaveLevel(SaveWriter &saveWriter);
 void LoadLevel();
