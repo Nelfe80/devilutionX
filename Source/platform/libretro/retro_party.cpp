@@ -35,8 +35,8 @@ namespace {
 using namespace checkpoint;
 using namespace party;
 
-constexpr size_t ChunkBytes = 32 * 1024;
-constexpr size_t WindowBytes = 4 * ChunkBytes;
+constexpr size_t ChunkBytes = 8 * 1024; // RetroArch drops a connection on large netpacket commands
+constexpr size_t WindowBytes = 3 * ChunkBytes;
 constexpr uint32_t PeriodicMs = 5 * 60 * 1000;
 constexpr uint32_t LevelSaveMs = 2 * 60 * 1000;
 constexpr uint32_t FirstSaveMs = 10 * 1000;
