@@ -2,7 +2,9 @@
 // seat part, names). No game data and no engine are needed.
 #include "platform/libretro/retro_party_codec.h"
 
+#include <array>
 #include <cstring>
+#include <string>
 #include <iostream>
 #include <stdexcept>
 
@@ -43,6 +45,7 @@ Bytes Pattern(size_t size, uint8_t seed)
 RosterEntry Hero(uint8_t seat, const char *name, uint8_t cls, uint8_t level)
 {
 	RosterEntry entry;
+	entry.owner = std::string("account-") + name;
 	entry.seat = seat;
 	entry.name = name;
 	entry.heroClass = cls;
@@ -66,7 +69,7 @@ Bundle SampleBundle()
 		b.checkpoint[i] = static_cast<uint8_t>(i * 9);
 	b.manifest = Pattern(300, 1);
 	for (uint8_t slot = 0; slot < 3; ++slot)
-		b.world.push_back({ slot, static_cast<uint8_t>(slot + 1), Pattern(120, slot), Pattern(400000 + slot, static_cast<uint8_t>(slot * 5)) });
+		b.world.push_back({ "account-" + std::to_string(slot), slot, static_cast<uint8_t>(slot + 1), Pattern(120, slot), Pattern(400000 + slot, static_cast<uint8_t>(slot * 5)) });
 	b.roster = { Hero(1, "player", 0, 12), Hero(2, "rogue_b", 1, 9), Hero(3, "sorc.c", 2, 10), Hero(4, "absent", 0, 3) };
 	return b;
 }
@@ -86,6 +89,7 @@ void BundleRoundTrip()
 		        && back.world[i].metadata == original.world[i].metadata,
 		    "world part bytes survive");
 	Check(back.roster.size() == 4 && back.roster[3].name == "absent" && back.roster[1].stash.empty(), "roster with an absent seat survives");
+	Check(back.world[2].owner == "account-2" && back.roster[0].owner == "account-player", "player identities survive");
 	for (size_t i = 0; i < 4; ++i)
 		Check(back.roster[i].hero == original.roster[i].hero && back.roster[i].heroClass == original.roster[i].heroClass, "hero archives survive");
 	Check(EncodeBundle(back) == file, "encoding is deterministic");
@@ -95,6 +99,34 @@ void BundleRoundTrip()
 	heroesOnly.roster = { Hero(1, "player", 2, 1) };
 	const auto small = DecodeBundle(EncodeBundle(heroesOnly));
 	Check(!small.hasWorld && small.world.empty() && small.roster.size() == 1, "a bundle may hold heroes without a world");
+}
+
+void BundleVersion1()
+{
+	// A group file written by nelfeplay.4 (no identities) is still read.
+	devilution::checkpoint::Writer w;
+	w.Raw("NPAB", 4);
+	w.U32(3);
+	w.Array(CurrentBuild());
+	w.Array(Hash(Pattern(64, 3)));
+	w.U8(0);
+	for (uint8_t value : { 0, 20, 0, 0, 0, 1, 1 })
+		w.U8(value);
+	w.U8(0); // no world
+	w.U8(1);
+	w.U8(2);
+	std::array<uint8_t, 32> name {};
+	std::memcpy(name.data(), "rogue_b", 7);
+	w.Array(name);
+	w.U8(1);
+	w.U8(9);
+	const auto hero = Pattern(300, 1);
+	w.U32(static_cast<uint32_t>(hero.size()));
+	w.Raw(hero.data(), hero.size());
+	w.U32(0);
+	const auto old = DecodeBundle(Pack("NPAZ", w.data));
+	Check(old.generation == 3 && old.roster.size() == 1 && old.roster[0].owner.empty() && old.roster[0].name == "rogue_b" && old.roster[0].seat == 2, "a nelfeplay.4 bundle is read without identities");
+	Check(DecodeBundle(EncodeBundle(old)).roster[0].hero == hero, "a nelfeplay.4 bundle is rewritten in the current format");
 }
 
 void BundleRejects()
@@ -130,7 +162,7 @@ void PackagesAndParts()
 	resume.metadata = Pattern(110, 4);
 	resume.engine = Pattern(250000, 6);
 	const auto back = DecodePackage(EncodePackage(resume));
-	Check(back.resume && back.hero && back.hero->name == "rogue_b" && back.hero->seat == 2, "resume package identity survives");
+	Check(back.resume && back.hero && back.hero->name == "rogue_b" && back.hero->seat == 2 && back.hero->owner == "account-rogue_b", "resume package identity survives");
 	Check(back.checkpoint == resume.checkpoint && back.engine == resume.engine && back.metadata == resume.metadata && back.manifest == resume.manifest, "resume package bytes survive");
 
 	SeatPackage fresh;
@@ -145,7 +177,7 @@ void PackagesAndParts()
 	part.metadata = Pattern(100, 8);
 	part.engine = Pattern(500000, 7);
 	const auto partBack = DecodePart(EncodePart(part));
-	Check(partBack.slot == 3 && partBack.checkpoint == part.checkpoint && partBack.hero.level == 30 && partBack.engine == part.engine, "seat part survives");
+	Check(partBack.slot == 3 && partBack.checkpoint == part.checkpoint && partBack.hero.level == 30 && partBack.engine == part.engine && partBack.hero.owner == "account-player", "seat part survives");
 	SeatPart badPart = part;
 	badPart.slot = 4;
 	Rejects([&] { DecodePart(EncodePart(badPart)); }, "a fifth native slot is refused");
@@ -172,6 +204,7 @@ int main()
 {
 	try {
 		BundleRoundTrip();
+		BundleVersion1();
 		BundleRejects();
 		PackagesAndParts();
 		Names();

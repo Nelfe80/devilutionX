@@ -53,6 +53,20 @@ void PutName(Writer &w, const std::string &name)
 	std::memcpy(fixed.data(), name.data(), std::min<size_t>(31, name.size()));
 	w.Array(fixed);
 }
+void PutOwner(Writer &w, const std::string &owner)
+{
+	const auto size = std::min<size_t>(owner.size(), MaxOwner);
+	w.U8(static_cast<uint8_t>(size));
+	w.Raw(owner.data(), size);
+}
+std::string GetOwner(Reader &r)
+{
+	const uint8_t size = r.U8();
+	if (size > MaxOwner) throw std::runtime_error("Invalid party identity.");
+	std::string owner(size, '\0');
+	r.Raw(owner.data(), size);
+	return owner;
+}
 std::string GetName(Reader &r)
 {
 	const auto fixed = r.Array<32>();
@@ -106,7 +120,9 @@ struct GuestInfo {
 	uint8_t seat = 1;
 	int heroClass = -1;
 	std::string name;
+	std::string owner;
 	uint8_t slot = 0;
+	bool assigned = false;
 	bool ready = false;
 	uint32_t arrival = 0;
 };
@@ -140,13 +156,14 @@ struct PartyState {
 	// Host plan
 	bool planExact = false;
 	uint8_t planMask = 1;
-	std::array<uint8_t, 4> slotSeats { 1, 2, 3, 4 };
+	uint8_t hostSlot = 0;
 	GameSettings planGame;
 	bool planHasGame = false;
 	// Guest lobby
 	bool goReceived = false;
 	bool readySent = false;
 	uint8_t assignedSlot = 0;
+	uint8_t planHostSlot = 0;
 	// In game
 	uint32_t gameStart = 0;
 	uint32_t lastSave = 0;
@@ -240,9 +257,10 @@ void WriteStatus()
 {
 	if (!P.config.adventure) return;
 	try {
-		std::string json = "{\n  \"format\": 1,\n  \"core\": \"1.6.0-dev-nelfeplay.4\",\n";
+		std::string json = "{\n  \"format\": 1,\n  \"core\": \"1.6.0-dev-nelfeplay.5\",\n";
 		json += "  \"role\": " + JsonText(P.host ? "host" : "guest") + ",\n";
 		json += "  \"seat\": " + std::to_string(P.config.seat) + ",\n";
+		json += "  \"player\": " + JsonText(P.config.owner) + ",\n";
 		json += "  \"phase\": " + std::to_string(P.phase.load()) + ",\n";
 		json += "  \"resume\": " + JsonText(P.resumeKind == 1 ? "exact" : P.resumeKind == 2 ? "heroes" : "new") + ",\n";
 		json += "  \"generation\": " + std::to_string(P.generation.load()) + ",\n";
@@ -265,7 +283,7 @@ void WriteStatus()
 				const auto found = std::find_if(P.bundle->roster.begin(), P.bundle->roster.end(), [&](const RosterEntry &e) { return e.seat == part.seat; });
 				json += first ? "\n" : ",\n";
 				first = false;
-				json += "    {\"seat\": " + std::to_string(part.seat) + ", \"slot\": " + std::to_string(part.slot);
+				json += "    {\"seat\": " + std::to_string(part.seat) + ", \"slot\": " + std::to_string(part.slot) + ", \"player\": " + JsonText(part.owner);
 				if (found != P.bundle->roster.end())
 					json += ", \"name\": " + JsonText(found->name) + ", \"class\": " + JsonText(ClassName(found->heroClass)) + ", \"level\": " + std::to_string(found->level);
 				json += "}";
@@ -276,7 +294,7 @@ void WriteStatus()
 			for (const auto &entry : P.bundle->roster) {
 				json += first ? "\n" : ",\n";
 				first = false;
-				json += "    {\"seat\": " + std::to_string(entry.seat) + ", \"name\": " + JsonText(entry.name) + ", \"class\": " + JsonText(ClassName(entry.heroClass)) + ", \"level\": " + std::to_string(entry.level) + "}";
+				json += "    {\"seat\": " + std::to_string(entry.seat) + ", \"player\": " + JsonText(entry.owner) + ", \"name\": " + JsonText(entry.name) + ", \"class\": " + JsonText(ClassName(entry.heroClass)) + ", \"level\": " + std::to_string(entry.level) + "}";
 			}
 			json += first ? "],\n" : "\n  ],\n";
 		}
@@ -427,13 +445,14 @@ void HandleParty(const net::RetroNetEvent &event)
 	switch (type) {
 	case Msg::Hello: {
 		if (!host || P.phase.load() != static_cast<uint32_t>(PartyPhaseKind::Lobby)) return;
-		if (r.U8() != 1) return;
+		if (r.U8() != 2) return;
 		GuestInfo info;
 		info.client = event.client;
 		info.seat = r.U8();
 		const uint8_t cls = r.U8();
 		info.heroClass = cls == 0xFF ? -1 : cls;
 		info.name = RetroPartySanitizeName(GetName(r));
+		info.owner = GetOwner(r);
 		const auto content = r.Array<32>();
 		if (content != RetroCheckpointContentHash()) {
 			Writer w;
@@ -462,6 +481,8 @@ void HandleParty(const net::RetroNetEvent &event)
 		if (type == Msg::Plan) {
 			in.slot = r.U8();
 			in.resume = r.U8() != 0;
+			P.planHostSlot = r.U8();
+			if (in.slot > 3 || P.planHostSlot > 3 || in.slot == P.planHostSlot) return;
 			P.assignedSlot = in.slot;
 		} else {
 			in.checkpoint = r.Array<16>();
@@ -549,13 +570,24 @@ void PartyPump()
 // ---------------------------------------------------------------------------
 // Host: building and writing the bundle
 // ---------------------------------------------------------------------------
-std::optional<RosterEntry> RosterFor(uint8_t seat)
+// The hero kept for a player: by identity first; by place only when that
+// place's hero has no known owner among the players present.
+std::optional<RosterEntry> RosterFor(const std::string &owner, uint8_t seat, const std::vector<std::string> &present)
 {
 	if (!P.bundle) return std::nullopt;
-	for (const auto &entry : P.bundle->roster)
-		if (entry.seat == seat) return entry;
+	if (!owner.empty())
+		for (const auto &entry : P.bundle->roster)
+			if (entry.owner == owner) return entry;
+	for (const auto &entry : P.bundle->roster) {
+		if (entry.seat != seat) continue;
+		if (!entry.owner.empty() && std::find(present.begin(), present.end(), entry.owner) != present.end()) continue;
+		if (!entry.owner.empty() && !owner.empty()) continue;
+		return entry;
+	}
 	return std::nullopt;
 }
+
+std::string SameKey(const RosterEntry &entry) { return entry.owner.empty() ? "#" + std::to_string(entry.seat) : entry.owner; }
 
 void FinishCollection()
 {
@@ -579,7 +611,7 @@ void FinishCollection()
 			P.parts.clear();
 			return;
 		}
-		bundle.world.push_back({ slot, part.hero.seat, part.metadata, part.engine });
+		bundle.world.push_back({ part.hero.owner, slot, part.hero.seat, part.metadata, part.engine });
 		bundle.roster.push_back(part.hero);
 	}
 	bundle.manifest = P.parts.begin()->second.manifest;
@@ -594,7 +626,9 @@ void FinishCollection()
 	// Heroes of absent seats stay in the adventure for a later session.
 	if (P.bundle) {
 		for (const auto &entry : P.bundle->roster) {
-			if (std::none_of(bundle.roster.begin(), bundle.roster.end(), [&](const RosterEntry &e) { return e.seat == entry.seat; }))
+			if (std::none_of(bundle.roster.begin(), bundle.roster.end(), [&](const RosterEntry &e) {
+				    return SameKey(e) == SameKey(entry) || (entry.owner.empty() && e.seat == entry.seat);
+			    }))
 				bundle.roster.push_back(entry);
 		}
 	}
@@ -667,6 +701,7 @@ SeatPart ReadLocalPart(const Id &id, uint8_t slot)
 	part.metadata = ReadFile(directory / "metadata.bin", 4096);
 	part.engine = ReadFile(directory / "engine.bin");
 	part.hero.seat = P.config.seat;
+	part.hero.owner = P.config.owner;
 	part.hero.hero = ReadFile(directory / "hero.sv", 4 * 1024 * 1024);
 	std::error_code error;
 	if (std::filesystem::is_regular_file(directory / "stash.sv", error))
@@ -681,39 +716,97 @@ SeatPart ReadLocalPart(const Id &id, uint8_t slot)
 // ---------------------------------------------------------------------------
 // Host plan
 // ---------------------------------------------------------------------------
+struct Participant {
+	GuestInfo *guest = nullptr; // nullptr: the host itself
+	std::string owner;
+	uint8_t seat = 1;
+	uint32_t arrival = 0;
+	uint8_t slot = 0;
+};
+
+std::vector<Participant> Participants()
+{
+	std::vector<Participant> all { { nullptr, P.config.owner, P.config.seat, 0, 0 } };
+	for (auto &[client, info] : P.guests)
+		all.push_back({ &info, info.owner, info.seat, info.arrival, 0 });
+	return all;
+}
+
+// Native seats: every player takes back the seat he held in the saved world,
+// whoever hosts now (matched by identity, else by place). Otherwise the seats
+// follow the places of the room. The host may sit on any native seat.
 void BuildPlan()
 {
-	std::vector<GuestInfo *> order;
-	for (auto &[client, info] : P.guests)
-		order.push_back(&info);
-	std::sort(order.begin(), order.end(), [](const GuestInfo *a, const GuestInfo *b) {
-		return a->seat != b->seat ? a->seat < b->seat : a->arrival < b->arrival;
-	});
-	P.slotSeats = { P.config.seat, 0, 0, 0 };
-	P.planMask = 1;
-	bool uniqueSeats = true;
-	for (size_t i = 0; i < order.size() && i < 3; ++i) {
-		order[i]->slot = static_cast<uint8_t>(i + 1);
-		P.slotSeats[i + 1] = order[i]->seat;
-		P.planMask |= 1U << (i + 1);
-		if (order[i]->seat == P.config.seat || (i > 0 && order[i - 1]->seat == order[i]->seat)) uniqueSeats = false;
-		Transport().ReserveSlot(order[i]->client, order[i]->slot);
-	}
+	auto all = Participants();
+	if (all.size() > 4) all.resize(4);
 	P.planExact = false;
-	if (P.bundle && P.bundle->hasWorld && uniqueSeats && P.bundle->build == CurrentBuild()
-	    && P.bundle->content == RetroCheckpointContentHash() && P.bundle->world.size() == order.size() + 1) {
-		P.planExact = true;
-		for (size_t slot = 0; slot < P.bundle->world.size(); ++slot)
-			if (P.bundle->world[slot].seat != P.slotSeats[slot]) P.planExact = false;
+	const bool compatible = P.bundle && P.bundle->hasWorld && P.bundle->build == CurrentBuild()
+	    && P.bundle->content == RetroCheckpointContentHash() && P.bundle->world.size() == all.size();
+	const auto mapBy = [&](auto key) {
+		std::array<bool, 4> used {};
+		for (auto &p : all) {
+			bool found = false;
+			for (const auto &part : P.bundle->world) {
+				if (!used[part.slot] && key(p, part)) {
+					used[part.slot] = found = true;
+					p.slot = part.slot;
+					break;
+				}
+			}
+			if (!found) return false;
+		}
+		return true;
+	};
+	if (compatible) {
+		std::vector<std::string> names;
+		for (const auto &p : all)
+			names.push_back(p.owner);
+		std::sort(names.begin(), names.end());
+		// Identities must be distinct, or two machines could swap their seats.
+		const bool distinct = std::adjacent_find(names.begin(), names.end()) == names.end();
+		const bool owners = distinct && std::all_of(all.begin(), all.end(), [](const Participant &p) { return !p.owner.empty(); })
+		    && std::all_of(P.bundle->world.begin(), P.bundle->world.end(), [](const WorldPart &w) { return !w.owner.empty(); });
+		if (owners && mapBy([](const Participant &p, const WorldPart &w) { return p.owner == w.owner; }))
+			P.planExact = true;
+		else if (mapBy([](const Participant &p, const WorldPart &w) { return p.seat == w.seat; }))
+			P.planExact = true;
 	}
+	if (!P.planExact) {
+		std::stable_sort(all.begin(), all.end(), [](const Participant &a, const Participant &b) {
+			return a.seat != b.seat ? a.seat < b.seat : a.arrival < b.arrival;
+		});
+		for (size_t i = 0; i < all.size(); ++i)
+			all[i].slot = static_cast<uint8_t>(i);
+	}
+	P.planMask = 0;
+	for (const auto &p : all) {
+		P.planMask |= 1U << p.slot;
+		if (p.guest == nullptr) {
+			P.hostSlot = p.slot;
+		} else {
+			p.guest->slot = p.slot;
+			p.guest->assigned = true;
+		}
+	}
+	Transport().ClearReservations();
+	Transport().SetHostSlot(P.hostSlot);
+	for (const auto &p : all)
+		if (p.guest != nullptr) Transport().ReserveSlot(p.guest->client, p.slot);
 	P.planHasGame = P.bundle.has_value();
 	if (P.bundle) P.planGame = P.bundle->game;
 	P.resumeKind = P.planExact ? 1 : (P.bundle && !P.bundle->roster.empty() ? 2 : 0);
+	std::string text = "party: plan " + std::string(P.planExact ? "exact" : "new") + ", host seat " + std::to_string(P.config.seat) + " -> native " + std::to_string(P.hostSlot);
+	for (const auto &p : all)
+		if (p.guest != nullptr) text += ", seat " + std::to_string(p.seat) + " -> native " + std::to_string(p.slot);
+	RetroCoreLogInfo(text);
 }
 
-SeatPackage PackageFor(uint8_t slot, uint8_t seat)
+SeatPackage PackageFor(uint8_t slot, const std::string &owner, uint8_t seat)
 {
 	SeatPackage package;
+	std::vector<std::string> present { P.config.owner };
+	for (const auto &[client, info] : P.guests)
+		present.push_back(info.owner);
 	if (P.planExact) {
 		const auto &part = P.bundle->world[slot];
 		package.resume = true;
@@ -721,8 +814,12 @@ SeatPackage PackageFor(uint8_t slot, uint8_t seat)
 		package.manifest = P.bundle->manifest;
 		package.metadata = part.metadata;
 		package.engine = part.engine;
+		// The hero saved with this native seat (its identity is in the manifest).
+		for (const auto &entry : P.bundle->roster)
+			if ((!part.owner.empty() && entry.owner == part.owner) || (part.owner.empty() && entry.seat == part.seat)) package.hero = entry;
+		return package;
 	}
-	package.hero = RosterFor(seat);
+	package.hero = RosterFor(owner, seat, present);
 	return package;
 }
 
@@ -773,22 +870,23 @@ bool HostLobby()
 		BuildPlan();
 		P.phase = static_cast<uint32_t>(PartyPhaseKind::Transfer);
 		for (auto &[client, info] : P.guests) {
-			if (info.slot == 0) continue;
-			const auto package = PackageFor(info.slot, info.seat);
+			if (!info.assigned) continue;
+			const auto package = PackageFor(info.slot, info.owner, info.seat);
 			const uint8_t slot = info.slot;
 			const bool resume = P.planExact;
 			StartTransfer(client, Msg::Plan, EncodePackage(package), [&](Writer &w) {
 				w.U8(slot);
 				w.U8(resume ? 1 : 0);
+				w.U8(P.hostSlot);
 			});
 		}
-		InstallPackage(PackageFor(0, P.config.seat), 0);
+		InstallPackage(PackageFor(P.hostSlot, P.config.owner, P.config.seat), P.hostSlot);
 		PartyNote(P.planExact ? "NelfePlay: restoring the saved party..." : (P.resumeKind == 2 ? "NelfePlay: new game with the adventure's heroes..." : "NelfePlay: starting the party..."));
 		const bool ready = WaitLoop(
 		    [&] {
 			    bool all = true;
 			    for (const auto &[client, info] : P.guests) {
-				    if (info.slot == 0) continue;
+				    if (!info.assigned) continue;
 				    if (!PeerAlive(client)) return true; // someone left: back to the lobby
 				    all = all && info.ready;
 			    }
@@ -797,7 +895,7 @@ bool HostLobby()
 		    600000);
 		bool everyoneHere = true;
 		for (const auto &[client, info] : P.guests)
-			if (info.slot != 0 && !PeerAlive(client)) everyoneHere = false;
+			if (info.assigned && !PeerAlive(client)) everyoneHere = false;
 		if (ready && everyoneHere) return true;
 		P.outgoing.clear();
 		PartyNote("NelfePlay: a player left while preparing the party; waiting again.");
@@ -816,10 +914,11 @@ bool GuestLobby()
 			           lastHello = PartyNow();
 			           Writer w;
 			           w.data = PartyMessage(Msg::Hello);
-			           w.U8(1);
+			           w.U8(2);
 			           w.U8(P.config.seat);
 			           w.U8(P.config.heroClass < 0 ? 0xFF : static_cast<uint8_t>(P.config.heroClass));
 			           PutName(w, P.config.heroName);
+			           PutOwner(w, P.config.owner);
 			           w.Array(RetroCheckpointContentHash());
 			           SendParty(0, w.data);
 		           }
@@ -964,10 +1063,36 @@ std::string RetroPartySanitizeName(const std::string &name)
 void RetroPartyConfigure(const std::string &savePath, const RetroPartyConfig &config)
 {
 	P.config = config;
-	P.config.heroName = RetroPartySanitizeName(config.heroName);
-	if (P.config.heroName.empty()) P.config.heroName = "player";
 	P.save = std::filesystem::u8path(savePath);
 	P.adventure = P.save / "adventure";
+	// The launcher may name the player of this machine: adventure/player.ini
+	// with "id=" (stable identity, used to give every player back his seat and
+	// hero) and "name=" (hero name). Without it the frontend user name serves.
+	std::string name = config.heroName;
+	std::string owner = config.heroName;
+	try {
+		std::error_code error;
+		const auto ini = P.adventure / "player.ini";
+		if (std::filesystem::is_regular_file(ini, error)) {
+			const auto bytes = ReadFile(ini, 4096);
+			std::string text(bytes.begin(), bytes.end());
+			size_t start = 0;
+			while (start < text.size()) {
+				size_t end = text.find('\n', start);
+				if (end == std::string::npos) end = text.size();
+				std::string line = text.substr(start, end - start);
+				while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+				if (line.rfind("id=", 0) == 0) owner = line.substr(3);
+				else if (line.rfind("name=", 0) == 0) name = line.substr(5);
+				start = end + 1;
+			}
+		}
+	} catch (const std::exception &) {
+	}
+	P.config.owner = owner.substr(0, MaxOwner);
+	P.config.heroName = RetroPartySanitizeName(name);
+	if (P.config.heroName.empty()) P.config.heroName = RetroPartySanitizeName(owner);
+	if (P.config.heroName.empty()) P.config.heroName = "player";
 	P.checkpoints = P.save / "checkpoints";
 	P.phase = 0;
 	P.consumed = false;
@@ -1029,9 +1154,10 @@ bool RetroPartyEnterGame(GameData *gameData, int *playerId)
 		ApplyGameSettings(gameData);
 		if (!SNetCreateGame(nullptr, nullptr, reinterpret_cast<char *>(gameData), sizeof(*gameData), playerId)) return false;
 		for (const auto &[client, info] : P.guests)
-			if (info.slot != 0) SendParty(client, PartyMessage(Msg::Go));
+			if (info.assigned) SendParty(client, PartyMessage(Msg::Go));
 		P.resumePending = P.planExact;
 	} else {
+		Transport().SetHostSlot(P.planHostSlot);
 		bool joined = false;
 		for (int attempt = 0; attempt < 6 && !joined; ++attempt) {
 			if (RetroCoreIsUnloading()) RetroCoreExit(0);
@@ -1059,7 +1185,7 @@ void RetroPartyUpdate()
 		PartyPump();
 		if (!gbRunGame || !gbIsMultiplayer) return;
 		TrackLevels();
-		if (net::RetroNetIsHost() && MyPlayerId == 0) HostInGame();
+		if (net::RetroNetIsHost()) HostInGame();
 	} catch (const RetroCoreShutdown &) {
 		throw;
 	} catch (const std::exception &e) {
@@ -1073,11 +1199,11 @@ void RetroPartyCheckpointReleased(bool resume, const std::string &checkpointId, 
 	try {
 		const Id id = ParseId(checkpointId);
 		auto part = ReadLocalPart(id, seat);
-		if (seat == 0) {
+		if (net::RetroNetIsHost()) {
 			P.collecting = id;
 			P.parts.clear();
 			P.collectStart = PartyNow();
-			P.parts[0] = std::move(part);
+			P.parts[seat] = std::move(part);
 			FinishCollection();
 		} else {
 			StartTransfer(0, Msg::Part, EncodePart(part), [&](Writer &w) { w.Array(id); });

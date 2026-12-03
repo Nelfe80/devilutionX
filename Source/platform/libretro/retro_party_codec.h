@@ -21,8 +21,10 @@ using checkpoint::Id;
 constexpr uint32_t BundleFormat = 1;
 constexpr size_t MaxRaw = 96 * 1024 * 1024;
 constexpr size_t MaxBlob = 64 * 1024 * 1024;
+constexpr size_t MaxOwner = 64;
 
 struct RosterEntry {
+	std::string owner; // stable player identity given by the launcher (may be empty)
 	uint8_t seat = 0; // gameroom place, 1-based
 	std::string name;
 	uint8_t heroClass = 0;
@@ -32,6 +34,7 @@ struct RosterEntry {
 };
 
 struct WorldPart {
+	std::string owner; // player who held this native seat when the group was saved
 	uint8_t slot = 0;
 	uint8_t seat = 0;
 	Bytes metadata;

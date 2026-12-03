@@ -49,6 +49,7 @@ void RetroNetTransport::Start(std::uint16_t client)
 	state_.active = client != Broadcast;
 	state_.healthy = true;
 	state_.client = client;
+	hostSlot_ = 0;
 	peers_.clear();
 	ClearQueues();
 }
@@ -342,6 +343,19 @@ std::optional<std::uint8_t> RetroNetTransport::ReservedSlot(std::uint16_t client
 	return found->second;
 }
 
+void RetroNetTransport::SetHostSlot(std::uint8_t slot)
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (slot < RetroNetMaxPlayers)
+		hostSlot_ = slot;
+}
+
+std::uint8_t RetroNetTransport::HostSlot() const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	return hostSlot_;
+}
+
 void RetroNetTransport::ClearReservations()
 {
 	std::lock_guard<std::mutex> lock(mutex_);
@@ -411,7 +425,7 @@ bool RetroNetTransport::MarkPlayer(std::uint8_t slot, std::uint16_t client)
 {
 	std::lock_guard<std::mutex> lock(mutex_);
 	if (!state_.active || state_.client != 0 || slot >= RetroNetMaxPlayers || observers_.count(client) != 0
-	    || (slot == 0 ? client != 0 : peers_.count(client) == 0))
+	    || (slot == hostSlot_ ? client != 0 : (client == 0 || peers_.count(client) == 0)))
 		return false;
 	playerEndpoints_[slot] = client;
 	return true;
@@ -643,6 +657,11 @@ CheckpointQueueState GetCheckpointQueueState()
 void SetCheckpointRosterLocked(bool locked)
 {
 	Bridge.SetCheckpointRosterLocked(locked);
+}
+
+std::uint8_t GetCheckpointHostSlot()
+{
+	return Bridge.HostSlot();
 }
 
 } // namespace devilution::net

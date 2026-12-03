@@ -79,10 +79,12 @@ int retro_provider::create(std::string /*address*/)
 	epoch_ = transport_.NewGameEpoch();
 	host_ = true;
 	started_ = joined_ = true;
-	plr_self = 0;
-	clientByPlayer_[0] = 0;
-	playerMask_ = 1;
-	transport_.MarkPlayer(0, 0);
+	// The host is the relay; its native seat is usually 0, but an automatic
+	// party may restore a group whose host sat elsewhere.
+	plr_self = transport_.HostSlot();
+	clientByPlayer_[plr_self] = 0;
+	playerMask_ = static_cast<std::uint8_t>(1U << plr_self);
+	transport_.MarkPlayer(plr_self, 0);
 	PublishCheckpointState();
 	if (!Connect(0).has_value())
 		return -1;
@@ -145,15 +147,15 @@ tl::expected<void, PacketError> retro_provider::Route(packet &pkt, bool deliverL
 	const auto destination = pkt.Destination();
 	if (destination != PLR_BROADCAST && destination >= MAX_PLRS)
 		return {};
-	for (plr_t player = 1; player < MAX_PLRS; ++player) {
-		if (player == pkt.Source() || clientByPlayer_[player] == NoClient)
+	for (plr_t player = 0; player < MAX_PLRS; ++player) {
+		if (player == plr_self || player == pkt.Source() || clientByPlayer_[player] == NoClient)
 			continue;
 		if (destination != PLR_BROADCAST && destination != player)
 			continue;
 		if (auto result = SendTo(clientByPlayer_[player], pkt); !result.has_value())
 			return result;
 	}
-	if (deliverLocally && pkt.Source() != 0 && (destination == 0 || destination == PLR_BROADCAST))
+	if (deliverLocally && pkt.Source() != plr_self && (destination == plr_self || destination == PLR_BROADCAST))
 		return RecvLocal(pkt);
 	return {};
 }
@@ -203,12 +205,12 @@ tl::expected<void, PacketError> retro_provider::HandleJoin(std::uint16_t client,
 	if (newPlayer) {
 		// Automatic party entry reserves each connection's native seat so a
 		// resumed group keeps its places regardless of the arrival order.
-		if (const auto reserved = transport_.ReservedSlot(client); reserved && *reserved < MAX_PLRS && clientByPlayer_[*reserved] == NoClient)
+		if (const auto reserved = transport_.ReservedSlot(client); reserved && *reserved < MAX_PLRS && *reserved != plr_self && clientByPlayer_[*reserved] == NoClient)
 			slot = *reserved;
 	}
 	if (newPlayer && slot == PLR_BROADCAST) {
-		for (plr_t i = 1; i < MAX_PLRS; ++i) {
-			if (clientByPlayer_[i] == NoClient) {
+		for (plr_t i = 0; i < MAX_PLRS; ++i) {
+			if (i != plr_self && clientByPlayer_[i] == NoClient) {
 				slot = i;
 				break;
 			}
@@ -247,8 +249,8 @@ tl::expected<void, PacketError> retro_provider::HandleJoin(std::uint16_t client,
 	auto connect = pktfty->make_packet<PT_CONNECT>(PLR_MASTER, PLR_BROADCAST, slot);
 	if (!connect.has_value())
 		return tl::make_unexpected(connect.error());
-	for (plr_t player = 1; player < MAX_PLRS; ++player) {
-		if (player != slot && clientByPlayer_[player] != NoClient) {
+	for (plr_t player = 0; player < MAX_PLRS; ++player) {
+		if (player != slot && player != plr_self && clientByPlayer_[player] != NoClient) {
 			if (auto result = SendTo(clientByPlayer_[player], **connect); !result.has_value())
 				return result;
 		}
@@ -300,7 +302,7 @@ tl::expected<void, PacketError> retro_provider::HandleClientPacket(const RetroNe
 		auto cookie = pkt.Cookie();
 		auto player = pkt.NewPlayer();
 		auto info = pkt.Info();
-		if (!cookie.has_value() || *cookie != cookie_self || !player.has_value() || *player == 0 || *player >= MAX_PLRS || !info.has_value())
+		if (!cookie.has_value() || *cookie != cookie_self || !player.has_value() || *player == transport_.HostSlot() || *player >= MAX_PLRS || !info.has_value())
 			return {};
 		if (!ValidGameInfo(**info))
 			return Fail("The host uses a different Diablo version or game mode.");
@@ -320,8 +322,8 @@ tl::expected<void, PacketError> retro_provider::HandleClientPacket(const RetroNe
 		auto player = pkt.NewPlayer();
 		if (!player.has_value() || *player >= MAX_PLRS)
 			return {};
-		if (pkt.Type() == PT_DISCONNECT && (*player == 0 || *player == plr_self))
-			return Fail(*player == 0 ? "The host left the game." : "You have been disconnected from this game.");
+		if (pkt.Type() == PT_DISCONNECT && (*player == transport_.HostSlot() || *player == plr_self))
+			return Fail(*player == transport_.HostSlot() ? "The host left the game." : "You have been disconnected from this game.");
 		if (pkt.Type() == PT_CONNECT) {
 			playerMask_ |= 1U << *player;
 		} else {
@@ -380,7 +382,7 @@ tl::expected<void, PacketError> retro_provider::poll()
 
 void retro_provider::DisconnectNet(plr_t player)
 {
-	if (!host_ || player == 0 || player >= MAX_PLRS)
+	if (!host_ || player == plr_self || player >= MAX_PLRS)
 		return;
 	const auto client = clientByPlayer_[player];
 	if (client != NoClient)
@@ -394,7 +396,7 @@ void retro_provider::DisconnectNet(plr_t player)
 
 tl::expected<void, PacketError> retro_provider::DropSlot(plr_t player, leaveinfo_t reason, bool notifyPlayer)
 {
-	if (player == 0 || player >= MAX_PLRS || clientByPlayer_[player] == NoClient)
+	if (player == plr_self || player >= MAX_PLRS || clientByPlayer_[player] == NoClient)
 		return {};
 	LogError("NelfePlay: dropping native player {} (reason {}, notify {})", static_cast<int>(player), static_cast<int>(reason), notifyPlayer);
 	auto disconnect = pktfty->make_packet<PT_DISCONNECT>(PLR_MASTER, PLR_BROADCAST, player, reason);
@@ -445,14 +447,14 @@ tl::expected<void, PacketError> retro_provider::RouteControl(std::uint8_t sender
 	wire[0] = sender;
 	wire[1] = destination;
 	std::copy(bytes.begin(), bytes.end(), wire.begin() + 2);
-	for (plr_t player = 1; player < MAX_PLRS; ++player) {
-		if (player == sender || clientByPlayer_[player] == NoClient || (destination != CheckpointBroadcast && destination != player))
+	for (plr_t player = 0; player < MAX_PLRS; ++player) {
+		if (player == plr_self || player == sender || clientByPlayer_[player] == NoClient || (destination != CheckpointBroadcast && destination != player))
 			continue;
 		const auto client = clientByPlayer_[player];
 		if (!transport_.Queue(generation_, client, epoch_, wire, RetroPacketKind::Control) && transport_.HasPeer(client))
 			return Fail("Unable to queue checkpoint control data.");
 	}
-	if (destination == 0 || (destination == CheckpointBroadcast && sender != 0)) {
+	if (destination == plr_self || (destination == CheckpointBroadcast && sender != plr_self)) {
 		if (!transport_.PushCheckpointControl(generation_, epoch_, { CheckpointControl::Kind::Message, sender, bytes }))
 			return Fail("The checkpoint control queue overflowed.");
 	}

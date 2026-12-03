@@ -23,7 +23,8 @@ struct RetroPartyConfig {
 	uint8_t seat = 1;            // devilutionx_nelfeplay_seat (gameroom place, 1-based)
 	int heroClass = -1;          // devilutionx_nelfeplay_class, -1 = ask
 	uint8_t difficulty = 0;      // devilutionx_nelfeplay_difficulty for new games
-	std::string heroName;        // frontend user name, sanitized
+	std::string heroName;        // adventure/player.ini name=, else the frontend user name; sanitized
+	std::string owner;           // adventure/player.ini id= (stable player identity), else the frontend user name
 };
 
 // Frontend thread, from retro_load_game.

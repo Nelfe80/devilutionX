@@ -13,7 +13,7 @@ namespace devilution::net {
 
 // The engine protocol is intentionally distinct from the standalone TCP and
 // ZeroTier protocols. All peers must load the same NelfePlay core build.
-inline constexpr char RetroNetProtocolVersion[] = "nelfeplay-devilutionx-4";
+inline constexpr char RetroNetProtocolVersion[] = "nelfeplay-devilutionx-5";
 inline constexpr std::size_t RetroNetMaxPlayers = 4;
 inline constexpr std::size_t RetroNetMaxObservers = 4;
 inline constexpr std::size_t RetroNetHeaderSize = 12;
@@ -114,6 +114,8 @@ public:
 	bool PushCheckpointControl(std::uint64_t generation, std::uint32_t epoch, CheckpointControl control);
 	std::vector<CheckpointControl> TakeCheckpointControls();
 	void SetCheckpointRosterLocked(bool locked);
+// Native seat that coordinates group checkpoints (the RetroArch host's seat).
+std::uint8_t GetCheckpointHostSlot();
 	bool CheckpointRosterLocked() const;
 	// Observer traffic has separate bounded queues. A stalled observer never
 	// invalidates reliable gameplay packets or consumes a native player seat.
@@ -136,6 +138,10 @@ public:
 	void ReserveSlot(std::uint16_t client, std::uint8_t slot);
 	std::optional<std::uint8_t> ReservedSlot(std::uint16_t client) const;
 	void ClearReservations();
+	// Native seat of the RetroArch host (the relay). 0 unless an automatic
+	// party restores a group whose host sat elsewhere; reset by Start().
+	void SetHostSlot(std::uint8_t slot);
+	std::uint8_t HostSlot() const;
 
 private:
 	void ClearQueues();
@@ -165,6 +171,7 @@ private:
 	std::size_t partyIncomingBytes_ = 0;
 	std::size_t partyOutgoingBytes_ = 0;
 	std::map<std::uint16_t, std::uint8_t> reservedSlots_;
+	std::uint8_t hostSlot_ = 0;
 };
 
 // These callbacks are called ONLY on the RetroArch thread. The engine can use

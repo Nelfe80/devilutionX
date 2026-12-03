@@ -82,6 +82,10 @@ Digest LocalPart {}, ManifestHash {};
 Bytes RestoreMetadata;
 Bytes RestoreEngine;
 
+// The coordinator is the RetroArch host's native seat (0 unless an automatic
+// party restored a group whose host sat elsewhere).
+uint8_t Host() { return net::GetCheckpointHostSlot(); }
+
 uint8_t CurrentMask()
 {
 	uint8_t mask = 0;
@@ -165,7 +169,7 @@ void Fail(const std::string &reason, bool announce = true)
 {
 	if (State != Phase::Idle && announce) {
 		try {
-			Send(Seat == 0 ? net::CheckpointBroadcast : 0, Op::Abort, Bytes(reason.begin(), reason.begin() + std::min<size_t>(reason.size(), 240)));
+			Send(Seat == Host() ? net::CheckpointBroadcast : Host(), Op::Abort, Bytes(reason.begin(), reason.begin() + std::min<size_t>(reason.size(), 240)));
 		} catch (...) {
 		}
 	}
@@ -338,13 +342,13 @@ void BeginLocal(Action action, const Id &transaction, const Manifest &manifest)
 void StartRequest(bool resume, bool quiet)
 {
 	if (State != Phase::Idle) throw std::runtime_error("A checkpoint operation is already in progress.");
-	if (!net::RetroNetIsHost() || MyPlayerId != 0) throw std::runtime_error("Only player 1, the host, can request a group save or resume.");
+	if (!net::RetroNetIsHost() || MyPlayerId != Host()) throw std::runtime_error("Only player 1, the host, can request a group save or resume.");
 	Quiet = quiet;
 	EnsureContent();
 	Manifest manifest;
 	const Id transaction = NewId();
 	if (resume) {
-		const auto id = ReadLatest(Root, 0);
+		const auto id = ReadLatest(Root, static_cast<uint8_t>(MyPlayerId));
 		manifest = DecodeManifest(ReadFile(SeatDirectory(Root, id, 0) / "manifest.bin", 4096));
 		if (manifest.id != id) throw std::runtime_error("The latest checkpoint marker is invalid.");
 	} else {
@@ -361,7 +365,7 @@ void StartRequest(bool resume, bool quiet)
 
 void Release()
 {
-	if (Operation == Action::Save && Seat != 0) {
+	if (Operation == Action::Save && Seat != Host()) {
 		try {
 			WriteLatest(Root, Seat, Common.id);
 		} catch (const std::exception &) {
@@ -410,10 +414,10 @@ void CommitLocal(const Bytes &bytes)
 		ApplySnapshot();
 	}
 	State = Phase::Acknowledged;
-	if (Seat == 0)
-		Acknowledged |= 1;
+	if (Seat == Host())
+		Acknowledged |= 1U << Seat;
 	else
-		Send(0, Op::Ack, Bytes(ManifestHash.begin(), ManifestHash.end()));
+		Send(Host(), Op::Ack, Bytes(ManifestHash.begin(), ManifestHash.end()));
 }
 
 void DrainedLocal()
@@ -440,11 +444,11 @@ void DrainedLocal()
 	else
 		ValidateBundle();
 	State = Phase::Prepared;
-	if (Seat == 0) {
-		Prepared |= 1;
-		if (Operation == Action::Save) Common.parts[0] = LocalPart;
+	if (Seat == Host()) {
+		Prepared |= 1U << Seat;
+		if (Operation == Action::Save) Common.parts[Seat] = LocalPart;
 	} else
-		Send(0, Op::Prepared, Bytes(LocalPart.begin(), LocalPart.end()));
+		Send(Host(), Op::Prepared, Bytes(LocalPart.begin(), LocalPart.end()));
 }
 
 void Handle(uint8_t sender, const Bytes &bytes)
@@ -462,7 +466,7 @@ void Handle(uint8_t sender, const Bytes &bytes)
 	const auto id = r.Array<16>();
 	const Bytes payload(bytes.begin() + r.offset, bytes.end());
 	if (op == Op::Begin) {
-		if (sender != 0 || MyPlayerId == 0 || State != Phase::Idle || (action != Action::Save && action != Action::Resume)) return;
+		if (sender != Host() || MyPlayerId == Host() || State != Phase::Idle || (action != Action::Save && action != Action::Resume)) return;
 		const auto manifest = DecodeManifest(payload);
 		if (manifest.id != id || manifest.playerMask != mask) return;
 		// Install the envelope first so an eligibility failure can notify the host
@@ -483,14 +487,14 @@ void Handle(uint8_t sender, const Bytes &bytes)
 	Reader body { payload };
 	switch (op) {
 	case Op::Offer:
-		if (Seat == 0 && State == Phase::Preparing) {
+		if (Seat == Host() && State == Phase::Preparing) {
 			Offers[sender] = body.U32();
 			body.End();
 			Offered |= 1U << sender;
 		}
 		break;
 	case Op::Arm:
-		if (sender == 0 && State == Phase::Preparing && SentOffer) {
+		if (sender == Host() && State == Phase::Preparing && SentOffer) {
 			Target = body.U32();
 			body.End();
 			if (Target <= sgdwGameLoops || Target - sgdwGameLoops > 1200) throw std::runtime_error("The checkpoint tick barrier was missed.");
@@ -500,20 +504,20 @@ void Handle(uint8_t sender, const Bytes &bytes)
 		}
 		break;
 	case Op::Frozen:
-		if (Seat == 0 && (State == Phase::Armed || State == Phase::Frozen)) {
+		if (Seat == Host() && (State == Phase::Armed || State == Phase::Frozen)) {
 			if (body.U32() != Target) throw std::runtime_error("Players stopped at different checkpoint ticks.");
 			body.End();
 			Frozen |= 1U << sender;
 		}
 		break;
 	case Op::Drain:
-		if (sender == 0 && State == Phase::Frozen) {
+		if (sender == Host() && State == Phase::Frozen) {
 			body.End();
 			State = Phase::Draining;
 		}
 		break;
 	case Op::Prepared:
-		if (Seat == 0 && (State == Phase::Draining || State == Phase::Prepared)) {
+		if (Seat == Host() && (State == Phase::Draining || State == Phase::Prepared)) {
 			const auto part = body.Array<32>();
 			body.End();
 			if (Operation == Action::Resume && part != Common.parts[sender]) throw std::runtime_error("A player has a different checkpoint bundle.");
@@ -522,24 +526,24 @@ void Handle(uint8_t sender, const Bytes &bytes)
 		}
 		break;
 	case Op::Commit:
-		if (sender == 0 && State == Phase::Prepared) CommitLocal(payload);
+		if (sender == Host() && State == Phase::Prepared) CommitLocal(payload);
 		break;
 	case Op::Ack:
-		if (Seat == 0 && State == Phase::Acknowledged) {
+		if (Seat == Host() && State == Phase::Acknowledged) {
 			if (body.Array<32>() != ManifestHash) throw std::runtime_error("Checkpoint commit acknowledgements differ.");
 			body.End();
 			Acknowledged |= 1U << sender;
 		}
 		break;
 	case Op::Release:
-		if (sender == 0 && State == Phase::Acknowledged) {
+		if (sender == Host() && State == Phase::Acknowledged) {
 			if (body.Array<32>() != ManifestHash) throw std::runtime_error("Invalid checkpoint release.");
 			body.End();
 			Release();
 		}
 		break;
 	case Op::Abort:
-		if (sender == 0 || Seat == 0) Fail(payload.empty() ? "A participant cancelled the operation." : std::string(payload.begin(), payload.end()), Seat == 0);
+		if (sender == Host() || Seat == Host()) Fail(payload.empty() ? "A participant cancelled the operation." : std::string(payload.begin(), payload.end()), Seat == Host());
 		break;
 	default: break;
 	}
@@ -597,7 +601,7 @@ void RetroCheckpointUpdate()
 		if (command != 0) {
 			if (State != Phase::Idle) {
 				RetroCoreNotify("A group checkpoint operation is already in progress; this extra request was ignored.");
-			} else if (!net::RetroNetIsHost() || MyPlayerId != 0) {
+			} else if (!net::RetroNetIsHost() || MyPlayerId != Host()) {
 				Status = 7;
 				RetroCoreNotify("Only player 1, the host, can request a group save or resume.");
 			} else
@@ -610,17 +614,17 @@ void RetroCheckpointUpdate()
 		if (SDL_GetTicks() - Started > (Quiet ? 45000U : 120000U)) throw std::runtime_error("Timed out waiting for all participants; the previous checkpoint remains selected.");
 		if (State == Phase::Preparing && !SentOffer && sgdwGameLoops - PrepareTick >= 2 && WorldReady() && multi_checkpoint_messages_idle()) {
 			SentOffer = true;
-			if (Seat == 0) {
-				Offered |= 1;
-				Offers[0] = sgdwGameLoops;
+			if (Seat == Host()) {
+				Offered |= 1U << Seat;
+				Offers[Seat] = sgdwGameLoops;
 			} else {
 				Writer w;
 				w.U32(sgdwGameLoops);
-				Send(0, Op::Offer, w.data);
+				Send(Host(), Op::Offer, w.data);
 			}
 		}
 		if (State == Phase::Draining) DrainedLocal();
-		if (Seat != 0) return;
+		if (Seat != Host()) return;
 		if (State == Phase::Preparing && Offered == Common.playerMask) {
 			Target = std::max(sgdwGameLoops, *std::max_element(Offers.begin(), Offers.end())) + 12;
 			if (Operation == Action::Save) Common.tick = Target;
@@ -661,10 +665,10 @@ void RetroCheckpointAfterGameTick()
 		Status = 2;
 		Writer w;
 		w.U32(Target);
-		if (Seat == 0)
-			Frozen |= 1;
+		if (Seat == Host())
+			Frozen |= 1U << Seat;
 		else
-			Send(0, Op::Frozen, w.data);
+			Send(Host(), Op::Frozen, w.data);
 	} catch (const RetroCoreShutdown &) {
 		throw;
 	} catch (const std::exception &error) {

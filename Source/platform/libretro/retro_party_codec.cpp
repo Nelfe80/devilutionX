@@ -32,6 +32,20 @@ void PutName(Writer &w, const std::string &name)
 	std::memcpy(fixed.data(), name.data(), std::min<size_t>(31, name.size()));
 	w.Array(fixed);
 }
+void PutText(Writer &w, const std::string &text)
+{
+	const auto size = std::min(text.size(), MaxOwner);
+	w.U8(static_cast<uint8_t>(size));
+	w.Raw(text.data(), size);
+}
+std::string GetText(Reader &r)
+{
+	const uint8_t size = r.U8();
+	if (size > MaxOwner) throw std::runtime_error("Invalid party identity.");
+	std::string text(size, '\0');
+	r.Raw(text.data(), size);
+	return text;
+}
 std::string GetName(Reader &r)
 {
 	const auto fixed = r.Array<32>();
@@ -110,7 +124,7 @@ const char *ClassName(uint8_t heroClass)
 Bytes EncodeBundle(const Bundle &b)
 {
 	Writer w;
-	w.Raw("NPAB", 4);
+	w.Raw("NPB2", 4);
 	w.U32(b.generation);
 	w.Array(b.build);
 	w.Array(b.content);
@@ -123,6 +137,7 @@ Bytes EncodeBundle(const Bundle &b)
 		PutBlob(w, b.manifest);
 		w.U8(static_cast<uint8_t>(b.world.size()));
 		for (const auto &part : b.world) {
+			PutText(w, part.owner);
 			w.U8(part.slot);
 			w.U8(part.seat);
 			PutBlob(w, part.metadata);
@@ -131,6 +146,7 @@ Bytes EncodeBundle(const Bundle &b)
 	}
 	w.U8(static_cast<uint8_t>(b.roster.size()));
 	for (const auto &entry : b.roster) {
+		PutText(w, entry.owner);
 		w.U8(entry.seat);
 		PutName(w, entry.name);
 		w.U8(entry.heroClass);
@@ -147,7 +163,9 @@ Bundle DecodeBundle(const Bytes &file)
 	Reader r { raw };
 	char magic[4];
 	r.Raw(magic, 4);
-	if (std::memcmp(magic, "NPAB", 4) != 0) throw std::runtime_error("Not a NelfePlay group bundle.");
+	// NPAB: nelfeplay.4 files (no owners), NPB2: nelfeplay.5.
+	const bool owners = std::memcmp(magic, "NPB2", 4) == 0;
+	if (!owners && std::memcmp(magic, "NPAB", 4) != 0) throw std::runtime_error("Not a NelfePlay group bundle.");
 	Bundle b;
 	b.generation = r.U32();
 	b.build = r.Array<32>();
@@ -169,6 +187,7 @@ Bundle DecodeBundle(const Bytes &file)
 		if (count < 2 || count > 4) throw std::runtime_error("Invalid bundle world.");
 		for (uint8_t i = 0; i < count; ++i) {
 			WorldPart part;
+			if (owners) part.owner = GetText(r);
 			part.slot = r.U8();
 			part.seat = r.U8();
 			part.metadata = GetBlob(r, 4096);
@@ -180,6 +199,7 @@ Bundle DecodeBundle(const Bytes &file)
 	const uint8_t entries = r.U8();
 	for (uint8_t i = 0; i < entries; ++i) {
 		RosterEntry entry;
+		if (owners) entry.owner = GetText(r);
 		entry.seat = r.U8();
 		entry.name = GetName(r);
 		entry.heroClass = r.U8();
@@ -196,9 +216,10 @@ Bundle DecodeBundle(const Bytes &file)
 Bytes EncodePackage(const SeatPackage &p)
 {
 	Writer w;
-	w.Raw("NPSK", 4);
+	w.Raw("NPS2", 4);
 	w.U8((p.resume ? 1 : 0) | (p.hero ? 2 : 0));
 	if (p.hero) {
+		PutText(w, p.hero->owner);
 		w.U8(p.hero->seat);
 		PutName(w, p.hero->name);
 		w.U8(p.hero->heroClass);
@@ -221,12 +242,13 @@ SeatPackage DecodePackage(const Bytes &file)
 	Reader r { raw };
 	char magic[4];
 	r.Raw(magic, 4);
-	if (std::memcmp(magic, "NPSK", 4) != 0) throw std::runtime_error("Invalid seat package.");
+	if (std::memcmp(magic, "NPS2", 4) != 0) throw std::runtime_error("Invalid seat package.");
 	SeatPackage p;
 	const uint8_t flags = r.U8();
 	p.resume = (flags & 1) != 0;
 	if ((flags & 2) != 0) {
 		RosterEntry entry;
+		entry.owner = GetText(r);
 		entry.seat = r.U8();
 		entry.name = GetName(r);
 		entry.heroClass = r.U8();
@@ -249,9 +271,10 @@ SeatPackage DecodePackage(const Bytes &file)
 Bytes EncodePart(const SeatPart &p)
 {
 	Writer w;
-	w.Raw("NPPT", 4);
+	w.Raw("NPP2", 4);
 	w.Array(p.checkpoint);
 	w.U8(p.slot);
+	PutText(w, p.hero.owner);
 	w.U8(p.hero.seat);
 	PutName(w, p.hero.name);
 	w.U8(p.hero.heroClass);
@@ -270,10 +293,11 @@ SeatPart DecodePart(const Bytes &file)
 	Reader r { raw };
 	char magic[4];
 	r.Raw(magic, 4);
-	if (std::memcmp(magic, "NPPT", 4) != 0) throw std::runtime_error("Invalid seat part.");
+	if (std::memcmp(magic, "NPP2", 4) != 0) throw std::runtime_error("Invalid seat part.");
 	SeatPart p;
 	p.checkpoint = r.Array<16>();
 	p.slot = r.U8();
+	p.hero.owner = GetText(r);
 	p.hero.seat = r.U8();
 	p.hero.name = GetName(r);
 	p.hero.heroClass = r.U8();

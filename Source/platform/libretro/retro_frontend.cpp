@@ -705,7 +705,7 @@ RETRO_API void retro_init()
 RETRO_API void retro_deinit() { StopEngine(); }
 RETRO_API void retro_get_system_info(retro_system_info *info)
 {
-	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.4", "mpq|MPQ|game", true, false };
+	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.5", "mpq|MPQ|game", true, false };
 }
 RETRO_API void retro_get_system_av_info(retro_system_av_info *info)
 {
