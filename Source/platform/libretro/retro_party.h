@@ -25,6 +25,10 @@ struct RetroPartyConfig {
 	uint8_t difficulty = 0;      // devilutionx_nelfeplay_difficulty for new games
 	std::string heroName;        // adventure/player.ini name=, else the frontend user name; sanitized
 	std::string owner;           // adventure/player.ini id= (stable player identity), else the frontend user name
+	bool seatFromLauncher = false; // adventure/player.ini seat= : the stable place in the adventure branch
+	std::string takesOver;       // adventure/player.ini takes_over= : this player plays that absent player's hero
+	std::string branch;          // adventure/player.ini branch= (32 hex)
+	std::string parentBranch;    // adventure/player.ini parent_branch=
 };
 
 // Frontend thread, from retro_load_game.

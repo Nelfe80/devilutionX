@@ -124,7 +124,8 @@ const char *ClassName(uint8_t heroClass)
 Bytes EncodeBundle(const Bundle &b)
 {
 	Writer w;
-	w.Raw("NPB2", 4);
+	w.Raw("NPB3", 4);
+	PutText(w, b.branch);
 	w.U32(b.generation);
 	w.Array(b.build);
 	w.Array(b.content);
@@ -138,6 +139,7 @@ Bytes EncodeBundle(const Bundle &b)
 		w.U8(static_cast<uint8_t>(b.world.size()));
 		for (const auto &part : b.world) {
 			PutText(w, part.owner);
+			PutText(w, part.heritage);
 			w.U8(part.slot);
 			w.U8(part.seat);
 			PutBlob(w, part.metadata);
@@ -147,6 +149,7 @@ Bytes EncodeBundle(const Bundle &b)
 	w.U8(static_cast<uint8_t>(b.roster.size()));
 	for (const auto &entry : b.roster) {
 		PutText(w, entry.owner);
+		PutText(w, entry.heritage);
 		w.U8(entry.seat);
 		PutName(w, entry.name);
 		w.U8(entry.heroClass);
@@ -163,10 +166,12 @@ Bundle DecodeBundle(const Bytes &file)
 	Reader r { raw };
 	char magic[4];
 	r.Raw(magic, 4);
-	// NPAB: nelfeplay.4 files (no owners), NPB2: nelfeplay.5.
-	const bool owners = std::memcmp(magic, "NPB2", 4) == 0;
+	// NPAB: nelfeplay.4 (no owners), NPB2: nelfeplay.5 (owners), NPB3: nelfeplay.6 (branch, heritage).
+	const bool v3 = std::memcmp(magic, "NPB3", 4) == 0;
+	const bool owners = v3 || std::memcmp(magic, "NPB2", 4) == 0;
 	if (!owners && std::memcmp(magic, "NPAB", 4) != 0) throw std::runtime_error("Not a NelfePlay group bundle.");
 	Bundle b;
+	if (v3) b.branch = GetText(r);
 	b.generation = r.U32();
 	b.build = r.Array<32>();
 	b.content = r.Array<32>();
@@ -188,6 +193,7 @@ Bundle DecodeBundle(const Bytes &file)
 		for (uint8_t i = 0; i < count; ++i) {
 			WorldPart part;
 			if (owners) part.owner = GetText(r);
+			if (v3) part.heritage = GetText(r);
 			part.slot = r.U8();
 			part.seat = r.U8();
 			part.metadata = GetBlob(r, 4096);
@@ -200,6 +206,7 @@ Bundle DecodeBundle(const Bytes &file)
 	for (uint8_t i = 0; i < entries; ++i) {
 		RosterEntry entry;
 		if (owners) entry.owner = GetText(r);
+		if (v3) entry.heritage = GetText(r);
 		entry.seat = r.U8();
 		entry.name = GetName(r);
 		entry.heroClass = r.U8();
@@ -216,10 +223,11 @@ Bundle DecodeBundle(const Bytes &file)
 Bytes EncodePackage(const SeatPackage &p)
 {
 	Writer w;
-	w.Raw("NPS2", 4);
+	w.Raw("NPS3", 4);
 	w.U8((p.resume ? 1 : 0) | (p.hero ? 2 : 0));
 	if (p.hero) {
 		PutText(w, p.hero->owner);
+		PutText(w, p.hero->heritage);
 		w.U8(p.hero->seat);
 		PutName(w, p.hero->name);
 		w.U8(p.hero->heroClass);
@@ -242,13 +250,14 @@ SeatPackage DecodePackage(const Bytes &file)
 	Reader r { raw };
 	char magic[4];
 	r.Raw(magic, 4);
-	if (std::memcmp(magic, "NPS2", 4) != 0) throw std::runtime_error("Invalid seat package.");
+	if (std::memcmp(magic, "NPS3", 4) != 0) throw std::runtime_error("Invalid seat package.");
 	SeatPackage p;
 	const uint8_t flags = r.U8();
 	p.resume = (flags & 1) != 0;
 	if ((flags & 2) != 0) {
 		RosterEntry entry;
 		entry.owner = GetText(r);
+		entry.heritage = GetText(r);
 		entry.seat = r.U8();
 		entry.name = GetName(r);
 		entry.heroClass = r.U8();
@@ -271,10 +280,11 @@ SeatPackage DecodePackage(const Bytes &file)
 Bytes EncodePart(const SeatPart &p)
 {
 	Writer w;
-	w.Raw("NPP2", 4);
+	w.Raw("NPP3", 4);
 	w.Array(p.checkpoint);
 	w.U8(p.slot);
 	PutText(w, p.hero.owner);
+	PutText(w, p.hero.heritage);
 	w.U8(p.hero.seat);
 	PutName(w, p.hero.name);
 	w.U8(p.hero.heroClass);
@@ -293,11 +303,12 @@ SeatPart DecodePart(const Bytes &file)
 	Reader r { raw };
 	char magic[4];
 	r.Raw(magic, 4);
-	if (std::memcmp(magic, "NPP2", 4) != 0) throw std::runtime_error("Invalid seat part.");
+	if (std::memcmp(magic, "NPP3", 4) != 0) throw std::runtime_error("Invalid seat part.");
 	SeatPart p;
 	p.checkpoint = r.Array<16>();
 	p.slot = r.U8();
 	p.hero.owner = GetText(r);
+	p.hero.heritage = GetText(r);
 	p.hero.seat = r.U8();
 	p.hero.name = GetName(r);
 	p.hero.heroClass = r.U8();

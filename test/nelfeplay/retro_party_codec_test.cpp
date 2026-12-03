@@ -58,6 +58,7 @@ RosterEntry Hero(uint8_t seat, const char *name, uint8_t cls, uint8_t level)
 Bundle SampleBundle()
 {
 	Bundle b;
+	b.branch = "0123456789abcdef0123456789abcdef";
 	b.generation = 7;
 	b.build = CurrentBuild();
 	b.content = Hash(Pattern(64, 3));
@@ -69,7 +70,7 @@ Bundle SampleBundle()
 		b.checkpoint[i] = static_cast<uint8_t>(i * 9);
 	b.manifest = Pattern(300, 1);
 	for (uint8_t slot = 0; slot < 3; ++slot)
-		b.world.push_back({ "account-" + std::to_string(slot), slot, static_cast<uint8_t>(slot + 1), Pattern(120, slot), Pattern(400000 + slot, static_cast<uint8_t>(slot * 5)) });
+		b.world.push_back({ "account-" + std::to_string(slot), slot == 2 ? "account-absent" : "", slot, static_cast<uint8_t>(slot + 1), Pattern(120, slot), Pattern(400000 + slot, static_cast<uint8_t>(slot * 5)) });
 	b.roster = { Hero(1, "player", 0, 12), Hero(2, "rogue_b", 1, 9), Hero(3, "sorc.c", 2, 10), Hero(4, "absent", 0, 3) };
 	return b;
 }
@@ -90,6 +91,7 @@ void BundleRoundTrip()
 		    "world part bytes survive");
 	Check(back.roster.size() == 4 && back.roster[3].name == "absent" && back.roster[1].stash.empty(), "roster with an absent seat survives");
 	Check(back.world[2].owner == "account-2" && back.roster[0].owner == "account-player", "player identities survive");
+	Check(back.branch == original.branch && back.world[2].heritage == "account-absent" && back.world[0].heritage.empty(), "branch and heritage survive");
 	for (size_t i = 0; i < 4; ++i)
 		Check(back.roster[i].hero == original.roster[i].hero && back.roster[i].heroClass == original.roster[i].heroClass, "hero archives survive");
 	Check(EncodeBundle(back) == file, "encoding is deterministic");
@@ -125,7 +127,7 @@ void BundleVersion1()
 	w.Raw(hero.data(), hero.size());
 	w.U32(0);
 	const auto old = DecodeBundle(Pack("NPAZ", w.data));
-	Check(old.generation == 3 && old.roster.size() == 1 && old.roster[0].owner.empty() && old.roster[0].name == "rogue_b" && old.roster[0].seat == 2, "a nelfeplay.4 bundle is read without identities");
+	Check(old.generation == 3 && old.roster.size() == 1 && old.roster[0].owner.empty() && old.roster[0].name == "rogue_b" && old.roster[0].seat == 2 && old.branch.empty(), "a nelfeplay.4 bundle is read without identities");
 	Check(DecodeBundle(EncodeBundle(old)).roster[0].hero == hero, "a nelfeplay.4 bundle is rewritten in the current format");
 }
 
@@ -173,11 +175,12 @@ void PackagesAndParts()
 	part.slot = 3;
 	part.checkpoint[15] = 0x11;
 	part.hero = Hero(4, "player", 2, 30);
+	part.hero.heritage = "account-before";
 	part.manifest = Pattern(300, 9);
 	part.metadata = Pattern(100, 8);
 	part.engine = Pattern(500000, 7);
 	const auto partBack = DecodePart(EncodePart(part));
-	Check(partBack.slot == 3 && partBack.checkpoint == part.checkpoint && partBack.hero.level == 30 && partBack.engine == part.engine && partBack.hero.owner == "account-player", "seat part survives");
+	Check(partBack.slot == 3 && partBack.checkpoint == part.checkpoint && partBack.hero.level == 30 && partBack.engine == part.engine && partBack.hero.owner == "account-player" && partBack.hero.heritage == "account-before", "seat part survives");
 	SeatPart badPart = part;
 	badPart.slot = 4;
 	Rejects([&] { DecodePart(EncodePart(badPart)); }, "a fifth native slot is refused");

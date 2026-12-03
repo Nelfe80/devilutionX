@@ -24,8 +24,9 @@ constexpr size_t MaxBlob = 64 * 1024 * 1024;
 constexpr size_t MaxOwner = 64;
 
 struct RosterEntry {
-	std::string owner; // stable player identity given by the launcher (may be empty)
-	uint8_t seat = 0; // gameroom place, 1-based
+	std::string owner;    // stable player identity given by the launcher (may be empty)
+	std::string heritage; // previous owner when a replacement took this hero over (branch fork)
+	uint8_t seat = 0;     // adventure place, 1-based
 	std::string name;
 	uint8_t heroClass = 0;
 	uint8_t level = 0;
@@ -34,7 +35,8 @@ struct RosterEntry {
 };
 
 struct WorldPart {
-	std::string owner; // player who held this native seat when the group was saved
+	std::string owner;    // player who held this native seat when the group was saved
+	std::string heritage; // previous owner of that seat's hero, if taken over
 	uint8_t slot = 0;
 	uint8_t seat = 0;
 	Bytes metadata;
@@ -46,6 +48,7 @@ struct GameSettings {
 };
 
 struct Bundle {
+	std::string branch; // adventure branch that wrote this file (32 hex, may be empty)
 	uint32_t generation = 0;
 	Digest build {};
 	Digest content {};
