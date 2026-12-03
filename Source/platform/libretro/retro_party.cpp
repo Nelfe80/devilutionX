@@ -1016,7 +1016,8 @@ bool RetroPartyEnterGame(GameData *gameData, int *playerId)
 		bool joined = false;
 		for (int attempt = 0; attempt < 6 && !joined; ++attempt) {
 			if (RetroCoreIsUnloading()) RetroCoreExit(0);
-			joined = SNetJoinGame(nullptr, nullptr, playerId);
+			char address[] = ""; // the RetroArch session is the address
+			joined = SNetJoinGame(address, nullptr, playerId);
 		}
 		if (!joined) return false;
 	}

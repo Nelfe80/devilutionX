@@ -68,6 +68,12 @@ et le routage d'emulatorLauncher restent une étape d'intégration distincte.
 | `devilutionx_nelfeplay_session` | `play`, `replay`, `observer` | Jeu, lecture du dernier replay ou spectateur ; nouveau lancement requis |
 | `devilutionx_nelfeplay_view` | `player1` à `player4` | Place native à observer ; nouveau lancement requis |
 | `devilutionx_nelfeplay_recording` | `off`, `on` | Enregistre la vue locale dans un journal `.npr` avec le son ; modifiable en jeu |
+| `devilutionx_nelfeplay_party` | `manual`, `auto` | Entrée automatique : l'hôte crée la partie, les invités la rejoignent, sans menus ; nouveau lancement requis |
+| `devilutionx_nelfeplay_players` | `2` à `4` | Nombre de joueurs attendus par l'hôte en entrée automatique |
+| `devilutionx_nelfeplay_seat` | `1` à `4` | Place de la machine dans le groupe (place de la salle NelfePlay) |
+| `devilutionx_nelfeplay_class` | `ask`, `warrior`, `rogue`, `sorcerer`, `monk`, `bard`, `barbarian` | Classe d'un héros neuf ; `ask` affiche seulement la liste des classes |
+| `devilutionx_nelfeplay_difficulty` | `normal`, `nightmare`, `hell` | Difficulté d'une nouvelle partie de groupe |
+| `devilutionx_nelfeplay_adventure` | `off`, `on` | Sauvegarde de groupe tenue par l'hôte dans le dossier de sauvegardes, sauvegardes automatiques et reprise automatique |
 
 Chaque borne utilise **son port RetroPad 1** — index `0` dans l'API libretro —
 même si elle représente le deuxième, troisième ou quatrième participant réseau.
@@ -103,6 +109,67 @@ nécessite un clavier ; le core transmet les événements clavier de RetroArch.
 
 Le frontend utilise un rendu logiciel 640 × 480 et une sortie sonore stéréo
 44 100 Hz. Il ne crée pas une fenêtre de jeu indépendante de RetroArch.
+
+## Entrée automatique et sauvegarde d'aventure (release `.4`)
+
+Ces deux options servent à une partie qu'un **groupe** reprend plus tard,
+sans manipulation des menus de Diablo. Elles se posent avant le lancement.
+
+**Entrée automatique** (`party = auto`). Le contenu peut être le fichier
+`DIABDAT.MPQ` ou un dossier qui le contient (par exemple `diablo.game`).
+Après le chargement, chaque machine attend la session Netplay de RetroArch
+(30 s au plus, sinon les menus ordinaires reviennent). Les invités se
+présentent à l'hôte avec leur place (`seat`) ; l'hôte attend `players`
+joueurs, puis donne à chacun sa place native : l'hôte est le joueur 1, les
+invités suivent dans l'ordre de leurs places. Après une minute d'attente,
+`Start` sur l'hôte commence avec les joueurs présents (deux au moins).
+Le héros porte le nom d'utilisateur de RetroArch (`netplay_nickname`),
+réduit aux caractères latins de base et à 15 caractères (`player` à défaut).
+Un héros existant de ce nom est repris ; sinon il est créé avec la classe de
+l'option, ou choisie dans la seule liste des classes (`ask`). L'hôte crée la
+partie Diablo, les invités la rejoignent à leur place réservée. Quitter la
+partie ferme la session au lieu de revenir à l'écran titre.
+
+**Sauvegarde d'aventure** (`adventure = on`). Chaque checkpoint de groupe
+confirmé est rassemblé chez l'hôte : chaque invité lui envoie sa part
+(monde local, héros natif, coffre) par le transport Netpacket. L'hôte écrit
+un seul fichier vérifié, relu avant publication :
+
+```text
+adventure/group.npa      la partie du groupe (l'hôte seul)
+adventure/status.json    état lisible (rôle, place, reprise, génération, raison, erreur)
+adventure/save.request   demande d'une sauvegarde immédiate (posée par le lanceur)
+```
+
+Ces fichiers sont sous le dossier de sauvegardes de l'édition, comme les
+héros. Les sauvegardes partent seules : peu après l'entrée d'une partie
+neuve, toutes les cinq minutes, après un changement de niveau (deux minutes
+au moins entre deux) et dès qu'un fichier `save.request` apparaît chez
+l'hôte. Chaque place continue de jouer jusqu'à ce qu'elle offre son tour à
+la barrière : un joueur dans une boutique peut la fermer. Une opération
+automatique abandonnée après 45 s est retentée plus tard, sans message
+d'erreur. `group.npa` garde aussi les héros des places absentes.
+
+Au lancement suivant, l'hôte lit `group.npa` et décide :
+
+- **mêmes places** (même nombre, l'hôte à la même place, chaque invité à sa
+  place) : il remet à chaque invité sa part et son héros avant la jonction,
+  puis demande la reprise coordonnée. Monde, donjons, quêtes, positions,
+  inventaires, coffres et marchands reviennent tels quels ;
+- **autre groupe** : nouvelle partie Diablo, comme une nouvelle partie
+  multijoueur native, avec les héros du groupe : chaque place reprend le
+  héros de sa place (niveau, objets, or, coffre), une place sans héros en
+  crée un. Le monde est neuf.
+
+Les invités n'ont besoin d'aucun fichier : un invité dont le dossier est
+vide retrouve sa place. Un fichier d'une autre release ou d'un autre
+contenu ne restaure pas le monde ; ses héros continuent dans une partie
+neuve. Sur chaque machine, les trois checkpoints locaux les plus récents
+sont gardés.
+
+Le client Netplay n'écrit plus sous le dossier `.netplay` que RetroArch
+impose aux invités : une même personne retrouve les mêmes héros, qu'elle
+héberge ou rejoigne.
 
 ## Une partie à quatre
 
@@ -325,6 +392,9 @@ première exécution et demande un redémarrage lors d'un reset.
 
 Sur une fermeture normale, le worker du jeu arrête son thread réseau, sauvegarde
 le personnage multijoueur actif, libère la partie et rend le contrôle au frontend.
+Le SDL privé ne voit que la manette virtuelle alimentée par RetroArch :
+les manettes physiques de la machine ne sont jamais ouvertes par le core.
+
 Les sorties explicites par `diablo_quit()` et les dialogues d'erreur
 `app_fatal()` / `ErrDlg()` sont redirigés vers le frontend, sans appel à `exit()`
 pour arrêter RetroArch. Un personnage n'est pas resauvegardé par ce chemin
@@ -399,7 +469,13 @@ cette copie ne modifie pas le jeu. Les entiers sont little-endian.
 | `376` | `u32` | Nombre de missiles actifs |
 | `380` | `u32` | Empreinte de diagnostic FNV-32 des missiles |
 | `384` | `u32` | Niveau courant |
-| `388` | 124 octets | Réservés |
+| `388` | `u32` | Phase de l'entrée automatique : `0` inactive, `1` attente des joueurs, `2` remise des places, `3` jonction, `4` en jeu, `5` reprise, `6` erreur |
+| `392` | `u32` | Drapeaux : entrée automatique `1`, aventure `2`, hôte `4` |
+| `396` | `u32` | Génération de `group.npa` |
+| `400` | `u32` | Reprise : partie neuve `0`, monde exact `1`, héros seuls `2` |
+| `404` | `u32` | Sauvegardes de groupe écrites depuis le lancement |
+| `408` | `u32` | Place de la machine (`seat`) |
+| `412` | 100 octets | Réservés |
 
 Les statuts de checkpoint sont `0` (aucune opération), `1` (coordination),
 `2` (barrière atteinte), `3` (écriture du snapshot local), `4` (sauvegarde
@@ -468,7 +544,7 @@ et les notices de licence.
 
 ## Recette et statut
 
-Les résultats et limites de la release `.3` sont consignés dans
+Les résultats et limites de la release `.3` (et de l'incrément `.4`) sont consignés dans
 [VALIDATION_NELFEPLAY.md](VALIDATION_NELFEPLAY.md). Une compilation Windows réussie
 et une inspection PE ne constituent pas une recette d'exécution sous Windows.
 Les scénarios de jeu utilisent les données de démonstration autorisées ; la
