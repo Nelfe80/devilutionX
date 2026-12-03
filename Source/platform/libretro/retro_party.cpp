@@ -159,6 +159,8 @@ struct PartyState {
 	std::array<int, 4> lastLevels { -1, -1, -1, -1 };
 	bool requestPending = false;
 	uint32_t requestAttempts = 0;
+	std::string requestResult = "none";
+	std::filesystem::file_time_type handledRequest {};
 	std::string lastReason = "start";
 	std::string lastError;
 	// Host collection of the parts of one committed checkpoint
@@ -246,7 +248,7 @@ void WriteStatus()
 		json += "  \"generation\": " + std::to_string(P.generation.load()) + ",\n";
 		json += "  \"saves_this_session\": " + std::to_string(P.saves.load()) + ",\n";
 		json += "  \"reason\": " + JsonText(P.lastReason) + ",\n";
-		json += "  \"request\": " + JsonText(P.requestPending ? "pending" : (P.requestAttempts == 0 ? "none" : "done")) + ",\n";
+		json += "  \"request\": " + JsonText(P.requestPending ? "pending" : P.requestResult) + ",\n";
 		json += "  \"last_error\": " + JsonText(P.lastError) + ",\n";
 		if (P.host && P.bundle) {
 			std::error_code error;
@@ -610,6 +612,7 @@ void FinishCollection()
 		P.lastError.clear();
 		if (P.requestPending) {
 			P.requestPending = false;
+			P.requestResult = "done";
 			P.lastReason = "request";
 		}
 		Prune(P.collecting);
@@ -881,6 +884,7 @@ void HostInGame()
 			P.lastAttempt = now;
 			if (P.requestPending && ++P.requestAttempts >= 6) {
 				P.requestPending = false;
+				P.requestResult = "failed";
 				P.lastError = "save request failed after several attempts";
 				WriteStatus();
 			}
@@ -919,11 +923,18 @@ void HostInGame()
 	if (!P.config.adventure) return;
 
 	std::error_code error;
+	// A request is taken once per written file, even when the writer still
+	// holds it open and the removal fails (Windows sharing).
 	if (!P.requestPending && std::filesystem::exists(RequestPath(), error)) {
+		const auto written = std::filesystem::last_write_time(RequestPath(), error);
 		std::filesystem::remove(RequestPath(), error);
-		P.requestPending = true;
-		P.requestAttempts = 0;
-		WriteStatus();
+		if (written != P.handledRequest) {
+			P.handledRequest = written;
+			P.requestPending = true;
+			P.requestAttempts = 0;
+			P.requestResult = "pending";
+			WriteStatus();
+		}
 	}
 	std::string reason;
 	if (P.requestPending)
