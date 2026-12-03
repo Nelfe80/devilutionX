@@ -396,6 +396,7 @@ tl::expected<void, PacketError> retro_provider::DropSlot(plr_t player, leaveinfo
 {
 	if (player == 0 || player >= MAX_PLRS || clientByPlayer_[player] == NoClient)
 		return {};
+	LogError("NelfePlay: dropping native player {} (reason {}, notify {})", static_cast<int>(player), static_cast<int>(reason), notifyPlayer);
 	auto disconnect = pktfty->make_packet<PT_DISCONNECT>(PLR_MASTER, PLR_BROADCAST, player, reason);
 	if (!disconnect.has_value())
 		return tl::make_unexpected(disconnect.error());

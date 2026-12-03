@@ -481,6 +481,8 @@ void RetroCoreResetInputAfterState()
 }
 void RetroCoreWake() { FrameCondition.notify_all(); }
 
+void RetroCoreLogInfo(const std::string &message) { QueueLog(RETRO_LOG_INFO, message); }
+
 bool RetroCoreFrontendButton(unsigned id)
 {
 	const std::lock_guard<std::mutex> lock(StateMutex);

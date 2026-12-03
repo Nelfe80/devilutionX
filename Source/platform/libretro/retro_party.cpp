@@ -189,6 +189,7 @@ void StartTransfer(uint16_t client, Msg header, Bytes data, const std::function<
 	out.data = std::move(data);
 	out.header = w.data;
 	SendParty(client, w.data);
+	RetroCoreLogInfo("party: sending " + std::to_string(static_cast<int>(header)) + " #" + std::to_string(out.id) + " (" + std::to_string(out.data.size()) + " bytes) to client " + std::to_string(client));
 	P.outgoing.push_back(std::move(out));
 }
 
@@ -596,6 +597,7 @@ void FinishCollection()
 		const Bytes file = EncodeBundle(bundle);
 		DecodeBundle(file); // never publish what we could not read back
 		AtomicWrite(BundlePath(), file);
+		RetroCoreLogInfo("party: group.npa generation " + std::to_string(bundle.generation) + " written (" + std::to_string(file.size()) + " bytes, " + std::to_string(bundle.world.size()) + " seats)");
 		P.generation = bundle.generation;
 		P.bundle = std::move(bundle);
 		++P.saves;
@@ -619,6 +621,7 @@ void FinishCollection()
 void OnComplete(Incoming &in)
 {
 	const bool valid = Hash(in.data) == in.sha;
+	RetroCoreLogInfo("party: received " + std::to_string(static_cast<int>(in.kind)) + " #" + std::to_string(in.id) + " (" + std::to_string(in.data.size()) + " bytes) from client " + std::to_string(in.client) + (valid ? " verified" : " CORRUPTED"));
 	if (in.kind == Msg::Plan) {
 		Writer w;
 		w.data = PartyMessage(Msg::Ready);
@@ -928,6 +931,7 @@ void HostInGame()
 	else if (P.levelChanged && now - std::max(P.lastSave, P.gameStart) >= LevelSaveMs)
 		reason = "level";
 	if (reason.empty() || (now - P.lastAttempt < RetryMs && reason != "request") || now - P.lastAttempt < 3000) return;
+	RetroCoreLogInfo("party: automatic group save (" + reason + ")");
 	P.lastReason = reason;
 	P.lastAttempt = now;
 	P.autoRequestInFlight = true;

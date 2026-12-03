@@ -30,5 +30,7 @@ bool RetroCoreReadOnly();
 bool RetroCoreRunPassiveView();
 // Current frontend state of a RetroPad button on port 1 (RETRO_DEVICE_ID_JOYPAD_*).
 bool RetroCoreFrontendButton(unsigned id);
+// Frontend log line (INFO), from any thread.
+void RetroCoreLogInfo(const std::string &message);
 
 } // namespace devilution

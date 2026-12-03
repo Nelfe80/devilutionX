@@ -49,6 +49,7 @@
 #include "tmsg.h"
 #include "towners.h"
 #include "utils/language.h"
+#include "utils/log.hpp"
 #include "utils/str_cat.hpp"
 #include "utils/utf8.hpp"
 
@@ -3848,6 +3849,9 @@ size_t ParseCmd(uint8_t pnum, const TCmd *pCmd)
 	}
 
 	if (pCmd->bCmd < CMD_DLEVEL || pCmd->bCmd > CMD_DLEVEL_END) {
+#ifdef DEVILUTIONX_LIBRETRO
+		LogError("NelfePlay: player {} sent unknown command {}", static_cast<int>(pnum), static_cast<int>(pCmd->bCmd));
+#endif
 		SNetDropPlayer(pnum, LEAVE_DROP);
 		return 0;
 	}

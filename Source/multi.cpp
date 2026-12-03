@@ -34,6 +34,7 @@
 #include "tmsg.h"
 #include "utils/endian.hpp"
 #include "utils/language.h"
+#include "utils/log.hpp"
 #include "utils/str_cat.hpp"
 
 namespace devilution {
@@ -196,6 +197,9 @@ void CheckPlayerInfoTimeouts()
 		// Time the player out after 15 seconds
 		// if we do not receive valid player info
 		if (SDL_GetTicks() - timerStart >= 15000) {
+#ifdef DEVILUTIONX_LIBRETRO
+			LogError("NelfePlay: player {} sent no valid player info for 15 s", static_cast<int>(i));
+#endif
 			SNetDropPlayer(i, LEAVE_DROP);
 			timerStart = 0;
 		}
@@ -304,6 +308,9 @@ void CheckDropPlayer()
 {
 	for (uint8_t i = 0; i < Players.size(); i++) {
 		if ((player_state[i] & PS_ACTIVE) == 0 && (player_state[i] & PS_CONNECTED) != 0) {
+#ifdef DEVILUTIONX_LIBRETRO
+			LogError("NelfePlay: player {} sent no turns during the network timeout", static_cast<int>(i));
+#endif
 			SNetDropPlayer(i, LEAVE_DROP);
 		}
 	}
@@ -943,6 +950,9 @@ void recv_plrinfo(Player &player, const TCmdPlrInfoHdr &header, bool recv)
 
 	PlayerLeftMsg(player, false);
 	if (!UnPackNetPlayer(packedPlayer, player)) {
+#ifdef DEVILUTIONX_LIBRETRO
+		LogError("NelfePlay: player {} sent invalid player data", static_cast<int>(pnum));
+#endif
 		player = {};
 		SNetDropPlayer(pnum, LEAVE_DROP);
 		return;
