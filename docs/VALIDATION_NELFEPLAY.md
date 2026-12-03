@@ -255,3 +255,25 @@ chemin (couvert pour le checkpoint lui-même par la recette de la version `.3`),
 le choix de classe par la liste seule (`class = ask`), une manette physique
 branchée sur la machine de recette, le relais RetroArch et deux machines
 distinctes.
+
+## Incrément `.5` : reprise exacte quel que soit l'hôte
+
+Recette sous **RetroArch 1.22.2** pour Windows avec le DLL de la CI du commit
+`35022048` (SHA-256
+`d49845d8086b9938e882b6f6c436850705614ad46f9dbc71f475332d38222bad`). Trois
+joueurs A, B et C ont chacun leur dossier de sauvegardes et leur identité
+(`adventure/player.ini`). Le fichier de groupe de la dernière sauvegarde est
+copié chez le nouvel hôte avant son lancement, comme le fera le lanceur.
+
+| Phase | Hôte, ordre de connexion, places de salle | Résultat |
+|---|---|---|
+| H1 | A, puis B, puis C ; places A1 B2 C3 | Places natives A0 B1 C2, sauvegarde |
+| H2 | B, puis C, puis A ; places B1 C2 A3 | Places natives retrouvées (B1, C2, A0), l'hôte coordonne depuis la place 1 ; les trois vues montrent les héros, positions et vies de la sauvegarde |
+| H3 | C, puis A, puis B ; places C1 A2 B3 | Places natives C2, A0, B1, reprise exacte depuis la sauvegarde faite sous l'hôte B |
+| H4 | B, puis A (deux joueurs) ; places B1 A2 ; classe imposée « sorcerer » | Partie neuve ; B garde sa voleuse, A son guerrier (retrouvés par identité malgré l'échange des places) ; le héros de C reste dans le fichier |
+
+Défaut corrigé par cette recette : un hôte sur une autre place native que 0
+se déclarait connecté sur la place 0. Un invité attendait alors les données
+de niveau d'une place vide et les joueurs étaient exclus par le délai réseau.
+Les données de niveau d'un nouvel arrivant sont désormais toujours servies
+par l'hôte.
