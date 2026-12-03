@@ -217,3 +217,41 @@ codecs ne sont pas présentés comme une partie Hellfire exécutée.
 
 Le `.so` Linux livré référence `GLIBC_2.38` et `libz.so.1`. Une distribution
 plus ancienne peut nécessiter une recompilation sur sa propre base système.
+
+## Incrément `.4` : entrée automatique et sauvegarde d'aventure
+
+Recette sous **RetroArch 1.22.2** pour Windows (et non un frontend de test),
+avec le DLL Windows de la CI du commit `55f8da0b` (SHA-256
+`1e2281543a8658c7499568bde257cdf60edfc3c13a6e5d17af82ae6a5d57a384`), le jeu
+complet chargé par son **dossier** `diablo.game`, trois instances sur une même
+machine (un hôte et deux invités Netplay), sans aucune pression dans les menus
+de Diablo.
+
+| Phase | Résultat observé |
+|---|---|
+| Entrée automatique à 3 | Les trois instances sont en jeu 20 à 41 s après le lancement : places natives 0, 1, 2 selon les places 1, 2, 3, héros nommés d'après le nom d'utilisateur, classes de l'option |
+| Sauvegarde de départ | `group.npa` écrit par l'hôte avec les trois parts environ 10 s après l'entrée |
+| Sauvegarde demandée par fichier | `save.request` traité en 2 à 3 s ; fichier d'environ 470 Ko pour trois places en ville |
+| Arrêt et relance, dossiers des invités effacés | Reprise exacte : positions, classes, niveaux et vie identiques sur les trois vues, statut de checkpoint 6, en 1 à 7 s après l'entrée |
+| Relance à deux joueurs | Partie neuve avec les héros des places 1 et 2 ; le héros de la place 3 reste dans le fichier |
+| Retour à trois joueurs puis reprise | Héros de l'aventure dans une partie neuve, puis reprise exacte après une nouvelle sauvegarde |
+| Fermeture | Les trois RetroArch se ferment avec le code 0 en moins de 3 s |
+
+Les dossiers `.netplay` créés par RetroArch chez les invités restent vides.
+Une première demande de reprise automatique peut être annulée pendant que les
+invités finissent de rejoindre ; elle est retentée seule et réussit.
+
+**Limite de RetroArch découverte par cette recette.** RetroArch 1.22 dimensionne
+les tampons réseau d'un core déclarant `RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE`
+à `NETPLAY_MAX_STALL_FRAMES × 16` octets (960). Un paquet Netpacket plus gros
+bloque la connexion : des morceaux de 8 Kio coupent les tours natifs et les
+joueurs sont exclus par le délai réseau du jeu ; 32 Kio provoquent une
+déconnexion. Les transferts de l'entrée automatique utilisent donc des morceaux
+de 640 octets. Le canal du spectateur, qui emploie des morceaux de 8 Kio, n'a
+pas été recetté sous RetroArch et doit l'être avant usage.
+
+Non couvert par cette recette : un donjon sauvegardé puis repris par ce
+chemin (couvert pour le checkpoint lui-même par la recette de la version `.3`),
+le choix de classe par la liste seule (`class = ask`), une manette physique
+branchée sur la machine de recette, le relais RetroArch et deux machines
+distinctes.
