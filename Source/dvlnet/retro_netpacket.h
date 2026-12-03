@@ -114,8 +114,6 @@ public:
 	bool PushCheckpointControl(std::uint64_t generation, std::uint32_t epoch, CheckpointControl control);
 	std::vector<CheckpointControl> TakeCheckpointControls();
 	void SetCheckpointRosterLocked(bool locked);
-// Native seat that coordinates group checkpoints (the RetroArch host's seat).
-std::uint8_t GetCheckpointHostSlot();
 	bool CheckpointRosterLocked() const;
 	// Observer traffic has separate bounded queues. A stalled observer never
 	// invalidates reliable gameplay packets or consumes a native player seat.
@@ -195,5 +193,7 @@ std::vector<CheckpointControl> PollCheckpointControls();
 CheckpointPeerState GetCheckpointPeerState();
 CheckpointQueueState GetCheckpointQueueState();
 void SetCheckpointRosterLocked(bool locked);
+// Native seat that coordinates group checkpoints (the RetroArch host's seat).
+std::uint8_t GetCheckpointHostSlot();
 
 } // namespace devilution::net
