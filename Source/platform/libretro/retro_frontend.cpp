@@ -4,6 +4,7 @@
 #include "platform/libretro/libretro.h"
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_content.h"
+#include "platform/libretro/retro_party.h"
 #include "platform/libretro/retro_runtime.h"
 
 #include <algorithm>
@@ -346,6 +347,12 @@ std::array<uint8_t, MemorySize> SnapshotMemory()
 	Put32(result, 352, RetroRuntimeSnapshotCount());
 	Put32(result, 356, RetroRuntimeSnapshotBytes());
 	Put32(result, 360, RetroRuntimeStateGeneration());
+	Put32(result, 388, RetroPartyPhase());
+	Put32(result, 392, RetroPartyFlags());
+	Put32(result, 396, RetroPartyBundleGeneration());
+	Put32(result, 400, RetroPartyResumeKind());
+	Put32(result, 404, RetroPartySaveCount());
+	Put32(result, 408, RetroPartyLocalSeat());
 	if (gbRunGame) {
 		uint32_t living = 0, monsters = 2166136261U, missiles = 2166136261U;
 		for (size_t i = 0; i < ActiveMonsterCount; ++i) {
@@ -383,6 +390,11 @@ void RunEngine()
 		SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
 		SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
 		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+		// RetroArch alone reads the borne's controllers. The private SDL only
+		// sees the virtual RetroPad fed from retro_input_state.
+		for (const char *hint : { "SDL_JOYSTICK_HIDAPI", "SDL_JOYSTICK_RAWINPUT", "SDL_XINPUT_ENABLED",
+		         "SDL_JOYSTICK_WGI", "SDL_DIRECTINPUT_ENABLED", "SDL_JOYSTICK_MFI", "SDL_LINUX_JOYSTICK_CLASSIC" })
+			SDL_SetHint(hint, "0");
 		SDL_LogSetOutputFunction([](void *, int, SDL_LogPriority priority, const char *message) {
 			QueueLog(priority >= SDL_LOG_PRIORITY_ERROR ? RETRO_LOG_ERROR : RETRO_LOG_INFO, message);
 		},
@@ -468,6 +480,12 @@ void RetroCoreResetInputAfterState()
 	SDL_SetModState(KMOD_NONE);
 }
 void RetroCoreWake() { FrameCondition.notify_all(); }
+
+bool RetroCoreFrontendButton(unsigned id)
+{
+	const std::lock_guard<std::mutex> lock(StateMutex);
+	return id < PendingInput.buttons.size() && PendingInput.buttons[id];
+}
 
 [[noreturn]] void RetroCoreExit(int status)
 {
@@ -655,6 +673,12 @@ RETRO_API void retro_set_environment(retro_environment_t cb)
 		{ "devilutionx_nelfeplay_session", "Session (restart required); play|replay|observer" },
 		{ "devilutionx_nelfeplay_view", "Spectator view (restart required); player1|player2|player3|player4" },
 		{ "devilutionx_nelfeplay_recording", "Record this player's world view and audio; off|on" },
+		{ "devilutionx_nelfeplay_party", "Party entry (restart required); manual|auto" },
+		{ "devilutionx_nelfeplay_players", "Expected players for automatic entry (restart required); 2|3|4" },
+		{ "devilutionx_nelfeplay_seat", "Party place of this machine (restart required); 1|2|3|4" },
+		{ "devilutionx_nelfeplay_class", "Class of a new hero (restart required); ask|warrior|rogue|sorcerer|monk|bard|barbarian" },
+		{ "devilutionx_nelfeplay_difficulty", "Difficulty of a new party (restart required); normal|nightmare|hell" },
+		{ "devilutionx_nelfeplay_adventure", "Adventure group save in the save folder (restart required); off|on" },
 		{ nullptr, nullptr }
 	};
 	cb(RETRO_ENVIRONMENT_SET_VARIABLES, const_cast<retro_variable *>(variables));
@@ -679,7 +703,7 @@ RETRO_API void retro_init()
 RETRO_API void retro_deinit() { StopEngine(); }
 RETRO_API void retro_get_system_info(retro_system_info *info)
 {
-	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.3", "mpq|MPQ", true, false };
+	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.4", "mpq|MPQ|game", true, false };
 }
 RETRO_API void retro_get_system_av_info(retro_system_av_info *info)
 {
@@ -696,8 +720,28 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 	if (game == nullptr || game->path == nullptr || Environment == nullptr)
 		return false;
 	try {
-		const auto content = std::filesystem::u8path(game->path);
+		auto content = std::filesystem::u8path(game->path);
 		std::error_code error;
+		// A RetroBat game folder (for example diablo.game) holds the archives.
+		if (std::filesystem::is_directory(content, error)) {
+			std::filesystem::path found;
+			for (const char *wanted : { "diabdat.mpq", "spawn.mpq" }) {
+				for (const auto &entry : std::filesystem::directory_iterator(content, error)) {
+					std::string name = entry.path().filename().string();
+					std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+					if (name == wanted && entry.is_regular_file(error)) {
+						found = entry.path();
+						break;
+					}
+				}
+				if (!found.empty()) break;
+			}
+			if (found.empty()) {
+				DisplayMessage("This game folder has no DIABDAT.MPQ.");
+				return false;
+			}
+			content = found;
+		}
 		if (!std::filesystem::is_regular_file(content, error)) {
 			DisplayMessage("Select your DIABDAT.MPQ (or the official spawn.mpq demo).");
 			return false;
@@ -725,7 +769,12 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 		const char *systemDirectory = nullptr;
 		Environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saveDirectory);
 		Environment(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &systemDirectory);
-		const auto saveRoot = saveDirectory != nullptr && *saveDirectory != '\0' ? std::filesystem::u8path(saveDirectory) : content.parent_path();
+		auto saveRoot = saveDirectory != nullptr && *saveDirectory != '\0' ? std::filesystem::u8path(saveDirectory) : content.parent_path();
+		// RetroArch redirects a netplay client's save folder to ".netplay".
+		// Heroes and group saves must stay in the folder the launcher chose,
+		// whether this machine hosts or joins.
+		while (saveRoot.has_parent_path() && saveRoot.parent_path() != saveRoot && (saveRoot.filename() == ".netplay" || saveRoot.filename().empty()))
+			saveRoot = saveRoot.parent_path();
 		SavePath = (saveRoot / "devilutionx-nelfeplay" / (Hellfire ? "hellfire" : "diablo")).string();
 		std::filesystem::create_directories(SavePath);
 		auto assets = systemDirectory != nullptr ? std::filesystem::u8path(systemDirectory) / "devilutionx" / "assets" : content.parent_path() / "assets";
@@ -754,6 +803,25 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 		RetroRuntimeConfigure(SavePath, session, viewSlot, Option("devilutionx_nelfeplay_recording", "off") == "on",
 		    RetroCheckpointContentHash(), (Spawn ? 1 : 0) | (Hellfire ? 2 : 0));
 		if (session == "replay") NetplayEnabled = false;
+		{
+			RetroPartyConfig party;
+			party.autoEntry = session == "play" && NetplayEnabled && Option("devilutionx_nelfeplay_party", "manual") == "auto";
+			party.adventure = session == "play" && NetplayEnabled && Option("devilutionx_nelfeplay_adventure", "off") == "on";
+			const auto players = Option("devilutionx_nelfeplay_players", "2");
+			party.expectedPlayers = static_cast<uint8_t>(players.size() == 1 && players[0] >= '2' && players[0] <= '4' ? players[0] - '0' : 2);
+			const auto seat = Option("devilutionx_nelfeplay_seat", "1");
+			party.seat = static_cast<uint8_t>(seat.size() == 1 && seat[0] >= '1' && seat[0] <= '4' ? seat[0] - '0' : 1);
+			const auto heroClass = Option("devilutionx_nelfeplay_class", "ask");
+			static constexpr const char *Classes[] = { "warrior", "rogue", "sorcerer", "monk", "bard", "barbarian" };
+			for (int i = 0; i < 6; ++i)
+				if (heroClass == Classes[i] && (Hellfire || i < 3)) party.heroClass = i;
+			const auto difficulty = Option("devilutionx_nelfeplay_difficulty", "normal");
+			party.difficulty = static_cast<uint8_t>(difficulty == "hell" ? 2 : difficulty == "nightmare" ? 1 : 0);
+			const char *username = nullptr;
+			if (Environment(RETRO_ENVIRONMENT_GET_USERNAME, &username) && username != nullptr)
+				party.heroName = username;
+			RetroPartyConfigure(SavePath, party);
+		}
 		uint64_t quirks = RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE;
 		Environment(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &quirks);
 		CheckpointOption = "none";

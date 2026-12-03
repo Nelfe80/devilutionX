@@ -335,6 +335,11 @@ void Joystick::Add(int deviceIndex)
 {
 	if (SDL_NumJoysticks() <= deviceIndex)
 		return;
+#if defined(DEVILUTIONX_LIBRETRO) && !defined(USE_SDL1)
+	// Only the frontend's virtual RetroPad drives the libretro core.
+	if (!SDL_JoystickIsVirtual(deviceIndex))
+		return;
+#endif
 	Joystick result;
 	Log("Adding joystick {}: {}", deviceIndex,
 	    SDL_JoystickNameForIndex(deviceIndex));

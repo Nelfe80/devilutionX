@@ -17,6 +17,7 @@
 #include "diablo.h"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_checkpoint.h"
+#include "platform/libretro/retro_party.h"
 #endif
 #include "engine/demomode.h"
 #include "engine/point.hpp"
@@ -460,6 +461,16 @@ bool InitMulti(GameData *gameData)
 	int playerId;
 
 	while (true) {
+#ifdef DEVILUTIONX_LIBRETRO
+		if (RetroPartyAutoEntry()) {
+			if (!RetroPartyPrepare(gameData))
+				return false;
+			RegisterNetEventHandlers();
+			if (!RetroPartyEnterGame(gameData, &playerId))
+				return false;
+			break;
+		}
+#endif
 		if (gbSelectProvider && !UiSelectProvider(gameData)) {
 			return false;
 		}

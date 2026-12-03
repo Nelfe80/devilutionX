@@ -11,6 +11,9 @@ namespace devilution {
 // on the engine thread at a shared game-tick barrier.
 void RetroCheckpointConfigure(const std::string &savePath, const std::vector<std::string> &contentFiles);
 void RetroCheckpointRequest(bool resume);
+// Party automation: same protocol, brief notices and a shorter timeout.
+void RetroCheckpointRequestAuto(bool resume);
+bool RetroCheckpointIdle();
 void RetroCheckpointUpdate();
 void RetroCheckpointAfterGameTick();
 bool RetroCheckpointInputBlocked();

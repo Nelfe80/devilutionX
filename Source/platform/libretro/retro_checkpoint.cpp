@@ -2,6 +2,7 @@
 // common game tick before any snapshot is published or restored.
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_checkpoint_store.h"
+#include "platform/libretro/retro_party.h"
 
 #include <algorithm>
 #include <atomic>
@@ -56,6 +57,9 @@ enum class Phase { Idle,
 	Acknowledged };
 
 std::atomic<int> Request { 0 };
+std::atomic<bool> RequestQuiet { false };
+// Automatic (party) operations: shorter timeout and brief notices on every seat.
+bool Quiet = false;
 std::filesystem::path Root;
 std::vector<std::string> ContentFiles;
 Digest Content {};
@@ -141,7 +145,7 @@ Bytes Message(Op op, const Bytes &payload = {})
 	w.U8(static_cast<uint8_t>(op));
 	w.U8(static_cast<uint8_t>(Operation));
 	w.U8(Common.playerMask);
-	w.U8(0);
+	w.U8(Quiet ? 1 : 0);
 	w.Array(Transaction);
 	w.Array(Common.id);
 	w.Raw(payload.data(), payload.size());
@@ -168,11 +172,12 @@ void Fail(const std::string &reason, bool announce = true)
 	const bool unsafe = Applied || Applying;
 	State = Phase::Idle;
 	Status = unsafe ? 8 : 7;
+	const bool quiet = Quiet && !unsafe && Operation == Action::Save;
 	Applying = false;
 	net::SetCheckpointRosterLocked(WasRosterLocked || ResumedSession);
 	last_tick = SDL_GetTicks();
 	ProgressToNextGameTick = 0;
-	RetroCoreNotify("Checkpoint cancelled: " + reason);
+	RetroCoreNotify(quiet ? "Party save postponed: " + reason : "Checkpoint cancelled: " + reason);
 	if (unsafe) RetroCoreFatal("Coordinated restore failed after loading began. Close this session and retry the complete checkpoint; characters were not saved.");
 }
 
@@ -281,6 +286,8 @@ void StageSnapshot()
 	WriteFile(staging / "metadata.bin", Metadata());
 	const auto snapshot = CaptureEngineSnapshot();
 	WriteFile(staging / "engine.bin", Bytes(reinterpret_cast<const uint8_t *>(snapshot.data()), reinterpret_cast<const uint8_t *>(snapshot.data()) + snapshot.size()));
+	// Adventure: the seat's native hero and stash travel with its part.
+	RetroPartyStageExtras(staging);
 	LocalPart = BundleDigest(staging);
 	CommitDirectory(staging, directory);
 	// Re-open every file at its final, immutable location before PREPARED.
@@ -324,13 +331,15 @@ void BeginLocal(Action action, const Id &transaction, const Manifest &manifest)
 	LastMouseButtonAction = MouseActionType::None;
 	sgOptions.Padmapper.ReleaseAllActiveButtons();
 	if (Operation == Action::Resume) ValidateBundle();
-	RetroCoreNotify(Operation == Action::Save ? "Coordinating group checkpoint: waiting for the shared tick barrier..." : "Verifying the group checkpoint before restoring...");
+	if (!Quiet || Operation == Action::Resume)
+		RetroCoreNotify(Operation == Action::Save ? "Coordinating group checkpoint: waiting for the shared tick barrier..." : "Verifying the group checkpoint before restoring...");
 }
 
-void StartRequest(bool resume)
+void StartRequest(bool resume, bool quiet)
 {
 	if (State != Phase::Idle) throw std::runtime_error("A checkpoint operation is already in progress.");
 	if (!net::RetroNetIsHost() || MyPlayerId != 0) throw std::runtime_error("Only player 1, the host, can request a group save or resume.");
+	Quiet = quiet;
 	EnsureContent();
 	Manifest manifest;
 	const Id transaction = NewId();
@@ -373,7 +382,11 @@ void Release()
 	net::SetCheckpointRosterLocked(ResumedSession);
 	last_tick = SDL_GetTicks();
 	ProgressToNextGameTick = 0;
-	RetroCoreNotify(Operation == Action::Save ? "Group checkpoint saved and verified by every player." : "Group checkpoint restored. Everyone can continue playing.");
+	if (Quiet && Operation == Action::Save)
+		RetroCoreNotify("Party saved.");
+	else
+		RetroCoreNotify(Operation == Action::Save ? "Group checkpoint saved and verified by every player." : "Group checkpoint restored. Everyone can continue playing.");
+	RetroPartyCheckpointReleased(Operation == Action::Resume, Hex(Common.id), Seat);
 }
 
 void CommitLocal(const Bytes &bytes)
@@ -443,7 +456,8 @@ void Handle(uint8_t sender, const Bytes &bytes)
 	const auto op = static_cast<Op>(r.U8());
 	const auto action = static_cast<Action>(r.U8());
 	const uint8_t mask = r.U8();
-	if (r.U8() != 0) return;
+	const uint8_t flags = r.U8();
+	if (flags > 1) return;
 	const auto transaction = r.Array<16>();
 	const auto id = r.Array<16>();
 	const Bytes payload(bytes.begin() + r.offset, bytes.end());
@@ -456,6 +470,7 @@ void Handle(uint8_t sender, const Bytes &bytes)
 		Operation = action;
 		Transaction = transaction;
 		Common = manifest;
+		Quiet = flags == 1;
 		Seat = static_cast<uint8_t>(MyPlayerId);
 		State = Phase::Preparing;
 		Applied = Applying = false;
@@ -543,7 +558,15 @@ void RetroCheckpointConfigure(const std::string &savePath, const std::vector<std
 	Request = 0;
 }
 void RetroCheckpointRequest(bool resume) { Request.store(resume ? 2 : 1); }
-bool RetroCheckpointInputBlocked() { return State != Phase::Idle; }
+void RetroCheckpointRequestAuto(bool resume)
+{
+	RequestQuiet.store(true);
+	Request.store(resume ? 2 : 1);
+}
+bool RetroCheckpointIdle() { return State == Phase::Idle && Request.load() == 0; }
+// A seat keeps playing until it offers its tick: a player inside a shop or a
+// dialog can close it, then the seat freezes for the shared barrier.
+bool RetroCheckpointInputBlocked() { return State != Phase::Idle && !(State == Phase::Preparing && !SentOffer); }
 bool RetroCheckpointFrozen() { return State == Phase::Frozen || State == Phase::Draining || State == Phase::Prepared || State == Phase::Acknowledged; }
 bool RetroCheckpointApplying() { return Applying || RetroCoreStateApplying(); }
 bool RetroCheckpointMayPersistCharacters() { return !RetroCoreReadOnly() && !RetroCoreStateApplying() && !Applied && !Applying && !(Operation == Action::Resume && State != Phase::Idle); }
@@ -560,6 +583,7 @@ std::array<uint8_t, 32> RetroCheckpointContentHash()
 void RetroCheckpointUpdate()
 {
 	try {
+		RetroPartyUpdate();
 		DvlNet_PumpCheckpointControl();
 		if (RetroCheckpointFrozen()) multi_process_network_packets();
 		for (const auto &control : net::PollCheckpointControls()) {
@@ -569,6 +593,7 @@ void RetroCheckpointUpdate()
 				throw std::runtime_error("A participant disconnected before the group operation completed.");
 		}
 		const int command = Request.exchange(0);
+		const bool quietRequest = command != 0 && RequestQuiet.exchange(false);
 		if (command != 0) {
 			if (State != Phase::Idle) {
 				RetroCoreNotify("A group checkpoint operation is already in progress; this extra request was ignored.");
@@ -576,13 +601,13 @@ void RetroCheckpointUpdate()
 				Status = 7;
 				RetroCoreNotify("Only player 1, the host, can request a group save or resume.");
 			} else
-				StartRequest(command == 2);
+				StartRequest(command == 2, quietRequest);
 		}
 		if (State == Phase::Idle) return;
 		const auto peers = net::GetCheckpointPeerState();
 		if (!peers.joined || peers.playerMask != Common.playerMask || CurrentMask() != Common.playerMask)
 			throw std::runtime_error("The party changed during the checkpoint operation.");
-		if (SDL_GetTicks() - Started > 120000) throw std::runtime_error("Timed out waiting for all participants; the previous checkpoint remains selected.");
+		if (SDL_GetTicks() - Started > (Quiet ? 45000U : 120000U)) throw std::runtime_error("Timed out waiting for all participants; the previous checkpoint remains selected.");
 		if (State == Phase::Preparing && !SentOffer && sgdwGameLoops - PrepareTick >= 2 && WorldReady() && multi_checkpoint_messages_idle()) {
 			SentOffer = true;
 			if (Seat == 0) {

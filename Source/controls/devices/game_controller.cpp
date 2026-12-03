@@ -163,6 +163,13 @@ bool GameController::ProcessAxisMotion(const SDL_Event &event)
 
 void GameController::Add(int joystickIndex)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// Only the frontend's virtual RetroPad drives the libretro core.
+	if (!SDL_JoystickIsVirtual(joystickIndex)) {
+		Log("Ignoring physical game controller at index {}", joystickIndex);
+		return;
+	}
+#endif
 	Log("Opening game controller for joystick at index {}", joystickIndex);
 	GameController result;
 	result.sdl_game_controller_ = SDL_GameControllerOpen(joystickIndex);

@@ -1,0 +1,52 @@
+#pragma once
+
+// NelfePlay automatic party entry and adventure group saves.
+//
+// "Party" traffic runs over the core's Netpacket transport before and after the
+// native Diablo join. The host gathers every seat's part of a committed group
+// checkpoint into one self-verifying file, so a single machine (the host) holds
+// the complete campaign. On the next launch the host hands each seat its part
+// back before the native join, then runs the ordinary coordinated resume.
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+namespace devilution {
+
+struct GameData;
+
+struct RetroPartyConfig {
+	bool autoEntry = false;      // devilutionx_nelfeplay_party = auto
+	bool adventure = false;      // devilutionx_nelfeplay_adventure = on
+	uint8_t expectedPlayers = 2; // devilutionx_nelfeplay_players
+	uint8_t seat = 1;            // devilutionx_nelfeplay_seat (gameroom place, 1-based)
+	int heroClass = -1;          // devilutionx_nelfeplay_class, -1 = ask
+	uint8_t difficulty = 0;      // devilutionx_nelfeplay_difficulty for new games
+	std::string heroName;        // frontend user name, sanitized
+};
+
+// Frontend thread, from retro_load_game.
+void RetroPartyConfigure(const std::string &savePath, const RetroPartyConfig &config);
+// Pure helper (also used by tests): a valid native multiplayer hero name.
+std::string RetroPartySanitizeName(const std::string &name);
+
+// Engine thread.
+bool RetroPartyAutoEntry();
+bool RetroPartyWaitForNetwork();
+bool RetroPartyPrepare(GameData *gameData);
+bool RetroPartyEnterGame(GameData *gameData, int *playerId);
+bool RetroPartyHeroChosen();
+void RetroPartyUpdate();
+void RetroPartyCheckpointReleased(bool resume, const std::string &checkpointId, uint8_t seat);
+void RetroPartyStageExtras(const std::filesystem::path &staging);
+
+// Telemetry (read from the engine thread while publishing a frame).
+uint32_t RetroPartyPhase();
+uint32_t RetroPartyFlags();
+uint32_t RetroPartyBundleGeneration();
+uint32_t RetroPartyResumeKind();
+uint32_t RetroPartySaveCount();
+uint32_t RetroPartyLocalSeat();
+
+} // namespace devilution

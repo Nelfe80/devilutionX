@@ -3,7 +3,7 @@ name: NelfePlay libretro cores
 on:
   workflow_dispatch:
   push:
-    branches: [nelfeplay-netplay]
+    branches: [nelfeplay-netplay, nelfeplay-adventure]
   pull_request:
     branches: [nelfeplay-netplay]
 
@@ -45,6 +45,8 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread -ISource Source/dvlnet/retro_netpacket.cpp Source/dvlnet/retro_session.cpp Source/dvlnet/retro_observer.cpp test/nelfeplay/retro_session_test.cpp -lz -o build/retro_session_test
           build/retro_session_test
           python3 test/nelfeplay/run_storage_test.py
+          g++ -std=c++20 -Wall -Wextra -Werror -pedantic -ISource Source/platform/libretro/retro_checkpoint_store.cpp Source/platform/libretro/retro_party_codec.cpp test/nelfeplay/retro_party_codec_test.cpp -lz -o build/retro_party_codec_test
+          build/retro_party_codec_test
           python3 test/nelfeplay/run_delta_test.py --build-dir build
           python3 test/nelfeplay/run_item_test.py --build-dir build
       - name: Assemble artifact

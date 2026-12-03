@@ -342,7 +342,9 @@ if(DEVILUTIONX_LIBRETRO)
     Source/platform/libretro/retro_audio.cpp
     Source/platform/libretro/retro_content.cpp
     Source/platform/libretro/retro_checkpoint_store.cpp
-    Source/platform/libretro/retro_checkpoint.cpp)
+    Source/platform/libretro/retro_checkpoint.cpp
+    Source/platform/libretro/retro_party_codec.cpp
+    Source/platform/libretro/retro_party.cpp)
   target_link_libraries(${BIN_TARGET} PRIVATE ZLIB::ZLIB)
   set_target_properties(${BIN_TARGET} PROPERTIES PREFIX ""
     CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)

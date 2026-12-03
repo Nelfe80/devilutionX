@@ -119,6 +119,11 @@ sol::object RunScript(std::optional<sol::environment> env, std::string_view pack
 	if (result.get_type() == sol::type::string) {
 		if (!optional)
 			app_fatal(result.as<std::string>());
+#ifdef DEVILUTIONX_LIBRETRO
+		// An absent optional script (lua/user.lua) is the normal case on a borne.
+		if (result.as<std::string>().rfind("Asset not found", 0) == 0)
+			return sol::lua_nil;
+#endif
 		LogError("{}", result.as<std::string>());
 		return sol::lua_nil;
 	}

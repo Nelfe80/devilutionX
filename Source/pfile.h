@@ -185,6 +185,15 @@ void pfile_clear_snapshot_levels();
 uint32_t pfile_resolve_snapshot_hero(uint32_t preferred, bool multiplayer, std::string_view name, HeroClass heroClass);
 /** Validate every variable native length/index before invoking LoadGame. */
 void pfile_validate_snapshot_archive(const MemorySaveArchive &archive, bool multiplayer);
+/** NelfePlay party entry: native hero files of the active edition and mode. */
+std::string pfile_libretro_hero_path(uint32_t slot);
+std::string pfile_libretro_stash_path();
+bool pfile_libretro_hero_identity(uint32_t slot, std::string &name, uint8_t &heroClass, uint8_t &level);
+/** Write the local hero (and the local stash) to a standalone native archive. */
+void pfile_libretro_write_local_hero(const std::string &path);
+void pfile_libretro_write_local_stash(const std::string &path);
+/** Create a level-1 hero in the first unused slot; MAX_CHARACTERS when full. */
+uint32_t pfile_libretro_create_hero(std::string_view name, HeroClass heroClass);
 #endif
 #endif
 

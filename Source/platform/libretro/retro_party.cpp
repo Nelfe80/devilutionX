@@ -1,0 +1,1089 @@
+// NelfePlay libretro adaptation. Modified from upstream DevilutionX.
+// See docs/NELFEPLAY.md and LICENSE.md.
+#include "platform/libretro/retro_party.h"
+#include "platform/libretro/retro_checkpoint.h"
+#include "platform/libretro/retro_checkpoint_store.h"
+#include "platform/libretro/retro_party_codec.h"
+#include "platform/libretro/retro_frontend.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cctype>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <vector>
+
+#include <SDL.h>
+
+#include "DiabloUI/diabloui.h"
+#include "diablo.h"
+#include "menu.h"
+#include "msg.h"
+#include "dvlnet/retro_netpacket.h"
+#include "multi.h"
+#include "pfile.h"
+#include "player.h"
+#include "storm/storm_net.hpp"
+
+namespace devilution {
+namespace {
+using namespace checkpoint;
+using namespace party;
+
+constexpr size_t ChunkBytes = 32 * 1024;
+constexpr size_t WindowBytes = 4 * ChunkBytes;
+constexpr uint32_t PeriodicMs = 5 * 60 * 1000;
+constexpr uint32_t LevelSaveMs = 2 * 60 * 1000;
+constexpr uint32_t FirstSaveMs = 10 * 1000;
+constexpr uint32_t RetryMs = 20 * 1000;
+
+// Name records shared with the party messages.
+void PutName(Writer &w, const std::string &name)
+{
+	std::array<uint8_t, 32> fixed {};
+	std::memcpy(fixed.data(), name.data(), std::min<size_t>(31, name.size()));
+	w.Array(fixed);
+}
+std::string GetName(Reader &r)
+{
+	const auto fixed = r.Array<32>();
+	if (fixed[31] != 0) throw std::runtime_error("Invalid party hero name.");
+	return std::string(reinterpret_cast<const char *>(fixed.data()));
+}
+
+// ---------------------------------------------------------------------------
+// Party messages and chunked transfers
+// ---------------------------------------------------------------------------
+enum class Msg : uint8_t { Hello = 1,
+	Plan,
+	Chunk,
+	Ack,
+	Ready,
+	Go,
+	Part,
+	Refuse };
+
+Bytes PartyMessage(Msg type)
+{
+	Writer w;
+	w.Raw("NPP1", 4);
+	w.U8(static_cast<uint8_t>(type));
+	return w.data;
+}
+
+struct Outgoing {
+	uint16_t client = 0;
+	uint32_t id = 0;
+	Bytes header;
+	Bytes data;
+	size_t sent = 0, acked = 0;
+	uint32_t progressTick = 0;
+};
+struct Incoming {
+	uint16_t client = 0;
+	uint32_t id = 0;
+	Msg kind = Msg::Plan;
+	Digest sha {};
+	Bytes data;
+	size_t expected = 0;
+	Id checkpoint {};
+	uint8_t slot = 0;
+	bool resume = false;
+	bool complete = false;
+};
+
+struct GuestInfo {
+	uint16_t client = 0;
+	uint8_t seat = 1;
+	int heroClass = -1;
+	std::string name;
+	uint8_t slot = 0;
+	bool ready = false;
+	uint32_t arrival = 0;
+};
+
+enum class PartyPhaseKind : uint32_t { Off = 0,
+	Lobby,
+	Transfer,
+	Joining,
+	Playing,
+	Resuming,
+	Error };
+
+struct PartyState {
+	RetroPartyConfig config;
+	std::filesystem::path save;
+	std::filesystem::path adventure;
+	std::filesystem::path checkpoints;
+	std::atomic<uint32_t> phase { 0 };
+	std::atomic<uint32_t> generation { 0 };
+	std::atomic<uint32_t> resumeKind { 0 }; // 0 new party, 1 exact world, 2 heroes only
+	std::atomic<uint32_t> saves { 0 };
+	bool consumed = false;
+	bool disabled = false;
+	bool heroChosen = false;
+	bool host = false;
+	uint32_t nextBlob = 1;
+	std::deque<Outgoing> outgoing;
+	std::map<std::pair<uint16_t, uint32_t>, Incoming> incoming;
+	std::map<uint16_t, GuestInfo> guests;
+	std::optional<Bundle> bundle; // last bundle known to the host
+	// Host plan
+	bool planExact = false;
+	uint8_t planMask = 1;
+	std::array<uint8_t, 4> slotSeats { 1, 2, 3, 4 };
+	GameSettings planGame;
+	bool planHasGame = false;
+	// Guest lobby
+	bool goReceived = false;
+	bool readySent = false;
+	uint8_t assignedSlot = 0;
+	// In game
+	uint32_t gameStart = 0;
+	uint32_t lastSave = 0;
+	uint32_t lastAttempt = 0;
+	bool resumePending = false;
+	uint32_t resumeAttempts = 0;
+	uint32_t observedCheckpointGeneration = 0;
+	bool autoRequestInFlight = false;
+	bool levelChanged = false;
+	std::array<int, 4> lastLevels { -1, -1, -1, -1 };
+	bool requestPending = false;
+	uint32_t requestAttempts = 0;
+	std::string lastReason = "start";
+	std::string lastError;
+	// Host collection of the parts of one committed checkpoint
+	std::optional<Id> collecting;
+	std::map<uint8_t, SeatPart> parts;
+	uint32_t collectStart = 0;
+} P;
+
+uint32_t PartyNow() { return SDL_GetTicks(); }
+
+void PartyNote(const std::string &text) { RetroCoreNotify(text); }
+
+net::RetroNetTransport &Transport() { return net::RetroNetBridge(); }
+
+bool SendParty(uint16_t client, const Bytes &bytes)
+{
+	return Transport().QueueParty(Transport().State().generation, client, bytes);
+}
+
+void StartTransfer(uint16_t client, Msg header, Bytes data, const std::function<void(Writer &)> &extra)
+{
+	Outgoing out;
+	out.client = client;
+	out.id = P.nextBlob++;
+	out.progressTick = PartyNow();
+	Writer w;
+	w.data = PartyMessage(header);
+	w.U32(out.id);
+	w.U32(static_cast<uint32_t>(data.size()));
+	w.Array(Hash(data));
+	if (extra) extra(w);
+	out.data = std::move(data);
+	out.header = w.data;
+	SendParty(client, w.data);
+	P.outgoing.push_back(std::move(out));
+}
+
+void PumpOutgoing()
+{
+	for (auto it = P.outgoing.begin(); it != P.outgoing.end();) {
+		auto &out = *it;
+		const auto peers = Transport().Peers();
+		const bool alive = Transport().State().client == 0 ? std::find(peers.begin(), peers.end(), out.client) != peers.end() : Transport().State().active;
+		if (!alive || out.acked >= out.data.size()) {
+			it = P.outgoing.erase(it);
+			continue;
+		}
+		if (PartyNow() - out.progressTick > 3000) {
+			out.sent = out.acked; // lost to backpressure: resend from the acknowledged offset
+			out.progressTick = PartyNow();
+			if (out.acked == 0) SendParty(out.client, out.header); // the receiver ignores a repeated header
+		}
+		while (out.sent < out.data.size() && out.sent - out.acked < WindowBytes) {
+			const size_t count = std::min(ChunkBytes, out.data.size() - out.sent);
+			Writer w;
+			w.data = PartyMessage(Msg::Chunk);
+			w.U32(out.id);
+			w.U32(static_cast<uint32_t>(out.sent));
+			w.Raw(out.data.data() + out.sent, count);
+			if (!SendParty(out.client, w.data)) break;
+			out.sent += count;
+		}
+		++it;
+	}
+}
+
+
+// ---------------------------------------------------------------------------
+// Local files
+// ---------------------------------------------------------------------------
+std::filesystem::path BundlePath() { return P.adventure / "group.npa"; }
+std::filesystem::path StatusPath() { return P.adventure / "status.json"; }
+std::filesystem::path RequestPath() { return P.adventure / "save.request"; }
+
+void WriteStatus()
+{
+	if (!P.config.adventure) return;
+	try {
+		std::string json = "{\n  \"format\": 1,\n  \"core\": \"1.6.0-dev-nelfeplay.4\",\n";
+		json += "  \"role\": " + JsonText(P.host ? "host" : "guest") + ",\n";
+		json += "  \"seat\": " + std::to_string(P.config.seat) + ",\n";
+		json += "  \"phase\": " + std::to_string(P.phase.load()) + ",\n";
+		json += "  \"resume\": " + JsonText(P.resumeKind == 1 ? "exact" : P.resumeKind == 2 ? "heroes" : "new") + ",\n";
+		json += "  \"generation\": " + std::to_string(P.generation.load()) + ",\n";
+		json += "  \"saves_this_session\": " + std::to_string(P.saves.load()) + ",\n";
+		json += "  \"reason\": " + JsonText(P.lastReason) + ",\n";
+		json += "  \"request\": " + JsonText(P.requestPending ? "pending" : (P.requestAttempts == 0 ? "none" : "done")) + ",\n";
+		json += "  \"last_error\": " + JsonText(P.lastError) + ",\n";
+		if (P.host && P.bundle) {
+			std::error_code error;
+			const auto size = std::filesystem::file_size(BundlePath(), error);
+			if (!error) {
+				json += "  \"bundle\": \"group.npa\",\n";
+				json += "  \"bundle_size\": " + std::to_string(size) + ",\n";
+				json += "  \"bundle_sha256\": " + JsonText(HexDigest(HashFile(BundlePath()))) + ",\n";
+			}
+			json += "  \"players\": " + std::to_string(P.bundle->hasWorld ? P.bundle->world.size() : 0) + ",\n";
+			json += "  \"seats\": [";
+			bool first = true;
+			for (const auto &part : P.bundle->world) {
+				const auto found = std::find_if(P.bundle->roster.begin(), P.bundle->roster.end(), [&](const RosterEntry &e) { return e.seat == part.seat; });
+				json += first ? "\n" : ",\n";
+				first = false;
+				json += "    {\"seat\": " + std::to_string(part.seat) + ", \"slot\": " + std::to_string(part.slot);
+				if (found != P.bundle->roster.end())
+					json += ", \"name\": " + JsonText(found->name) + ", \"class\": " + JsonText(ClassName(found->heroClass)) + ", \"level\": " + std::to_string(found->level);
+				json += "}";
+			}
+			json += first ? "],\n" : "\n  ],\n";
+			json += "  \"roster\": [";
+			first = true;
+			for (const auto &entry : P.bundle->roster) {
+				json += first ? "\n" : ",\n";
+				first = false;
+				json += "    {\"seat\": " + std::to_string(entry.seat) + ", \"name\": " + JsonText(entry.name) + ", \"class\": " + JsonText(ClassName(entry.heroClass)) + ", \"level\": " + std::to_string(entry.level) + "}";
+			}
+			json += first ? "],\n" : "\n  ],\n";
+		}
+		json += "  \"tick\": " + std::to_string(sgdwGameLoops) + "\n}\n";
+		AtomicWrite(StatusPath(), Bytes(json.begin(), json.end()));
+	} catch (const std::exception &) {
+		// Status is informative only; never stop the game for it.
+	}
+}
+
+std::optional<Bundle> ReadBundle()
+{
+	std::error_code error;
+	if (!P.config.adventure || !std::filesystem::is_regular_file(BundlePath(), error)) return std::nullopt;
+	try {
+		return DecodeBundle(ReadFile(BundlePath(), MaxRaw));
+	} catch (const std::exception &e) {
+		P.lastError = std::string("group.npa refused: ") + e.what();
+		PartyNote("NelfePlay: the saved party could not be read; starting a new party.");
+		return std::nullopt;
+	}
+}
+
+uint32_t FindHeroSlot(const std::string &name, int heroClass)
+{
+	for (uint32_t slot = 0; slot < MAX_CHARACTERS; ++slot) {
+		std::string found;
+		uint8_t cls = 0, level = 0;
+		if (pfile_libretro_hero_identity(slot, found, cls, level) && found == name && (heroClass < 0 || cls == heroClass))
+			return slot;
+	}
+	return MAX_CHARACTERS;
+}
+
+uint32_t FreeHeroSlot()
+{
+	for (uint32_t slot = 0; slot < MAX_CHARACTERS; ++slot) {
+		std::error_code error;
+		if (!std::filesystem::exists(std::filesystem::u8path(pfile_libretro_hero_path(slot)), error)) return slot;
+	}
+	return MAX_CHARACTERS;
+}
+
+// Install a roster hero as a native hero file and select it.
+void InstallHero(const RosterEntry &entry)
+{
+	uint32_t slot = FindHeroSlot(entry.name, entry.heroClass);
+	if (slot >= MAX_CHARACTERS) slot = FreeHeroSlot();
+	if (slot >= MAX_CHARACTERS) throw std::runtime_error("No free hero slot in this adventure.");
+	AtomicWrite(std::filesystem::u8path(pfile_libretro_hero_path(slot)), entry.hero);
+	if (!entry.stash.empty()) AtomicWrite(std::filesystem::u8path(pfile_libretro_stash_path()), entry.stash);
+	std::string name;
+	uint8_t cls = 0, level = 0;
+	if (!pfile_libretro_hero_identity(slot, name, cls, level) || name != entry.name || cls != entry.heroClass)
+		throw std::runtime_error("The installed hero could not be verified.");
+	gSaveNumber = slot;
+	P.heroChosen = true;
+}
+
+// Select this player's own hero (by name), or create one.
+void ChooseLocalHero()
+{
+	const std::string name = P.config.heroName.empty() ? "player" : P.config.heroName;
+	uint32_t slot = FindHeroSlot(name, P.config.heroClass);
+	if (slot >= MAX_CHARACTERS) {
+		HeroClass heroClass = HeroClass::Warrior;
+		if (P.config.heroClass >= 0)
+			heroClass = static_cast<HeroClass>(P.config.heroClass);
+		else {
+			PartyNote("Choose the class of your new hero.");
+			heroClass = UiSelHeroClassDialog(pfile_ui_set_class_stats);
+		}
+		if (gbIsSpawn) heroClass = HeroClass::Warrior;
+		slot = pfile_libretro_create_hero(name, heroClass);
+		if (slot >= MAX_CHARACTERS) throw std::runtime_error("No free hero slot for a new hero.");
+	}
+	gSaveNumber = slot;
+	P.heroChosen = true;
+}
+
+void WriteSeatCheckpoint(const Id &id, uint8_t slot, const Bytes &manifest, const Bytes &metadata, const Bytes &engine)
+{
+	const auto directory = SeatDirectory(P.checkpoints, id, slot);
+	std::error_code error;
+	if (std::filesystem::exists(directory / "manifest.bin", error)) {
+		try {
+			if (ReadFile(directory / "manifest.bin", 4096) == manifest && ReadFile(directory / "metadata.bin", 4096) == metadata && ReadFile(directory / "engine.bin") == engine)
+				return;
+		} catch (const std::exception &) {
+		}
+	}
+	std::filesystem::remove_all(directory, error);
+	std::filesystem::create_directories(directory);
+	WriteFile(directory / "metadata.bin", metadata);
+	WriteFile(directory / "engine.bin", engine);
+	WriteFile(directory / "manifest.bin", manifest);
+}
+
+void InstallPackage(const SeatPackage &package, uint8_t slot)
+{
+	if (package.hero)
+		InstallHero(*package.hero);
+	else
+		ChooseLocalHero();
+	if (package.resume) {
+		WriteSeatCheckpoint(package.checkpoint, slot, package.manifest, package.metadata, package.engine);
+		if (slot == 0) WriteLatest(P.checkpoints, 0, package.checkpoint);
+	}
+}
+
+void Prune(const std::optional<Id> &keep)
+{
+	try {
+		std::error_code error;
+		std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> dirs;
+		for (const auto &entry : std::filesystem::directory_iterator(P.checkpoints, error)) {
+			const auto name = entry.path().filename().string();
+			if (!entry.is_directory() || name.size() != 32) continue;
+			if (keep && name == Hex(*keep)) continue;
+			dirs.emplace_back(entry.last_write_time(), entry.path());
+		}
+		std::sort(dirs.begin(), dirs.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+		for (size_t i = 2; i < dirs.size(); ++i)
+			std::filesystem::remove_all(dirs[i].second, error);
+	} catch (const std::exception &) {
+	}
+}
+
+bool PeerAlive(uint16_t client)
+{
+	const auto peers = Transport().Peers();
+	return std::find(peers.begin(), peers.end(), client) != peers.end();
+}
+
+// ---------------------------------------------------------------------------
+// Inbound party traffic (both roles, lobby and in game)
+// ---------------------------------------------------------------------------
+void OnComplete(Incoming &in);
+
+void HandleParty(const net::RetroNetEvent &event)
+{
+	const Bytes &bytes = event.data;
+	if (bytes.size() < 5 || std::memcmp(bytes.data(), "NPP1", 4) != 0) return;
+	Reader r { bytes };
+	r.offset = 5;
+	const auto type = static_cast<Msg>(bytes[4]);
+	const bool host = Transport().State().client == 0;
+	switch (type) {
+	case Msg::Hello: {
+		if (!host || P.phase.load() != static_cast<uint32_t>(PartyPhaseKind::Lobby)) return;
+		if (r.U8() != 1) return;
+		GuestInfo info;
+		info.client = event.client;
+		info.seat = r.U8();
+		const uint8_t cls = r.U8();
+		info.heroClass = cls == 0xFF ? -1 : cls;
+		info.name = RetroPartySanitizeName(GetName(r));
+		const auto content = r.Array<32>();
+		if (content != RetroCheckpointContentHash()) {
+			Writer w;
+			w.data = PartyMessage(Msg::Refuse);
+			const std::string text = "This borne loads a different DIABDAT.MPQ or mode than the host.";
+			w.Raw(text.data(), text.size());
+			SendParty(event.client, w.data);
+			return;
+		}
+		if (info.seat < 1 || info.seat > 4) info.seat = 4;
+		const auto found = P.guests.find(event.client);
+		info.arrival = found == P.guests.end() ? PartyNow() : found->second.arrival;
+		P.guests[event.client] = info;
+		return;
+	}
+	case Msg::Plan:
+	case Msg::Part: {
+		if ((type == Msg::Plan) == host) return;
+		Incoming in;
+		in.client = event.client;
+		in.kind = type;
+		in.id = r.U32();
+		in.expected = r.U32();
+		in.sha = r.Array<32>();
+		if (in.expected > MaxBlob) return;
+		if (type == Msg::Plan) {
+			in.slot = r.U8();
+			in.resume = r.U8() != 0;
+			P.assignedSlot = in.slot;
+		} else {
+			in.checkpoint = r.Array<16>();
+		}
+		in.data.reserve(in.expected);
+		P.incoming.emplace(std::make_pair(event.client, in.id), std::move(in));
+		return;
+	}
+	case Msg::Chunk: {
+		const uint32_t id = r.U32();
+		const uint32_t offset = r.U32();
+		auto found = P.incoming.find({ event.client, id });
+		if (found == P.incoming.end()) return;
+		auto &in = found->second;
+		if (!in.complete && offset == in.data.size() && bytes.size() - r.offset <= in.expected - in.data.size())
+			in.data.insert(in.data.end(), bytes.begin() + r.offset, bytes.end());
+		Writer w;
+		w.data = PartyMessage(Msg::Ack);
+		w.U32(id);
+		w.U32(static_cast<uint32_t>(in.data.size()));
+		SendParty(event.client, w.data);
+		if (!in.complete && in.data.size() == in.expected) {
+			in.complete = true;
+			OnComplete(in);
+		}
+		return;
+	}
+	case Msg::Ack: {
+		const uint32_t id = r.U32();
+		const uint32_t received = r.U32();
+		for (auto &out : P.outgoing) {
+			if (out.client == event.client && out.id == id && received > out.acked && received <= out.data.size()) {
+				out.acked = received;
+				out.sent = std::max(out.sent, out.acked);
+				out.progressTick = PartyNow();
+			}
+		}
+		return;
+	}
+	case Msg::Ready: {
+		if (!host) return;
+		const auto found = P.guests.find(event.client);
+		if (found == P.guests.end()) return;
+		if (r.U8() == 1) {
+			found->second.ready = true;
+		} else {
+			P.lastError = "A player could not install the saved party: " + std::string(bytes.begin() + r.offset, bytes.end());
+			PartyNote("NelfePlay: " + P.lastError);
+		}
+		return;
+	}
+	case Msg::Go:
+		if (!host) P.goReceived = true;
+		return;
+	case Msg::Refuse:
+		if (!host) {
+			P.lastError = std::string(bytes.begin() + r.offset, bytes.end());
+			PartyNote("NelfePlay: " + P.lastError);
+			P.phase = static_cast<uint32_t>(PartyPhaseKind::Error);
+		}
+		return;
+	}
+}
+
+void PumpIncoming()
+{
+	net::RetroNetEvent event;
+	const auto generation = Transport().State().generation;
+	for (unsigned i = 0; i < 256 && Transport().TakeParty(generation, event); ++i) {
+		try {
+			HandleParty(event);
+		} catch (const std::exception &) {
+			// A malformed party packet is ignored; the sender retransmits.
+		}
+	}
+}
+
+void PartyPump()
+{
+	DvlNet_PumpCheckpointControl();
+	PumpIncoming();
+	PumpOutgoing();
+}
+
+// ---------------------------------------------------------------------------
+// Host: building and writing the bundle
+// ---------------------------------------------------------------------------
+std::optional<RosterEntry> RosterFor(uint8_t seat)
+{
+	if (!P.bundle) return std::nullopt;
+	for (const auto &entry : P.bundle->roster)
+		if (entry.seat == seat) return entry;
+	return std::nullopt;
+}
+
+void FinishCollection()
+{
+	if (!P.collecting) return;
+	const auto peer = net::GetCheckpointPeerState();
+	for (uint8_t slot = 0; slot < 4; ++slot)
+		if ((peer.playerMask & (1U << slot)) != 0 && P.parts.count(slot) == 0) return;
+	Bundle bundle;
+	bundle.generation = (P.bundle ? P.bundle->generation : 0) + 1;
+	bundle.build = CurrentBuild();
+	bundle.content = RetroCheckpointContentHash();
+	bundle.mode = (gbIsSpawn ? 1 : 0) | (gbIsHellfire ? 2 : 0);
+	bundle.game = { static_cast<uint8_t>(sgGameInitInfo.nDifficulty), sgGameInitInfo.nTickRate, sgGameInitInfo.bRunInTown,
+		sgGameInitInfo.bTheoQuest, sgGameInitInfo.bCowQuest, sgGameInitInfo.bFriendlyFire, sgGameInitInfo.fullQuests };
+	bundle.hasWorld = true;
+	bundle.checkpoint = *P.collecting;
+	for (const auto &[slot, part] : P.parts) {
+		if (part.manifest != P.parts.begin()->second.manifest) {
+			P.lastError = "Seat parts disagree on the group manifest.";
+			P.collecting.reset();
+			P.parts.clear();
+			return;
+		}
+		bundle.world.push_back({ slot, part.hero.seat, part.metadata, part.engine });
+		bundle.roster.push_back(part.hero);
+	}
+	bundle.manifest = P.parts.begin()->second.manifest;
+	for (size_t i = 0; i < bundle.world.size(); ++i) {
+		if (static_cast<size_t>(bundle.world[i].slot) != i) {
+			P.lastError = "Seat parts are not contiguous.";
+			P.collecting.reset();
+			P.parts.clear();
+			return;
+		}
+	}
+	// Heroes of absent seats stay in the adventure for a later session.
+	if (P.bundle) {
+		for (const auto &entry : P.bundle->roster) {
+			if (std::none_of(bundle.roster.begin(), bundle.roster.end(), [&](const RosterEntry &e) { return e.seat == entry.seat; }))
+				bundle.roster.push_back(entry);
+		}
+	}
+	std::sort(bundle.roster.begin(), bundle.roster.end(), [](const RosterEntry &a, const RosterEntry &b) { return a.seat < b.seat; });
+	try {
+		const Bytes file = EncodeBundle(bundle);
+		DecodeBundle(file); // never publish what we could not read back
+		AtomicWrite(BundlePath(), file);
+		P.generation = bundle.generation;
+		P.bundle = std::move(bundle);
+		++P.saves;
+		P.lastSave = PartyNow();
+		P.levelChanged = false;
+		P.lastError.clear();
+		if (P.requestPending) {
+			P.requestPending = false;
+			P.lastReason = "request";
+		}
+		Prune(P.collecting);
+		WriteStatus();
+	} catch (const std::exception &e) {
+		P.lastError = std::string("Cannot write group.npa: ") + e.what();
+		WriteStatus();
+	}
+	P.collecting.reset();
+	P.parts.clear();
+}
+
+void OnComplete(Incoming &in)
+{
+	const bool valid = Hash(in.data) == in.sha;
+	if (in.kind == Msg::Plan) {
+		Writer w;
+		w.data = PartyMessage(Msg::Ready);
+		try {
+			if (!valid) throw std::runtime_error("transfer verification failed");
+			InstallPackage(DecodePackage(in.data), in.slot);
+			w.U8(1);
+		} catch (const std::exception &e) {
+			w.U8(0);
+			const std::string text = e.what();
+			w.Raw(text.data(), std::min<size_t>(text.size(), 200));
+		}
+		SendParty(in.client, w.data);
+		P.readySent = true;
+	} else if (in.kind == Msg::Part && valid) {
+		try {
+			auto part = DecodePart(in.data);
+			if (P.collecting && part.checkpoint == *P.collecting) {
+				P.parts[part.slot] = std::move(part);
+				FinishCollection();
+			}
+		} catch (const std::exception &e) {
+			P.lastError = std::string("Invalid seat part: ") + e.what();
+		}
+	}
+	P.incoming.erase({ in.client, in.id });
+}
+
+SeatPart ReadLocalPart(const Id &id, uint8_t slot)
+{
+	const auto directory = SeatDirectory(P.checkpoints, id, slot);
+	SeatPart part;
+	part.checkpoint = id;
+	part.slot = slot;
+	part.manifest = ReadFile(directory / "manifest.bin", 4096);
+	part.metadata = ReadFile(directory / "metadata.bin", 4096);
+	part.engine = ReadFile(directory / "engine.bin");
+	part.hero.seat = P.config.seat;
+	part.hero.hero = ReadFile(directory / "hero.sv", 4 * 1024 * 1024);
+	std::error_code error;
+	if (std::filesystem::is_regular_file(directory / "stash.sv", error))
+		part.hero.stash = ReadFile(directory / "stash.sv", 8 * 1024 * 1024);
+	if (MyPlayer == nullptr) throw std::runtime_error("No local hero.");
+	part.hero.name = MyPlayer->_pName;
+	part.hero.heroClass = static_cast<uint8_t>(MyPlayer->_pClass);
+	part.hero.level = MyPlayer->getCharacterLevel();
+	return part;
+}
+
+// ---------------------------------------------------------------------------
+// Host plan
+// ---------------------------------------------------------------------------
+void BuildPlan()
+{
+	std::vector<GuestInfo *> order;
+	for (auto &[client, info] : P.guests)
+		order.push_back(&info);
+	std::sort(order.begin(), order.end(), [](const GuestInfo *a, const GuestInfo *b) {
+		return a->seat != b->seat ? a->seat < b->seat : a->arrival < b->arrival;
+	});
+	P.slotSeats = { P.config.seat, 0, 0, 0 };
+	P.planMask = 1;
+	bool uniqueSeats = true;
+	for (size_t i = 0; i < order.size() && i < 3; ++i) {
+		order[i]->slot = static_cast<uint8_t>(i + 1);
+		P.slotSeats[i + 1] = order[i]->seat;
+		P.planMask |= 1U << (i + 1);
+		if (order[i]->seat == P.config.seat || (i > 0 && order[i - 1]->seat == order[i]->seat)) uniqueSeats = false;
+		Transport().ReserveSlot(order[i]->client, order[i]->slot);
+	}
+	P.planExact = false;
+	if (P.bundle && P.bundle->hasWorld && uniqueSeats && P.bundle->build == CurrentBuild()
+	    && P.bundle->content == RetroCheckpointContentHash() && P.bundle->world.size() == order.size() + 1) {
+		P.planExact = true;
+		for (size_t slot = 0; slot < P.bundle->world.size(); ++slot)
+			if (P.bundle->world[slot].seat != P.slotSeats[slot]) P.planExact = false;
+	}
+	P.planHasGame = P.bundle.has_value();
+	if (P.bundle) P.planGame = P.bundle->game;
+	P.resumeKind = P.planExact ? 1 : (P.bundle && !P.bundle->roster.empty() ? 2 : 0);
+}
+
+SeatPackage PackageFor(uint8_t slot, uint8_t seat)
+{
+	SeatPackage package;
+	if (P.planExact) {
+		const auto &part = P.bundle->world[slot];
+		package.resume = true;
+		package.checkpoint = P.bundle->checkpoint;
+		package.manifest = P.bundle->manifest;
+		package.metadata = part.metadata;
+		package.engine = part.engine;
+	}
+	package.hero = RosterFor(seat);
+	return package;
+}
+
+bool WaitLoop(const std::function<bool()> &done, uint32_t timeoutMs, const std::function<void()> &every = {})
+{
+	const uint32_t start = PartyNow();
+	uint32_t lastNote = 0;
+	while (!done()) {
+		if (RetroCoreIsUnloading()) RetroCoreExit(0);
+		if (!net::RetroNetIsActive()) return false;
+		PartyPump();
+		if (every && PartyNow() - lastNote > 3000) {
+			lastNote = PartyNow();
+			every();
+		}
+		if (timeoutMs != 0 && PartyNow() - start > timeoutMs) return false;
+		SDL_Delay(8);
+	}
+	return true;
+}
+
+bool HostLobby()
+{
+	P.host = true;
+	P.bundle = ReadBundle();
+	if (P.bundle) P.generation = P.bundle->generation;
+	const uint32_t start = PartyNow();
+	for (;;) {
+		P.phase = static_cast<uint32_t>(PartyPhaseKind::Lobby);
+		P.guests.clear();
+		Transport().ClearReservations();
+		const uint8_t expected = std::clamp<uint8_t>(P.config.expectedPlayers, 2, 4);
+		const bool gathered = WaitLoop(
+		    [&] {
+			    for (auto it = P.guests.begin(); it != P.guests.end();)
+				    it = PeerAlive(it->first) ? std::next(it) : P.guests.erase(it);
+			    if (P.guests.size() + 1 >= expected) return true;
+			    // After a minute, START on the host begins with the players present.
+			    return PartyNow() - start > 60000 && !P.guests.empty() && RetroCoreFrontendButton(3);
+		    },
+		    0,
+		    [&] {
+			    std::string text = "NelfePlay: waiting for players (" + std::to_string(P.guests.size() + 1) + "/" + std::to_string(expected) + ")";
+			    if (PartyNow() - start > 60000 && !P.guests.empty()) text += " - START: begin without the missing players";
+			    PartyNote(text);
+		    });
+		if (!gathered) return false;
+		BuildPlan();
+		P.phase = static_cast<uint32_t>(PartyPhaseKind::Transfer);
+		for (auto &[client, info] : P.guests) {
+			if (info.slot == 0) continue;
+			const auto package = PackageFor(info.slot, info.seat);
+			const uint8_t slot = info.slot;
+			const bool resume = P.planExact;
+			StartTransfer(client, Msg::Plan, EncodePackage(package), [&](Writer &w) {
+				w.U8(slot);
+				w.U8(resume ? 1 : 0);
+			});
+		}
+		InstallPackage(PackageFor(0, P.config.seat), 0);
+		PartyNote(P.planExact ? "NelfePlay: restoring the saved party..." : (P.resumeKind == 2 ? "NelfePlay: new game with the adventure's heroes..." : "NelfePlay: starting the party..."));
+		const bool ready = WaitLoop(
+		    [&] {
+			    bool all = true;
+			    for (const auto &[client, info] : P.guests) {
+				    if (info.slot == 0) continue;
+				    if (!PeerAlive(client)) return true; // someone left: back to the lobby
+				    all = all && info.ready;
+			    }
+			    return all;
+		    },
+		    600000);
+		bool everyoneHere = true;
+		for (const auto &[client, info] : P.guests)
+			if (info.slot != 0 && !PeerAlive(client)) everyoneHere = false;
+		if (ready && everyoneHere) return true;
+		P.outgoing.clear();
+		PartyNote("NelfePlay: a player left while preparing the party; waiting again.");
+	}
+}
+
+bool GuestLobby()
+{
+	P.host = false;
+	P.phase = static_cast<uint32_t>(PartyPhaseKind::Lobby);
+	uint32_t lastHello = 0;
+	return WaitLoop(
+	           [&] {
+		           if (P.phase.load() == static_cast<uint32_t>(PartyPhaseKind::Error)) return true;
+		           if (!P.goReceived && PartyNow() - lastHello > 500) {
+			           lastHello = PartyNow();
+			           Writer w;
+			           w.data = PartyMessage(Msg::Hello);
+			           w.U8(1);
+			           w.U8(P.config.seat);
+			           w.U8(P.config.heroClass < 0 ? 0xFF : static_cast<uint8_t>(P.config.heroClass));
+			           PutName(w, P.config.heroName);
+			           w.Array(RetroCheckpointContentHash());
+			           SendParty(0, w.data);
+		           }
+		           if (P.readySent) P.phase = static_cast<uint32_t>(PartyPhaseKind::Transfer);
+		           return P.goReceived && P.readySent;
+	           },
+	           0,
+	           [&] { PartyNote(P.readySent ? "NelfePlay: ready, waiting for the host..." : "NelfePlay: joining the host's party..."); })
+	    && P.phase.load() != static_cast<uint32_t>(PartyPhaseKind::Error);
+}
+
+void ApplyGameSettings(GameData *gameData)
+{
+	if (P.planHasGame) {
+		gameData->nDifficulty = static_cast<_difficulty>(P.planGame.difficulty);
+		gameData->nTickRate = P.planGame.tickRate;
+		gameData->bRunInTown = P.planGame.runInTown;
+		gameData->bTheoQuest = P.planGame.theoQuest;
+		gameData->bCowQuest = P.planGame.cowQuest;
+		gameData->bFriendlyFire = P.planGame.friendlyFire;
+		gameData->fullQuests = P.planGame.fullQuests;
+	} else {
+		gameData->nDifficulty = static_cast<_difficulty>(std::min<uint8_t>(P.config.difficulty, 2));
+	}
+}
+
+bool IsLevelTransitionIdle()
+{
+	return gbRunGame && MyPlayer != nullptr && !gbGameDestroyed && gbBufferMsgs == 0;
+}
+
+void TrackLevels()
+{
+	for (size_t i = 0; i < std::min<size_t>(4, Players.size()); ++i) {
+		const int level = Players[i].plractive ? static_cast<int>(Players[i].plrlevel) + (Players[i].plrIsOnSetLevel ? 100 : 0) : -1;
+		if (P.lastLevels[i] != level) {
+			if (P.lastLevels[i] != -1 && level != -1) P.levelChanged = true;
+			P.lastLevels[i] = level;
+		}
+	}
+}
+
+void HostInGame()
+{
+	const uint32_t now = PartyNow();
+	const auto peer = net::GetCheckpointPeerState();
+	// Automatic entry knows the planned seats; a manual party saves any complete group.
+	const uint8_t wanted = P.config.autoEntry ? P.planMask : peer.playerMask;
+	const bool groupComplete = peer.joined && peer.playerMask == wanted && (wanted == 3 || wanted == 7 || wanted == 15);
+	const uint32_t status = RetroCheckpointStatus();
+	const uint32_t checkpointGeneration = RetroCheckpointGeneration();
+
+	// Outcome of an automatic operation started earlier.
+	if (P.autoRequestInFlight && RetroCheckpointIdle()) {
+		P.autoRequestInFlight = false;
+		if (status == 6 && checkpointGeneration != P.observedCheckpointGeneration) {
+			P.resumePending = false;
+			P.phase = static_cast<uint32_t>(PartyPhaseKind::Playing);
+			P.lastSave = now;
+			WriteStatus();
+		} else if (status == 7) {
+			P.lastAttempt = now;
+			if (P.requestPending && ++P.requestAttempts >= 6) {
+				P.requestPending = false;
+				P.lastError = "save request failed after several attempts";
+				WriteStatus();
+			}
+		}
+		P.observedCheckpointGeneration = checkpointGeneration;
+	}
+	if (!RetroCheckpointIdle() || P.collecting) {
+		if (P.collecting && now - P.collectStart > 120000) {
+			P.lastError = "A player's part of the group save did not arrive.";
+			P.collecting.reset();
+			P.parts.clear();
+			WriteStatus();
+		}
+		return;
+	}
+	if (!groupComplete || !IsLevelTransitionIdle()) return;
+	if (P.gameStart == 0) P.gameStart = now;
+
+	if (P.resumePending) {
+		if (now - P.gameStart < 3000 || now - P.lastAttempt < 5000) return;
+		if (++P.resumeAttempts > 8) {
+			P.resumePending = false;
+			P.resumeKind = 2;
+			P.lastError = "The saved world could not be restored; the heroes continue in a new game.";
+			PartyNote("NelfePlay: " + P.lastError);
+			WriteStatus();
+			return;
+		}
+		P.phase = static_cast<uint32_t>(PartyPhaseKind::Resuming);
+		P.lastAttempt = now;
+		P.autoRequestInFlight = true;
+		P.observedCheckpointGeneration = checkpointGeneration;
+		RetroCheckpointRequestAuto(true);
+		return;
+	}
+	if (!P.config.adventure) return;
+
+	std::error_code error;
+	if (!P.requestPending && std::filesystem::exists(RequestPath(), error)) {
+		std::filesystem::remove(RequestPath(), error);
+		P.requestPending = true;
+		P.requestAttempts = 0;
+		WriteStatus();
+	}
+	std::string reason;
+	if (P.requestPending)
+		reason = "request";
+	else if (P.saves == 0 && now - P.gameStart >= FirstSaveMs && P.resumeKind != 1)
+		reason = "start";
+	else if (now - std::max(P.lastSave, P.gameStart) >= PeriodicMs)
+		reason = "timer";
+	else if (P.levelChanged && now - std::max(P.lastSave, P.gameStart) >= LevelSaveMs)
+		reason = "level";
+	if (reason.empty() || (now - P.lastAttempt < RetryMs && reason != "request") || now - P.lastAttempt < 3000) return;
+	P.lastReason = reason;
+	P.lastAttempt = now;
+	P.autoRequestInFlight = true;
+	P.observedCheckpointGeneration = checkpointGeneration;
+	RetroCheckpointRequestAuto(false);
+}
+
+} // namespace
+
+std::string RetroPartySanitizeName(const std::string &name)
+{
+	return party::SanitizeName(name);
+}
+
+void RetroPartyConfigure(const std::string &savePath, const RetroPartyConfig &config)
+{
+	P.config = config;
+	P.config.heroName = RetroPartySanitizeName(config.heroName);
+	if (P.config.heroName.empty()) P.config.heroName = "player";
+	P.save = std::filesystem::u8path(savePath);
+	P.adventure = P.save / "adventure";
+	P.checkpoints = P.save / "checkpoints";
+	P.phase = 0;
+	P.consumed = false;
+	P.disabled = false;
+	if (P.config.adventure) {
+		std::error_code error;
+		std::filesystem::create_directories(P.adventure, error);
+	}
+}
+
+bool RetroPartyAutoEntry() { return P.config.autoEntry && !P.disabled; }
+
+bool RetroPartyWaitForNetwork()
+{
+	const uint32_t start = PartyNow();
+	while (!net::RetroNetIsActive()) {
+		if (RetroCoreIsUnloading()) RetroCoreExit(0);
+		if (PartyNow() - start > 30000) {
+			P.disabled = true;
+			PartyNote("NelfePlay: no RetroArch netplay session; automatic party entry is disabled.");
+			return false;
+		}
+		SDL_Delay(20);
+	}
+	return true;
+}
+
+bool RetroPartyPrepare(GameData *gameData)
+{
+	if (P.consumed) return false;
+	P.consumed = true;
+	try {
+		const bool ok = net::RetroNetIsHost() ? HostLobby() : GuestLobby();
+		if (!ok) {
+			P.phase = static_cast<uint32_t>(PartyPhaseKind::Error);
+			if (P.lastError.empty()) P.lastError = "The party could not be prepared.";
+			PartyNote("NelfePlay: " + P.lastError);
+			WriteStatus();
+			return false;
+		}
+		if (P.host) ApplyGameSettings(gameData);
+		P.phase = static_cast<uint32_t>(PartyPhaseKind::Joining);
+		if (!SNetInitializeProvider(SELCONN_RETRO, gameData)) return false;
+		return true;
+	} catch (const RetroCoreShutdown &) {
+		throw;
+	} catch (const std::exception &e) {
+		P.phase = static_cast<uint32_t>(PartyPhaseKind::Error);
+		P.lastError = e.what();
+		PartyNote(std::string("NelfePlay: ") + e.what());
+		WriteStatus();
+		return false;
+	}
+}
+
+bool RetroPartyEnterGame(GameData *gameData, int *playerId)
+{
+	if (P.host) {
+		ApplyGameSettings(gameData);
+		if (!SNetCreateGame(nullptr, nullptr, reinterpret_cast<char *>(gameData), sizeof(*gameData), playerId)) return false;
+		for (const auto &[client, info] : P.guests)
+			if (info.slot != 0) SendParty(client, PartyMessage(Msg::Go));
+		P.resumePending = P.planExact;
+	} else {
+		bool joined = false;
+		for (int attempt = 0; attempt < 6 && !joined; ++attempt) {
+			if (RetroCoreIsUnloading()) RetroCoreExit(0);
+			joined = SNetJoinGame(nullptr, nullptr, playerId);
+		}
+		if (!joined) return false;
+	}
+	P.phase = static_cast<uint32_t>(P.resumePending ? PartyPhaseKind::Resuming : PartyPhaseKind::Playing);
+	P.gameStart = 0;
+	P.lastSave = 0;
+	P.lastAttempt = 0;
+	P.lastLevels = { -1, -1, -1, -1 };
+	WriteStatus();
+	return true;
+}
+
+bool RetroPartyHeroChosen() { return P.heroChosen; }
+
+void RetroPartyUpdate()
+{
+	if (!P.config.autoEntry && !P.config.adventure) return;
+	if (!net::RetroNetIsActive()) return;
+	try {
+		PartyPump();
+		if (!gbRunGame || !gbIsMultiplayer) return;
+		TrackLevels();
+		if (net::RetroNetIsHost() && MyPlayerId == 0) HostInGame();
+	} catch (const RetroCoreShutdown &) {
+		throw;
+	} catch (const std::exception &e) {
+		P.lastError = e.what();
+	}
+}
+
+void RetroPartyCheckpointReleased(bool resume, const std::string &checkpointId, uint8_t seat)
+{
+	if (!P.config.adventure || resume) return;
+	try {
+		const Id id = ParseId(checkpointId);
+		auto part = ReadLocalPart(id, seat);
+		if (seat == 0) {
+			P.collecting = id;
+			P.parts.clear();
+			P.collectStart = PartyNow();
+			P.parts[0] = std::move(part);
+			FinishCollection();
+		} else {
+			StartTransfer(0, Msg::Part, EncodePart(part), [&](Writer &w) { w.Array(id); });
+			Prune(id);
+		}
+	} catch (const std::exception &e) {
+		P.lastError = std::string("Cannot send this seat's part: ") + e.what();
+		WriteStatus();
+	}
+}
+
+void RetroPartyStageExtras(const std::filesystem::path &staging)
+{
+	if (!P.config.adventure) return;
+	pfile_libretro_write_local_hero((staging / "hero.sv").string());
+	pfile_libretro_write_local_stash((staging / "stash.sv").string());
+}
+
+uint32_t RetroPartyPhase() { return P.phase.load(); }
+uint32_t RetroPartyFlags()
+{
+	return (P.config.autoEntry ? 1U : 0U) | (P.config.adventure ? 2U : 0U) | (P.host ? 4U : 0U);
+}
+uint32_t RetroPartyBundleGeneration() { return P.generation.load(); }
+uint32_t RetroPartyResumeKind() { return P.resumeKind.load(); }
+uint32_t RetroPartySaveCount() { return P.saves.load(); }
+uint32_t RetroPartyLocalSeat() { return P.config.seat; }
+
+} // namespace devilution

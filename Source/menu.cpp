@@ -15,6 +15,9 @@
 #include "pfile.h"
 #include "storm/storm_net.hpp"
 #include "utils/language.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_party.h"
+#endif
 
 namespace devilution {
 
@@ -96,6 +99,11 @@ bool mainmenu_select_hero_dialog(GameData *gameData)
 {
 	OptionEntryInt<uint32_t> *pSaveNumberFromOptions = nullptr;
 	_selhero_selections dlgresult = SELHERO_NEW_DUNGEON;
+#ifdef DEVILUTIONX_LIBRETRO
+	// Automatic party entry has already installed and selected this seat's hero.
+	if (gbIsMultiplayer && RetroPartyHeroChosen())
+		return true;
+#endif
 	if (demo::IsRunning()) {
 		pfile_ui_set_hero_infos(DummyGetHeroInfo);
 		gbLoadGame = true;
@@ -146,6 +154,17 @@ void mainmenu_loop()
 
 	RefreshMusic();
 	done = false;
+
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay automatic entry: the host creates the game and the guests join
+	// it without the title, provider, hero or game menus. Leaving the game
+	// ends the session instead of returning to the title screen.
+	if (RetroPartyAutoEntry() && RetroPartyWaitForNetwork()) {
+		InitMultiPlayerMenu();
+		music_stop();
+		return;
+	}
+#endif
 
 	do {
 		_mainmenu_selections menu = MAINMENU_NONE;

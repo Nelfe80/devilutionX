@@ -201,6 +201,12 @@ tl::expected<void, PacketError> retro_provider::HandleJoin(std::uint16_t client,
 	}
 	const bool newPlayer = slot == PLR_BROADCAST;
 	if (newPlayer) {
+		// Automatic party entry reserves each connection's native seat so a
+		// resumed group keeps its places regardless of the arrival order.
+		if (const auto reserved = transport_.ReservedSlot(client); reserved && *reserved < MAX_PLRS && clientByPlayer_[*reserved] == NoClient)
+			slot = *reserved;
+	}
+	if (newPlayer && slot == PLR_BROADCAST) {
 		for (plr_t i = 1; i < MAX_PLRS; ++i) {
 			if (clientByPlayer_[i] == NoClient) {
 				slot = i;

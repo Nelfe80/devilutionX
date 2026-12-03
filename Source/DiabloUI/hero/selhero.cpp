@@ -41,6 +41,9 @@ const char *title = "";
 _selhero_selections selhero_result;
 bool selhero_navigateYesNo;
 bool selhero_isSavegame;
+#ifdef DEVILUTIONX_LIBRETRO
+bool selhero_classOnly = false;
+#endif
 
 std::vector<std::unique_ptr<UiItemBase>> vecSelHeroDialog;
 std::vector<std::unique_ptr<UiListItem>> vecSelHeroDlgItems;
@@ -262,6 +265,14 @@ void AddSelHeroBackground()
 void SelheroClassSelectorSelect(size_t value)
 {
 	auto hClass = static_cast<HeroClass>(vecSelHeroDlgItems[value]->m_value);
+#ifdef DEVILUTIONX_LIBRETRO
+	if (selhero_classOnly && !(gbIsSpawn && hClass != HeroClass::Warrior)) {
+		selhero_heroInfo.heroclass = hClass;
+		selhero_result = SELHERO_NEW_DUNGEON;
+		selhero_endMenu = true;
+		return;
+	}
+#endif
 	if (gbIsSpawn && (hClass == HeroClass::Rogue || hClass == HeroClass::Sorcerer || (hClass == HeroClass::Bard && !gbBard))) {
 		RemoveSelHeroBackground();
 		UiSelOkDialog(nullptr, _("The Rogue and Sorcerer are only available in the full retail version of Diablo. Visit https://www.gog.com/game/diablo to purchase.").data(), false);
@@ -294,6 +305,10 @@ void SelheroClassSelectorSelect(size_t value)
 
 void SelheroClassSelectorEsc()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (selhero_classOnly)
+		return; // the party is waiting for this hero: a class is required
+#endif
 	vecSelDlgItems.clear();
 	vecSelHeroDlgItems.clear();
 
@@ -601,6 +616,29 @@ static void UiSelHeroDialog(
 	*dlgresult = selhero_result;
 	*saveNumber = selhero_heroInfo.saveNumber;
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+HeroClass UiSelHeroClassDialog(void (*fnstats)(HeroClass, _uidefaultstats *))
+{
+	gfnHeroStats = fnstats;
+	gfnHeroInfo = [](bool (*)(_uiheroinfo *)) { return true; };
+	selhero_isMultiPlayer = true;
+	selhero_classOnly = true;
+	selhero_navigateYesNo = false;
+	selhero_heroInfo = {};
+	selhero_Init();
+	SelheroListSelect(selhero_SaveCount);
+	selhero_endMenu = false;
+	while (!selhero_endMenu) {
+		UiClearScreen();
+		UiRenderItems(vecSelHeroDialog);
+		UiPollAndRender();
+	}
+	SelheroFree();
+	selhero_classOnly = false;
+	return selhero_heroInfo.heroclass;
+}
+#endif
 
 void UiSelHeroSingDialog(
     bool (*fninfo)(bool (*fninfofunc)(_uiheroinfo *)),

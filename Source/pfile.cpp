@@ -939,6 +939,62 @@ void pfile_clear_snapshot_levels()
 	SnapshotLevelTimeline.clear();
 	SnapshotLevelTimelineActive = false;
 }
+
+std::string pfile_libretro_hero_path(uint32_t slot) { return GetSavePath(slot); }
+std::string pfile_libretro_stash_path() { return GetStashSavePath(); }
+
+bool pfile_libretro_hero_identity(uint32_t slot, std::string &name, uint8_t &heroClass, uint8_t &level)
+{
+	auto archive = CreateSaveReader(GetSavePath(slot));
+	if (!archive) return false;
+	std::size_t length = 0;
+	int32_t error = 0;
+	auto data = archive->ReadFile("hero", length, error);
+	if (error != 0 || !data || length > 65536 || codec_decode(data.get(), length, pfile_get_password()) != sizeof(PlayerPack)) return false;
+	PlayerPack hero;
+	std::memcpy(&hero, data.get(), sizeof(hero));
+	const auto *end = static_cast<const char *>(std::memchr(hero.pName, 0, sizeof(hero.pName)));
+	if (end == nullptr) return false;
+	name.assign(hero.pName, end - hero.pName);
+	heroClass = hero.pClass;
+	level = hero.pLevel;
+	return true;
+}
+
+void pfile_libretro_write_local_hero(const std::string &path)
+{
+	if (MyPlayer == nullptr) throw std::runtime_error("No local hero to export.");
+	SaveWriter writer(path);
+	pfile_write_hero(writer, false);
+}
+
+void pfile_libretro_write_local_stash(const std::string &path)
+{
+	SaveWriter writer(path);
+	SaveStash(writer);
+}
+
+uint32_t pfile_libretro_create_hero(std::string_view name, HeroClass heroClass)
+{
+	for (uint32_t slot = 0; slot < MAX_CHARACTERS; ++slot) {
+		const auto candidate = GetSavePath(slot);
+		if (FileExists(candidate) || DirectoryExists(candidate.c_str())) continue;
+		giNumberOfLevels = gbIsHellfire ? 25 : 17;
+		SaveWriter saveWriter(candidate);
+		Player &player = Players[0];
+		CreatePlayer(player, heroClass);
+		CopyUtf8(player._pName, name, PlayerNameLength);
+		PlayerPack pack;
+		PackPlayer(pack, player);
+		EncodeHero(saveWriter, &pack);
+		if (!gbVanilla) {
+			SaveHotkeys(saveWriter, player);
+			SaveHeroItems(saveWriter, player);
+		}
+		return slot;
+	}
+	return MAX_CHARACTERS;
+}
 #endif
 
 #ifdef UNPACKED_SAVES

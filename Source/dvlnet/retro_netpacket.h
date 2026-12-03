@@ -13,7 +13,7 @@ namespace devilution::net {
 
 // The engine protocol is intentionally distinct from the standalone TCP and
 // ZeroTier protocols. All peers must load the same NelfePlay core build.
-inline constexpr char RetroNetProtocolVersion[] = "nelfeplay-devilutionx-3";
+inline constexpr char RetroNetProtocolVersion[] = "nelfeplay-devilutionx-4";
 inline constexpr std::size_t RetroNetMaxPlayers = 4;
 inline constexpr std::size_t RetroNetMaxObservers = 4;
 inline constexpr std::size_t RetroNetHeaderSize = 12;
@@ -22,7 +22,8 @@ inline constexpr std::size_t RetroNetMaxPayload = 65536 - RetroNetHeaderSize;
 enum class RetroPacketKind : std::uint8_t { Data = 1,
 	Reject = 2,
 	Control = 3,
-	World = 4 };
+	World = 4,
+	Party = 5 };
 
 inline constexpr std::uint8_t CheckpointBroadcast = 0xFF;
 inline constexpr std::size_t CheckpointControlMaxBytes = 4096;
@@ -124,6 +125,17 @@ public:
 	bool MarkPlayer(std::uint8_t slot, std::uint16_t client);
 	void RemovePlayer(std::uint8_t slot);
 	std::optional<std::uint16_t> PlayerEndpoint(std::uint8_t slot) const;
+	// Party traffic (automatic entry and group-save transfers) exists before a
+	// native Diablo join. It has its own bounded queues and recoverable
+	// backpressure: a full party queue never invalidates gameplay packets.
+	bool QueueParty(std::uint64_t generation, std::uint16_t destination, const std::vector<unsigned char> &data);
+	bool TakeParty(std::uint64_t generation, RetroNetEvent &event);
+	std::size_t PartyOutgoingBytes() const;
+	std::vector<std::uint16_t> Peers() const;
+	// The host may reserve a native slot for a connection before it joins.
+	void ReserveSlot(std::uint16_t client, std::uint8_t slot);
+	std::optional<std::uint8_t> ReservedSlot(std::uint16_t client) const;
+	void ClearReservations();
 
 private:
 	void ClearQueues();
@@ -148,6 +160,11 @@ private:
 	std::set<std::uint16_t> observers_;
 	std::set<std::uint16_t> worldFailed_;
 	std::map<std::uint8_t, std::uint16_t> playerEndpoints_;
+	std::deque<RetroNetEvent> partyIncoming_;
+	std::deque<RetroNetOutbound> partyOutgoing_;
+	std::size_t partyIncomingBytes_ = 0;
+	std::size_t partyOutgoingBytes_ = 0;
+	std::map<std::uint16_t, std::uint8_t> reservedSlots_;
 };
 
 // These callbacks are called ONLY on the RetroArch thread. The engine can use
