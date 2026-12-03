@@ -86,7 +86,7 @@ int retro_provider::create(std::string /*address*/)
 	playerMask_ = static_cast<std::uint8_t>(1U << plr_self);
 	transport_.MarkPlayer(plr_self, 0);
 	PublishCheckpointState();
-	if (!Connect(0).has_value())
+	if (!Connect(plr_self).has_value())
 		return -1;
 	return plr_self;
 }

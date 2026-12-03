@@ -1165,6 +1165,7 @@ bool RetroPartyEnterGame(GameData *gameData, int *playerId)
 			joined = SNetJoinGame(address, nullptr, playerId);
 		}
 		if (!joined) return false;
+		RetroCoreLogInfo("party: joined native seat " + std::to_string(*playerId) + ", host seat " + std::to_string(P.planHostSlot));
 	}
 	P.phase = static_cast<uint32_t>(P.resumePending ? PartyPhaseKind::Resuming : PartyPhaseKind::Playing);
 	P.gameStart = 0;

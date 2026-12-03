@@ -110,7 +110,7 @@ nécessite un clavier ; le core transmet les événements clavier de RetroArch.
 Le frontend utilise un rendu logiciel 640 × 480 et une sortie sonore stéréo
 44 100 Hz. Il ne crée pas une fenêtre de jeu indépendante de RetroArch.
 
-## Entrée automatique et sauvegarde d'aventure (release `.4`)
+## Entrée automatique et sauvegarde d'aventure (releases `.4` et `.5`)
 
 Ces deux options servent à une partie qu'un **groupe** reprend plus tard,
 sans manipulation des menus de Diablo. Elles se posent avant le lancement.
@@ -119,12 +119,22 @@ sans manipulation des menus de Diablo. Elles se posent avant le lancement.
 `DIABDAT.MPQ` ou un dossier qui le contient (par exemple `diablo.game`).
 Après le chargement, chaque machine attend la session Netplay de RetroArch
 (30 s au plus, sinon les menus ordinaires reviennent). Les invités se
-présentent à l'hôte avec leur place (`seat`) ; l'hôte attend `players`
-joueurs, puis donne à chacun sa place native : l'hôte est le joueur 1, les
-invités suivent dans l'ordre de leurs places. Après une minute d'attente,
+présentent à l'hôte avec leur place (`seat`) et leur identité ; l'hôte attend
+`players` joueurs, puis donne à chacun sa place native. Pour une partie
+neuve, les places natives suivent les places de la salle ; l'hôte peut
+occuper n'importe quelle place native (`.5`). Après une minute d'attente,
 `Start` sur l'hôte commence avec les joueurs présents (deux au moins).
-Le héros porte le nom d'utilisateur de RetroArch (`netplay_nickname`),
-réduit aux caractères latins de base et à 15 caractères (`player` à défaut).
+**Identité du joueur** : le lanceur peut écrire, sur chaque machine,
+`adventure/player.ini` sous le dossier de sauvegardes de l'édition :
+
+```ini
+id=identifiant stable et unique du joueur
+name=nom du héros
+```
+
+Sans ce fichier, le nom d'utilisateur de RetroArch (`netplay_nickname`)
+sert d'identité et de nom. Le nom du héros est réduit aux caractères latins
+de base et à 15 caractères (`player` à défaut).
 Un héros existant de ce nom est repris ; sinon il est créé avec la classe de
 l'option, ou choisie dans la seule liste des classes (`ask`). L'hôte crée la
 partie Diablo, les invités la rejoignent à leur place réservée. Quitter la
@@ -152,14 +162,17 @@ d'erreur. `group.npa` garde aussi les héros des places absentes.
 
 Au lancement suivant, l'hôte lit `group.npa` et décide :
 
-- **mêmes places** (même nombre, l'hôte à la même place, chaque invité à sa
-  place) : il remet à chaque invité sa part et son héros avant la jonction,
-  puis demande la reprise coordonnée. Monde, donjons, quêtes, positions,
+- **mêmes joueurs** (même nombre, chaque joueur reconnu par son identité,
+  ou à défaut par sa place de salle), **quel que soit l'hôte et l'ordre de
+  connexion** : chaque joueur reprend la place native qu'il avait dans la
+  sauvegarde ; l'hôte remet à chaque invité sa part et son héros avant la
+  jonction, puis demande la reprise coordonnée, qu'il coordonne depuis sa
+  propre place native. Monde, donjons, quêtes, positions,
   inventaires, coffres et marchands reviennent tels quels ;
 - **autre groupe** : nouvelle partie Diablo, comme une nouvelle partie
-  multijoueur native, avec les héros du groupe : chaque place reprend le
-  héros de sa place (niveau, objets, or, coffre), une place sans héros en
-  crée un. Le monde est neuf.
+  multijoueur native, avec les héros du groupe : chaque joueur reprend son
+  héros (niveau, objets, or, coffre), retrouvé par son identité ; un joueur
+  sans héros en crée un. Le monde est neuf.
 
 Les invités n'ont besoin d'aucun fichier : un invité dont le dossier est
 vide retrouve sa place. Un fichier d'une autre release ou d'un autre

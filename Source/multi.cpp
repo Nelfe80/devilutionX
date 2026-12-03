@@ -18,6 +18,7 @@
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_party.h"
+#include "dvlnet/retro_netpacket.h"
 #endif
 #include "engine/demomode.h"
 #include "engine/point.hpp"
@@ -234,6 +235,14 @@ void HandleTurnUpperBit(uint8_t pnum)
 		if ((player_state[i] & PS_CONNECTED) != 0 && i != pnum)
 			break;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// Upstream lets the lowest connected seat serve a joiner's delta, which is
+	// always the host when it holds seat 0. A NelfePlay party can restore a
+	// group whose host sits elsewhere; another joiner may then still wait for
+	// its own delta. Every machine knows the host's seat: it serves the delta.
+	if (const uint8_t host = net::GetCheckpointHostSlot(); host < Players.size() && host != pnum && (player_state[host] & PS_CONNECTED) != 0)
+		i = host;
+#endif
 
 	if (MyPlayerId == i) {
 		sgbSendDeltaTbl[pnum] = true;

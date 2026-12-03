@@ -344,12 +344,13 @@ void StartRequest(bool resume, bool quiet)
 	if (State != Phase::Idle) throw std::runtime_error("A checkpoint operation is already in progress.");
 	if (!net::RetroNetIsHost() || MyPlayerId != Host()) throw std::runtime_error("Only player 1, the host, can request a group save or resume.");
 	Quiet = quiet;
+	Operation = resume ? Action::Resume : Action::Save; // failure notices name the right operation
 	EnsureContent();
 	Manifest manifest;
 	const Id transaction = NewId();
 	if (resume) {
 		const auto id = ReadLatest(Root, static_cast<uint8_t>(MyPlayerId));
-		manifest = DecodeManifest(ReadFile(SeatDirectory(Root, id, 0) / "manifest.bin", 4096));
+		manifest = DecodeManifest(ReadFile(SeatDirectory(Root, id, static_cast<uint8_t>(MyPlayerId)) / "manifest.bin", 4096));
 		if (manifest.id != id) throw std::runtime_error("The latest checkpoint marker is invalid.");
 	} else {
 		manifest.id = transaction;
