@@ -277,3 +277,28 @@ se déclarait connecté sur la place 0. Un invité attendait alors les données
 de niveau d'une place vide et les joueurs étaient exclus par le délai réseau.
 Les données de niveau d'un nouvel arrivant sont désormais toujours servies
 par l'hôte.
+
+## Incrément `.6` : branches d'aventure et fichier de groupe partagé
+
+Recette sous **RetroArch 1.22.2** pour Windows avec le DLL de la CI du commit
+`23fecf59` (SHA-256
+`97adca943e2d0e0f250378329002aed07eb5c49d3df0197fc2648d099c532bd1`). Joueurs
+A, B, C et D, chacun avec son dossier et son `player.ini` (places, branche,
+reprise d'un héros) ; le lanceur est simulé : `roster.json` chez l'hôte et
+fichier de tête de la branche (ou copie de la tête de la branche parente)
+posé chez l'hôte.
+
+| Phase | Groupe | Résultat |
+|---|---|---|
+| H1 | branche 1 : A (hôte), B, C | partie neuve, deux sauvegardes |
+| H5 | branche 2 depuis la 1 : D remplace C à la place 3 | monde exact, D joue le héros de C ; le nouveau fichier attribue ce héros à D (héritage C) ; la tête de la branche 1 est intacte |
+| H6 | branche 1 : C revient, hôte B | monde et héros de la branche 1 (pas ceux de la branche 2) |
+| H7 | branche 3 depuis la 1 : A et B seuls | partie neuve, héros gardés malgré une classe imposée différente ; le héros de C reste dans le fichier |
+| H8 | branche 1 : hôte C, connexion C, A, B | monde exact (non-régression `.5`) |
+| H9 | quatre joueurs, partie neuve | sauvegardes à quatre |
+
+Après chaque sauvegarde, tous les joueurs ont le même `group.npa` (même
+empreinte). Réception mesurée : 470 Ko (trois places) en 2,7 à 12 s par
+invité ; 637 Ko (quatre places) en 9,5 à 30 s pour trois invités servis
+ensemble (environ 60 Ko/s au total). Aucun joueur exclu ni retard de tour
+pendant ces envois.

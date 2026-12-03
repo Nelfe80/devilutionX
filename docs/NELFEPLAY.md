@@ -110,7 +110,7 @@ nécessite un clavier ; le core transmet les événements clavier de RetroArch.
 Le frontend utilise un rendu logiciel 640 × 480 et une sortie sonore stéréo
 44 100 Hz. Il ne crée pas une fenêtre de jeu indépendante de RetroArch.
 
-## Entrée automatique et sauvegarde d'aventure (releases `.4` et `.5`)
+## Entrée automatique et sauvegarde d'aventure (releases `.4` à `.6`)
 
 Ces deux options servent à une partie qu'un **groupe** reprend plus tard,
 sans manipulation des menus de Diablo. Elles se posent avant le lancement.
@@ -131,6 +131,19 @@ occuper n'importe quelle place native (`.5`). Après une minute d'attente,
 id=identifiant stable et unique du joueur
 name=nom du héros
 ```
+
+Depuis `.6`, le même fichier peut porter la place stable du joueur dans une
+**branche** de l'aventure et la reprise d'un héros :
+
+```ini
+seat=3
+takes_over=identifiant du joueur absent dont il joue le héros
+branch=identifiant de la branche jouée
+parent_branch=identifiant de la branche d'où elle part
+```
+
+L'hôte peut aussi recevoir `adventure/roster.json` (places occupées et
+absentes de la branche) : il y lit le nombre de joueurs à attendre.
 
 Sans ce fichier, le nom d'utilisateur de RetroArch (`netplay_nickname`)
 sert d'identité et de nom. Le nom du héros est réduit aux caractères latins
@@ -162,9 +175,13 @@ d'erreur. `group.npa` garde aussi les héros des places absentes.
 
 Au lancement suivant, l'hôte lit `group.npa` et décide :
 
-- **mêmes joueurs** (même nombre, chaque joueur reconnu par son identité,
-  ou à défaut par sa place de salle), **quel que soit l'hôte et l'ordre de
-  connexion** : chaque joueur reprend la place native qu'il avait dans la
+- **mêmes places occupées** (`.6`, places données par `player.ini`) : même
+  ensemble de places que la sauvegarde ; un joueur qui remplace un absent à
+  sa place (`takes_over`) joue le héros de cet absent dans le monde exact ;
+  le nouveau fichier attribue ce héros au remplaçant (champ d'héritage) ;
+- **mêmes joueurs** (sans places données : chaque joueur reconnu par son
+  identité, ou à défaut par sa place de salle), **quel que soit l'hôte et
+  l'ordre de connexion** : chaque joueur reprend la place native qu'il avait dans la
   sauvegarde ; l'hôte remet à chaque invité sa part et son héros avant la
   jonction, puis demande la reprise coordonnée, qu'il coordonne depuis sa
   propre place native. Monde, donjons, quêtes, positions,
@@ -175,7 +192,16 @@ Au lancement suivant, l'hôte lit `group.npa` et décide :
   sans héros en crée un. Le monde est neuf.
 
 Les invités n'ont besoin d'aucun fichier : un invité dont le dossier est
-vide retrouve sa place. Un fichier d'une autre release ou d'un autre
+vide retrouve sa place.
+
+**Fichier partagé** (`.6`) : après chaque sauvegarde de groupe, l'hôte envoie
+le `group.npa` complet à chaque joueur, en paquets de 640 octets, deux par
+image au plus pour tous les invités ensemble. Chaque invité vérifie le
+fichier, l'écrit de façon atomique dans son dossier et l'indique dans
+`status.json` (`bundle_received`, `bundle_sha256`, `bundle_receive_ms`). Tous
+les joueurs ont donc le même fichier et n'importe lequel peut héberger la
+séance suivante. `group.npa` porte la branche qui l'a écrit ; un fichier
+d'une autre branche est employé tel quel et journalisé. Un fichier d'une autre release ou d'un autre
 contenu ne restaure pas le monde ; ses héros continuent dans une partie
 neuve. Sur chaque machine, les trois checkpoints locaux les plus récents
 sont gardés.
