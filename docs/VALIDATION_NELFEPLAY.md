@@ -300,5 +300,5 @@ posé chez l'hôte.
 Après chaque sauvegarde, tous les joueurs ont le même `group.npa` (même
 empreinte). Réception mesurée : 470 Ko (trois places) en 2,7 à 12 s par
 invité ; 637 Ko (quatre places) en 9,5 à 30 s pour trois invités servis
-ensemble (environ 60 Ko/s au total). Aucun joueur exclu ni retard de tour
-pendant ces envois.
+ensemble (environ 60 Ko/s au total). Aucun joueur n'a été exclu pendant ces
+envois ; l'effet sur la fluidité n'a pas été mesuré image par image.
