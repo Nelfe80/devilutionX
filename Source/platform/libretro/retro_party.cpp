@@ -401,7 +401,7 @@ void InstallPackage(const SeatPackage &package, uint8_t slot)
 		ChooseLocalHero();
 	if (package.resume) {
 		WriteSeatCheckpoint(package.checkpoint, slot, package.manifest, package.metadata, package.engine);
-		if (slot == 0) WriteLatest(P.checkpoints, 0, package.checkpoint);
+		if (P.host) WriteLatest(P.checkpoints, slot, package.checkpoint); // the host coordinates from its own seat
 	}
 }
 
