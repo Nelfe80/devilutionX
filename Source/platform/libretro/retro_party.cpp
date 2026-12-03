@@ -35,8 +35,12 @@ namespace {
 using namespace checkpoint;
 using namespace party;
 
-constexpr size_t ChunkBytes = 8 * 1024; // RetroArch drops a connection on large netpacket commands
-constexpr size_t WindowBytes = 3 * ChunkBytes;
+// RetroArch 1.22 sizes each netplay socket buffer for a core with the
+// MUST_INITIALIZE serialization quirk to NETPLAY_MAX_STALL_FRAMES * 16 bytes
+// (960). A Netpacket command larger than that buffer is never parsed and stalls
+// the whole connection, native turns included. Keep every party packet small.
+constexpr size_t ChunkBytes = 640;
+constexpr size_t WindowBytes = 8 * ChunkBytes;
 constexpr uint32_t PeriodicMs = 5 * 60 * 1000;
 constexpr uint32_t LevelSaveMs = 2 * 60 * 1000;
 constexpr uint32_t FirstSaveMs = 10 * 1000;
