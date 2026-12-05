@@ -708,6 +708,11 @@ void DrawPlayerHelper(const Surface &out, const Player &player, Point tilePositi
 void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosition)
 {
 	assert(InDungeonBounds(tilePosition));
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors: nothing stands on the outside of the room.
+	if (RetroHavenVoidTile(tilePosition))
+		return;
+#endif
 	LightTableIndex = dLight[tilePosition.x][tilePosition.y];
 
 	DrawCell(out, tilePosition, targetBufferPosition);
@@ -807,9 +812,18 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
  */
 void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPosition, int rows, int columns)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	const Point firstTile = tilePosition;
+	const Point firstTarget = targetBufferPosition;
+#endif
 	for (int i = 0; i < rows; i++) {
 		for (int j = 0; j < columns; j++) {
+#ifdef DEVILUTIONX_LIBRETRO
+			// NelfePlay interiors: the outside of the room is black, like the outside of the map.
+			if (InDungeonBounds(tilePosition) && !RetroHavenVoidTile(tilePosition)) {
+#else
 			if (InDungeonBounds(tilePosition)) {
+#endif
 				if (!TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid))
 					DrawFloor(out, tilePosition, targetBufferPosition);
 			} else {
@@ -834,6 +848,11 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 			targetBufferPosition.x -= TILE_WIDTH / 2;
 		}
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors: rugs and other floor decor, over the whole floor
+	// and under everything else.
+	RetroHavenDrawFloorDecor(out, firstTile, firstTarget);
+#endif
 }
 
 [[nodiscard]] DVL_ALWAYS_INLINE bool IsWall(Point position)

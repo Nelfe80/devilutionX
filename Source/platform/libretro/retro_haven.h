@@ -73,7 +73,8 @@ void RetroHavenLeaveInterior();
 bool RetroHavenStoreDoor(int talk);
 void RetroHavenEnterFromStore(int talk);
 // LoadSetMap of an interior: loads the map, its exits, its light, and makes
-// every object of it inert (no selection, no breaking, no trap).
+// every object of it inert (no selection, no breaking, no trap); then places
+// the furniture of the layout (dressed map objects, free objects, floor decor).
 void RetroHavenLoadInterior();
 // LoadGameLevel, after LoadLvlGFX: in an interior, the layout's own tiles
 // (<tiles>.cel + <tiles>.min, our assets) are joined to the cathedral's and
@@ -82,5 +83,12 @@ void RetroHavenInteriorTiles();
 Point RetroHavenInteriorReturn(); // town tile in front of the door (house of an interior)
 // Gamepad action in an interior: seat, folk or ghost. Always consumes the action.
 bool RetroHavenInteriorAction();
+// Renderer, interior decor of the layout (generic: any interior level built
+// from a layout). A void tile (megatile listed in "void", or outside the map)
+// is drawn black and holds nothing: the outside of the room never shows. The
+// floor decor (furniture with "layer": "floor": rugs) is drawn once the whole
+// floor is down and before any wall, object or hero: always under the heroes.
+bool RetroHavenVoidTile(Point tile);
+void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget);
 
 } // namespace devilution
