@@ -65,6 +65,8 @@ namespace {
 /** List of character names for the character selection screen. */
 char hero_names[MAX_CHARACTERS][PlayerNameLength];
 #ifdef DEVILUTIONX_LIBRETRO
+/** NelfePlay haven: encode a single player session's hero with the multiplayer codec. */
+const char *PasswordOverride = nullptr;
 std::string CheckpointReadPath;
 bool CheckpointWriting = false;
 #ifndef UNPACKED_SAVES
@@ -995,6 +997,99 @@ uint32_t pfile_libretro_create_hero(std::string_view name, HeroClass heroClass)
 	}
 	return MAX_CHARACTERS;
 }
+
+bool pfile_libretro_import_multiplayer_hero(const std::string &source, uint32_t slot, const std::string &rename, std::string &error)
+{
+	if (slot >= MAX_CHARACTERS || gbIsMultiplayer) {
+		error = "Haven: no single player hero slot.";
+		return false;
+	}
+	const char *from = gbIsSpawn ? PASSWORD_SPAWN_MULTI : PASSWORD_MULTI;
+	const char *to = gbIsSpawn ? PASSWORD_SPAWN_SINGLE : PASSWORD_SINGLE;
+	auto archive = CreateSaveReader(std::string(source));
+	if (!archive) {
+		error = "Haven: hero.in is not a native hero archive.";
+		return false;
+	}
+	struct Entry {
+		const char *name;
+		std::unique_ptr<std::byte[]> data;
+		size_t size;
+	};
+	std::vector<Entry> entries;
+	for (const char *name : { "hero", "hotkeys", "heroitems" }) {
+		std::size_t length = 0;
+		int32_t readError = 0;
+		auto data = archive->ReadFile(name, length, readError);
+		if (readError != 0 || !data || length == 0 || length > 1024 * 1024) {
+			if (std::string_view(name) == "hero") {
+				error = "Haven: hero.in has no hero.";
+				return false;
+			}
+			continue;
+		}
+		const std::size_t decoded = codec_decode(data.get(), length, from);
+		if (decoded == 0) {
+			error = "Haven: hero.in is not a multiplayer hero.";
+			return false;
+		}
+		entries.push_back({ name, std::move(data), decoded });
+	}
+	Entry &hero = entries.front();
+	if (hero.size != sizeof(PlayerPack)) {
+		error = "Haven: hero.in has an unknown hero size.";
+		return false;
+	}
+	PlayerPack pack;
+	std::memcpy(&pack, hero.data.get(), sizeof(pack));
+	if (pack.bIsHellfire != (gbIsHellfire ? 1 : 0) || pack.pClass > static_cast<uint8_t>(gbIsHellfire ? HeroClass::Barbarian : HeroClass::Sorcerer)) {
+		error = "Haven: hero.in is not a Diablo hero of a known class.";
+		return false;
+	}
+	if (std::memchr(pack.pName, 0, sizeof(pack.pName)) == nullptr || pack.pName[0] == '\0') {
+		error = "Haven: hero.in has no hero name.";
+		return false;
+	}
+	if (!rename.empty()) {
+		std::memset(pack.pName, 0, sizeof(pack.pName));
+		CopyUtf8(pack.pName, rename, sizeof(pack.pName));
+		std::memcpy(hero.data.get(), &pack, sizeof(pack));
+	}
+	const std::string target = GetSavePath(slot);
+	RemoveFile(target.c_str());
+	{
+		SaveWriter writer(target);
+		for (Entry &entry : entries) {
+			const std::size_t encodedLength = codec_get_encoded_len(entry.size);
+			std::unique_ptr<std::byte[]> encoded { new std::byte[encodedLength] };
+			std::memcpy(encoded.get(), entry.data.get(), entry.size);
+			codec_encode(encoded.get(), entry.size, encodedLength, to);
+			if (!writer.WriteFile(entry.name, encoded.get(), encodedLength)) {
+				error = "Haven: cannot write the native hero.";
+				return false;
+			}
+		}
+	}
+	std::string name;
+	uint8_t heroClass = 0, level = 0;
+	if (!pfile_libretro_hero_identity(slot, name, heroClass, level) || heroClass != pack.pClass) {
+		error = "Haven: the installed hero could not be verified.";
+		return false;
+	}
+	return true;
+}
+
+void pfile_libretro_export_multiplayer_hero(const std::string &path)
+{
+	if (MyPlayer == nullptr) throw std::runtime_error("No local hero to export.");
+	struct PasswordScope {
+		PasswordScope() { PasswordOverride = gbIsSpawn ? PASSWORD_SPAWN_MULTI : PASSWORD_MULTI; }
+		~PasswordScope() { PasswordOverride = nullptr; }
+	} scope;
+	RemoveFile(path.c_str());
+	SaveWriter writer(path);
+	pfile_write_hero(writer, false);
+}
 #endif
 
 #ifdef UNPACKED_SAVES
@@ -1111,6 +1206,10 @@ std::unique_ptr<std::byte[]> ReadArchive(SaveReader &archive, const char *pszNam
 
 const char *pfile_get_password()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (PasswordOverride != nullptr)
+		return PasswordOverride;
+#endif
 	if (gbIsSpawn)
 		return gbIsMultiplayer ? PASSWORD_SPAWN_MULTI : PASSWORD_SPAWN_SINGLE;
 	return gbIsMultiplayer ? PASSWORD_MULTI : PASSWORD_SINGLE;

@@ -13,7 +13,7 @@ namespace devilution::net {
 
 // The engine protocol is intentionally distinct from the standalone TCP and
 // ZeroTier protocols. All peers must load the same NelfePlay core build.
-inline constexpr char RetroNetProtocolVersion[] = "nelfeplay-devilutionx-7";
+inline constexpr char RetroNetProtocolVersion[] = "nelfeplay-devilutionx-9";
 inline constexpr std::size_t RetroNetMaxPlayers = 4;
 inline constexpr std::size_t RetroNetMaxObservers = 4;
 inline constexpr std::size_t RetroNetHeaderSize = 12;

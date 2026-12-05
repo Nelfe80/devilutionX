@@ -110,7 +110,7 @@ nécessite un clavier ; le core transmet les événements clavier de RetroArch.
 Le frontend utilise un rendu logiciel 640 × 480 et une sortie sonore stéréo
 44 100 Hz. Il ne crée pas une fenêtre de jeu indépendante de RetroArch.
 
-## Entrée automatique et sauvegarde d'aventure (releases `.4` à `.7`)
+## Entrée automatique et sauvegarde d'aventure (releases `.4` à `.9`)
 
 Ces deux options servent à une partie qu'un **groupe** reprend plus tard,
 sans manipulation des menus de Diablo. Elles se posent avant le lancement.
@@ -168,8 +168,9 @@ RetroArch étant coupées dans un lancement NelfePlay, le cœur dessine lui-mêm
 ces écrans d'attente dans l'image (police VGA 8x8). Jusqu'à `.6`, l'hôte
 ouvrait sa liste juste après l'en-tête du plan, dont les données ne partaient
 qu'après son choix : l'invité attendait sur un écran noir (essai à deux bornes
-du 04/12). Protocole Netplay `nelfeplay-devilutionx-7` (un cœur `.6` et un `.7`
-ne se mêlent pas).
+du 04/12). Protocole Netplay `nelfeplay-devilutionx-7` en `.7`,
+`nelfeplay-devilutionx-9` depuis `.9` (deux cœurs de protocoles différents ne se
+mêlent pas ; la `.8` du havre, partie de `.6`, n'a jamais eu le lobby).
 
 **Sauvegarde d'aventure** (`adventure = on`). Chaque checkpoint de groupe
 confirmé est rassemblé chez l'hôte : chaque invité lui envoie sa part
@@ -227,6 +228,43 @@ sont gardés.
 Le client Netplay n'écrit plus sous le dossier `.netplay` que RetroArch
 impose aux invités : une même personne retrouve les mêmes héros, qu'elle
 héberge ou rejoigne.
+
+Depuis `.8`, après chaque sauvegarde de groupe, chaque joueur publie aussi
+son propre héros dans `adventure/hero.out` (l'archive native multijoueur,
+octets exacts) et `adventure/hero.json` (nom, classe, niveau, expérience,
+or, sha256 de `hero.out`) : c'est le format du havre ci-dessous.
+
+## Havre (`devilutionx_nelfeplay_mode = haven`, releases `.8` et `.9`)
+
+Une partie à un joueur, sans réseau du core, directement dans Tristram avec
+le héros donné par le lanceur. Dossier d'échange :
+`<saves>/devilutionx-nelfeplay/diablo/haven/` (le sous-dossier `native/`
+appartient au core).
+
+- `hero.in` (lanceur) : archive native de héros **multijoueur** (`multi_N.sv`,
+  entrées `hero`, `hotkeys`, `heroitems`), le format de `group.npa`. Vérifiée
+  (Diablo, classe connue) puis installée comme héros solo de la séance.
+  `player.ini` `name=` renomme le héros s'il diffère.
+- `ghosts.json` (lanceur, écriture atomique) : `{"t":..,"ghosts":[{"id","name",
+  "class","level","x","y","dir","moving","gfx"?}]}`, 64 au plus. Le core les
+  dessine (sprite de la classe au repos ou en marche, nom au-dessus, léger
+  fondu) ; aucune collision, aucune interaction, rien dans les sauvegardes.
+- `me.json` (core, ~4 fois par seconde) : position, direction, marche,
+  apparence `gfx`, niveau, classe.
+- `hero.out` + `hero.json` (core) : au départ, après chaque changement du héros
+  (achat, vente, soin, réparation : 1 s de calme, jamais avec un objet tenu)
+  et à la sortie.
+- `portal.json` (core) : le héros a marché sur une entrée du donjon ; elle
+  reste fermée (message), le héros revient d'un pas.
+- `status.json` (core) : `loading`, `town`, `exited`, `error`.
+
+Réserve (stash) et états RetroArch refusés en havre. Contrat complet :
+`CONTRAT.md` du chantier havre (NelfePlay).
+
+Depuis `.9`, un seul cœur porte le lobby de `.7` et le havre de `.8`. Le havre
+n'ouvre ni le Netpacket ni la party : le lobby (écrans d'attente, bandeau,
+pompe à chaque image) n'y est jamais actif ; inversement les crochets du havre
+ne font rien hors de `mode = haven`.
 
 ## Une partie à quatre
 

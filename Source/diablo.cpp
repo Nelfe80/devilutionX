@@ -8,6 +8,7 @@
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_frontend.h"
+#include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_runtime.h"
 #include <exception>
 #endif
@@ -863,6 +864,7 @@ void RunGameLoop(interface_mode uMsg, bool restoredState = false)
 	while (gbRunGame) {
 #ifdef DEVILUTIONX_LIBRETRO
 		RetroCheckpointUpdate();
+		RetroHavenUpdate();
 #endif
 
 #ifdef _DEBUG
@@ -931,6 +933,10 @@ void RunGameLoop(interface_mode uMsg, bool restoredState = false)
 	}
 
 	demo::NotifyGameLoopEnd();
+
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenGameEnded();
+#endif
 
 	if (gbIsMultiplayer) {
 		pfile_write_hero(/*writeGameData=*/false);
@@ -2720,6 +2726,9 @@ int DiabloMain(int argc, char **argv)
 		}
 	};
 	cleanup([] { nthread_cleanup(); });
+	// NelfePlay haven: RetroArch closed the core during the town visit.
+	if (saveCharacter && !failure && gbRunGame && MyPlayer != nullptr)
+		cleanup([] { RetroHavenStopping(); });
 	if (saveCharacter && !failure && gbIsMultiplayer && gbRunGame && MyPlayer != nullptr) {
 		// Keep the hero and stash writes ordered: a failed hero save must not
 		// commit a stash transfer without its corresponding inventory change.

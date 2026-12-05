@@ -18,6 +18,9 @@
 #include "utils/algorithm/container.hpp"
 #include "utils/language.h"
 #include "utils/utf8.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 
@@ -75,6 +78,12 @@ bool IsWarpOpen(dungeon_type type)
 {
 	if (gbIsSpawn)
 		return false;
+
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the town shortcuts are portals, open by hero level.
+	if (RetroHavenActive())
+		return RetroHavenWarpOpen(type == DTYPE_CATACOMBS ? 5 : type == DTYPE_CAVES ? 9 : type == DTYPE_HELL ? 13 : 0);
+#endif
 
 	if (gbIsMultiplayer && type != DTYPE_NEST) // Opening the nest is part of in town quest
 		return true;
@@ -865,6 +874,31 @@ void CheckTriggers()
 
 	if (myPlayer._pmode != PM_STAND)
 		return;
+
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: every way down is a closed portal. The launcher reads
+	// portal.json and may send the hero's group there; the hero stays in town.
+	if (RetroHavenActive()) {
+		for (int i = 0; i < numtrigs; i++) {
+			if (myPlayer.position.tile != trigs[i].position)
+				continue;
+			Point back = myPlayer.position.tile;
+			int level = 1;
+			if (trigs[i]._tmsg == WM_DIABTOWNWARP) {
+				level = trigs[i]._tlvl;
+				if (level == 9)
+					back.x += 1;
+				else
+					back.y += 1;
+			} else {
+				back.y += 1;
+			}
+			RetroHavenPortal(level, back);
+			return;
+		}
+		return;
+	}
+#endif
 
 	for (int i = 0; i < numtrigs; i++) {
 		if (myPlayer.position.tile != trigs[i].position) {

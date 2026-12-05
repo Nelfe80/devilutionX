@@ -4,6 +4,7 @@
 #include "platform/libretro/libretro.h"
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_content.h"
+#include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_party.h"
 #include "platform/libretro/retro_runtime.h"
 
@@ -71,6 +72,7 @@ bool FrameRequested = false;
 bool ShutdownReported = false;
 bool NetplayEnabled = true;
 bool Hellfire = false;
+bool Haven = false;
 bool Spawn = false;
 uint64_t FrameSequence = 0;
 uint64_t DeliveredSequence = 0;
@@ -402,7 +404,8 @@ void RunEngine()
 		},
 		    nullptr);
 		paths::SetBasePath(DataPath);
-		paths::SetPrefPath(SavePath);
+		// The haven keeps its native single player save apart (haven/native).
+		paths::SetPrefPath(Haven ? RetroHavenNativePath() : SavePath);
 		paths::SetConfigPath(SavePath);
 		paths::SetAssetsPath(AssetPath);
 		std::vector<std::string> arguments { "devilutionx-nelfeplay", "-n", Hellfire ? "--hellfire" : "--diablo" };
@@ -823,7 +826,7 @@ RETRO_API void retro_set_environment(retro_environment_t cb)
 {
 	Environment = cb;
 	static const retro_variable variables[] = {
-		{ "devilutionx_nelfeplay_mode", "Game (restart required); diablo|hellfire" },
+		{ "devilutionx_nelfeplay_mode", "Game (restart required); diablo|hellfire|haven" },
 		{ "devilutionx_nelfeplay_netplay", "RetroArch / NelfePlay networking (restart required); enabled|disabled" },
 		{ "devilutionx_nelfeplay_checkpoint", "Coordinated group state (host); none|save|resume" },
 		{ "devilutionx_nelfeplay_session", "Session (restart required); play|replay|observer" },
@@ -859,7 +862,7 @@ RETRO_API void retro_init()
 RETRO_API void retro_deinit() { StopEngine(); }
 RETRO_API void retro_get_system_info(retro_system_info *info)
 {
-	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.7", "mpq|MPQ|game", true, false };
+	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.9", "mpq|MPQ|game", true, false };
 }
 RETRO_API void retro_get_system_av_info(retro_system_av_info *info)
 {
@@ -914,8 +917,11 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 			return false;
 		}
 		Spawn = filename == "spawn.mpq";
-		Hellfire = Option("devilutionx_nelfeplay_mode", "diablo") == "hellfire";
-		NetplayEnabled = Option("devilutionx_nelfeplay_netplay", "enabled") != "disabled";
+		const auto gameMode = Option("devilutionx_nelfeplay_mode", "diablo");
+		Hellfire = gameMode == "hellfire";
+		// NelfePlay haven: Diablo, one player in town, no core networking.
+		Haven = gameMode == "haven";
+		NetplayEnabled = !Haven && Option("devilutionx_nelfeplay_netplay", "enabled") != "disabled";
 		if (Hellfire && Spawn) {
 			DisplayMessage("Hellfire needs DIABDAT.MPQ and the four Hellfire archives.");
 			return false;
@@ -933,6 +939,7 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 			saveRoot = saveRoot.parent_path();
 		SavePath = (saveRoot / "devilutionx-nelfeplay" / (Hellfire ? "hellfire" : "diablo")).string();
 		std::filesystem::create_directories(SavePath);
+		RetroHavenConfigure(SavePath, Haven);
 		auto assets = systemDirectory != nullptr ? std::filesystem::u8path(systemDirectory) / "devilutionx" / "assets" : content.parent_path() / "assets";
 		if (!std::filesystem::is_directory(assets))
 			assets = content.parent_path() / "assets";
@@ -953,7 +960,7 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 			}
 		}
 		RetroCheckpointConfigure(SavePath, checkpointContent);
-		const auto session = Option("devilutionx_nelfeplay_session", "play");
+		const auto session = Haven ? std::string("play") : Option("devilutionx_nelfeplay_session", "play");
 		const auto view = Option("devilutionx_nelfeplay_view", "player1");
 		const uint8_t viewSlot = view.size() == 7 && view.back() >= '1' && view.back() <= '4' ? view.back() - '1' : 0;
 		RetroRuntimeConfigure(SavePath, session, viewSlot, Option("devilutionx_nelfeplay_recording", "off") == "on",
@@ -1129,7 +1136,8 @@ RETRO_API size_t retro_serialize_size() { return RetroRuntimeStateSize(); }
 RETRO_API bool retro_serialize(void *data, size_t size)
 {
 	try {
-		return Loaded && EverStarted && (OutputMemory[8] & 1U) != 0 && RetroRuntimeSerialize(data, size);
+		// The haven never rewinds: gold and items spent in town stay spent.
+		return Loaded && EverStarted && !Haven && (OutputMemory[8] & 1U) != 0 && RetroRuntimeSerialize(data, size);
 	} catch (const std::exception &error) {
 		DisplayMessage(error.what());
 		return false;
@@ -1138,7 +1146,7 @@ RETRO_API bool retro_serialize(void *data, size_t size)
 RETRO_API bool retro_unserialize(const void *data, size_t size)
 {
 	try {
-		return Loaded && EverStarted && RetroRuntimeUnserialize(data, size);
+		return Loaded && EverStarted && !Haven && RetroRuntimeUnserialize(data, size);
 	} catch (const std::exception &error) {
 		DisplayMessage(error.what());
 		return false;
