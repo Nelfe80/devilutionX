@@ -320,6 +320,34 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     case `at` par la carte (le porteur garde sa lumière) : notre sprite, notre
     animation, notre solidité, dessiné sous le héros (`pre`), cases prises en
     plus (`blocks`, derrière l'ancre).
+- Meubles posés librement et décor de sol (mécanisme générique d'un intérieur
+  décrit par une disposition, `PlaceTavernFurniture`) :
+  - une entrée de `furniture` dont la case `at` n'a pas d'objet de la carte
+    devient un OBJET LIBRE : même tenue des emplacements qu'`AddObject`, type
+    `OBJ_SKPILE` (aucun code n'agit sur lui), jamais sélectionné, ouvert,
+    cassé ni piégé ; tout son aspect et sa conduite viennent de l'entrée
+    (`sprite` obligatoire hors mode sans écran, `solid` 1 par défaut, `pre`,
+    `lit`, `blocks`, animation). Une case déjà prise (objet ou case en plus
+    d'un autre meuble) refuse le meuble (journal « furniture refused ») ; au
+    plus 127 objets dans le niveau (`MAXOBJECTS`).
+  - `"light": 1..15` : lumière fixe à la case (rayon du moteur), cuite avec la
+    lumière ambiante au chargement (`DoLighting` avant `SavePreLighting`) ; une
+    entrée sans `sprite` avec `"layer":"floor"` est une lumière seule.
+  - `"layer": "floor"` : DÉCOR DE SOL (tapis), sans objet ni case prise ; dessiné
+    après tout le sol et avant les murs, objets et héros
+    (`RetroHavenDrawFloorDecor`, appelé à la fin du passage du sol de
+    `scrollrt.cpp`) : les héros marchent toujours dessus. Lumière de sa case,
+    sauf `"lit":0`. Un tapis de plusieurs cases = une entrée par case, ou un
+    sprite plus large (`width`), ancré comme un objet.
+  - `"void": [22]` : mégatuiles de la carte qui sont l'EXTÉRIEUR de la salle
+    (le remplissage autour) : dessinées en noir comme le dehors de la carte,
+    rien n'y est dessiné (`RetroHavenVoidTile`, crochets de `DrawFloor` et
+    `DrawDungeon`). Sans la clé : aucun changement.
+  - Remis à zéro à chaque chargement de niveau (`RetroHavenTavernTiles`) :
+    la ville et les donjons ne voient jamais ni décor de sol ni vide.
+  - Hors périmètre : une sauvegarde native relue DANS la taverne rendrait aux
+    objets l'aspect de leur type (le niveau est reconstruit à chaque visite et
+    le havre n'a ni état RetroArch ni sauvegarde dans la taverne).
 
 ## Une partie à quatre
 

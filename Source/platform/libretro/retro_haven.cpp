@@ -6,6 +6,7 @@
 #include "platform/libretro/retro_party_codec.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -94,10 +95,16 @@ struct TavernTable {
 	Point center { -1, -1 };
 	std::vector<Point> seats;
 };
-// A piece of furniture drawn with our own sprite (nelfeplay/tavern/objects),
-// carried by the native object the map puts on its tile: the carrier gives the
-// place and, for a candle or a torch, its light; the furniture gives the look,
-// the animation and, when it says so, the solidity and the extra tiles it takes.
+// A piece of furniture drawn with our own sprite (nelfeplay/tavern/objects).
+// Three ways to stand, chosen by the tile "at":
+// - a native object of the map stands there: it carries the furniture (the
+//   carrier keeps its type; the furniture gives the look, the animation and,
+//   when it says so, the solidity and the extra tiles it takes);
+// - no object there: a FREE object is made for it (inert type, never selected,
+//   opened, broken or trapped), so the layout places anything anywhere;
+// - "layer": "floor": floor decor (rugs), no object at all, drawn after the
+//   floor and before everything else, so heroes always walk over it.
+// "light" (1-15) adds a fixed light at the tile, baked with the room light.
 struct TavernFurniture {
 	Point at { -1, -1 };
 	std::string sprite;        // asset path without ".cel" (empty: keep the native look)
@@ -109,6 +116,8 @@ struct TavernFurniture {
 	bool pre = false;          // drawn before the heroes of its tile (stools, benches)
 	int lit = -1;              // -1: the carrier's, 0: full bright, 1: darkened by the light
 	std::vector<Displacement> blocks; // extra tiles taken, from the anchor (behind it: smaller x + y)
+	int light = 0;             // radius of a fixed light at the tile (0: none)
+	bool floor = false;        // floor decor (no object, under everything)
 };
 struct TavernLayout {
 	bool read = false;
@@ -130,6 +139,9 @@ struct TavernLayout {
 	// the cathedral redrawn with them). Empty or missing: the cathedral's.
 	std::string tiles;
 	std::vector<TavernFurniture> furniture;
+	// Megatiles of the map that are the outside of the room (the fill around
+	// it): drawn black, like the tiles outside the map. Empty: none.
+	std::vector<int> voidMegatiles;
 };
 
 struct Label {
@@ -763,6 +775,8 @@ const TavernLayout &ReadTavern()
 				f.solid = std::clamp(NumberOr(item, "solid", -1), -1, 1);
 				f.pre = NumberOr(item, "pre", 0) != 0;
 				f.lit = std::clamp(NumberOr(item, "lit", -1), -1, 1);
+				f.light = std::clamp(NumberOr(item, "light", 0), 0, 15);
+				f.floor = TextOr(item, "layer") == "floor";
 				if (const JsonValue *blocks = item.Get("blocks"); blocks != nullptr && blocks->kind == JsonValue::Array) {
 					for (const auto &block : blocks->items) {
 						if (block.kind != JsonValue::Array || block.items.size() < 2 || block.items[0].kind != JsonValue::Number
@@ -774,6 +788,10 @@ const TavernLayout &ReadTavern()
 				}
 				Tavern.furniture.push_back(std::move(f));
 			}
+		}
+		if (const JsonValue *voids = root.Get("void"); voids != nullptr && voids->kind == JsonValue::Array) {
+			for (const auto &item : voids->items)
+				if (item.kind == JsonValue::Number && item.number >= 1 && item.number <= 65535) Tavern.voidMegatiles.push_back(static_cast<int>(item.number));
 		}
 		if (Tavern.exits.empty() || Tavern.tables.empty()) throw std::runtime_error("no exit or no table");
 		Tavern.ok = true;
@@ -1298,28 +1316,113 @@ std::optional<ClxSpriteList> TavernSprite(const std::string &path, int width)
 	return ClxSpriteList(TavernSprites.back().second);
 }
 
-// The furniture of the layout dresses the native objects of the map: same
-// place, our sprite, our animation, our solidity, our extra tiles.
-void DressTavernFurniture(const std::vector<TavernFurniture> &list)
+// Floor decor of the level (rugs): drawn by RetroHavenDrawFloorDecor.
+struct FloorDecor {
+	Point at;
+	ClxSpriteList sprites;
+	int width = 64;
+	int frames = 1;
+	int delay = 1;
+	bool lit = true;
+};
+std::vector<FloorDecor> TavernFloorDecor;
+// Void tiles of the level (outside the room): black, nothing drawn on them.
+bool TavernVoidActive = false;
+std::array<std::array<bool, MAXDUNY>, MAXDUNX> TavernVoid {};
+
+std::string TileText(Point tile)
+{
+	return std::to_string(tile.x) + "," + std::to_string(tile.y);
+}
+
+bool InsideMap(Point tile)
+{
+	return tile.x > 0 && tile.y > 0 && tile.x < MAXDUNX - 1 && tile.y < MAXDUNY - 1;
+}
+
+// A free object for a piece of furniture standing where the map has none: the
+// same slot bookkeeping as AddObject, but no native setup (no graphics of a
+// native type to load, no logic): OBJ_SKPILE is a type no code acts upon, and
+// every field the engine reads is set here.
+Object *AddFreeObject(Point tile)
+{
+	if (ActiveObjectCount >= MAXOBJECTS || dObject[tile.x][tile.y] != 0) return nullptr;
+	const int oi = AvailableObjects[0];
+	AvailableObjects[0] = AvailableObjects[MAXOBJECTS - 1 - ActiveObjectCount];
+	ActiveObjects[ActiveObjectCount] = oi;
+	ActiveObjectCount++;
+	dObject[tile.x][tile.y] = static_cast<int8_t>(oi + 1);
+	Object &object = Objects[oi];
+	object = Object {};
+	object._otype = OBJ_SKPILE;
+	object.position = tile;
+	object._oAnimFlag = false;
+	object._oAnimDelay = 1000;
+	object._oAnimLen = 1;
+	object._oAnimFrame = 1;
+	object._oAnimWidth = 96;
+	object._oSolidFlag = true;
+	object._oMissFlag = false;
+	object.applyLighting = true;
+	object._oDelFlag = false;
+	object._oBreak = 0;
+	object._oSelFlag = 0;
+	object._oPreFlag = false;
+	object._oTrapFlag = false;
+	object._oDoorFlag = false;
+	object._olid = NO_LIGHT;
+	object._oVar1 = -1; // no light managed by the object itself
+	return &object;
+}
+
+// The furniture of the layout: map objects dressed, free objects made, floor
+// decor listed, fixed lights baked into the room light (before
+// SavePreLighting, which LoadGameLevel calls after LoadSetMap).
+void PlaceTavernFurniture(const std::vector<TavernFurniture> &list)
 {
 	TavernSprites.clear();
 	TavernSprites.reserve(list.size());
-	int dressed = 0;
+	TavernFloorDecor.clear();
+	int dressed = 0, made = 0, decor = 0, lights = 0;
 	for (const TavernFurniture &f : list) {
-		const int id = dObject[f.at.x][f.at.y];
-		if (id <= 0 || Objects[id - 1].position != f.at) {
-			RetroCoreLogInfo("Haven: no carrier object for the furniture at " + std::to_string(f.at.x) + "," + std::to_string(f.at.y) + ".");
+		if (!InsideMap(f.at)) continue;
+		if (f.light > 0) {
+			DoLighting(f.at, static_cast<uint8_t>(f.light), {});
+			lights++;
+		}
+		std::optional<ClxSpriteList> sprites;
+		if (!f.sprite.empty() && !HeadlessMode) {
+			sprites = TavernSprite(f.sprite, f.width);
+			if (!sprites) continue;
+		}
+		if (f.floor) {
+			if (!sprites) continue;
+			TavernFloorDecor.push_back({ f.at, *sprites, f.width, std::min<int>(f.frames, static_cast<int>(sprites->numSprites())), f.delay, f.lit != 0 });
+			decor++;
 			continue;
 		}
-		Object &object = Objects[id - 1];
+		const int id = dObject[f.at.x][f.at.y];
+		Object *carrier = nullptr;
+		if (id > 0 && Objects[id - 1].position == f.at) {
+			carrier = &Objects[id - 1];
+		} else if (id == 0 && (sprites || HeadlessMode)) {
+			// A free object needs its own sprite (a native type's look is not loaded).
+			carrier = AddFreeObject(f.at);
+			if (carrier != nullptr) made++;
+		}
+		if (carrier == nullptr) {
+			RetroCoreLogInfo("Haven: furniture refused at " + TileText(f.at) + " (tile taken, no sprite or too many objects).");
+			continue;
+		}
+		Object &object = *carrier;
+		const int objectId = dObject[f.at.x][f.at.y];
 		int frames = f.frames;
-		if (!f.sprite.empty() && !HeadlessMode) {
-			const std::optional<ClxSpriteList> sprites = TavernSprite(f.sprite, f.width);
-			if (!sprites) continue;
+		if (sprites) {
 			object._oAnimData.emplace(*sprites);
 			object._oAnimWidth = static_cast<uint16_t>(f.width);
 			frames = std::min<int>(frames, static_cast<int>(sprites->numSprites()));
 		}
+		frames = std::max(frames, 1);
 		object._oAnimLen = static_cast<uint32_t>(frames);
 		object._oAnimFlag = frames > 1 ? 1 : 0;
 		object._oAnimDelay = f.delay;
@@ -1330,19 +1433,71 @@ void DressTavernFurniture(const std::vector<TavernFurniture> &list)
 		if (f.lit >= 0) object.applyLighting = f.lit != 0;
 		for (const Displacement d : f.blocks) {
 			const Point tile = f.at + d;
-			if (tile.x <= 0 || tile.y <= 0 || tile.x >= MAXDUNX - 1 || tile.y >= MAXDUNY - 1 || dObject[tile.x][tile.y] != 0) continue;
-			dObject[tile.x][tile.y] = static_cast<int8_t>(-id);
+			if (!InsideMap(tile) || dObject[tile.x][tile.y] != 0) continue;
+			dObject[tile.x][tile.y] = static_cast<int8_t>(-objectId);
 		}
-		dressed++;
+		if (id != 0) dressed++;
 	}
-	if (!list.empty()) RetroCoreLogInfo("Haven: tavern furniture dressed: " + std::to_string(dressed) + "/" + std::to_string(list.size()) + ".");
+	if (!list.empty())
+		RetroCoreLogInfo("Haven: tavern furniture: " + std::to_string(dressed) + " dressed, " + std::to_string(made) + " free, " + std::to_string(decor)
+		    + " floor decor, " + std::to_string(lights) + " lights (" + std::to_string(list.size()) + " in the layout, " + std::to_string(ActiveObjectCount)
+		    + " objects).");
+}
+
+// Void tiles: the listed megatiles of the map, and every tile outside it.
+void MarkVoid(const std::vector<int> &megatiles)
+{
+	TavernVoidActive = !megatiles.empty();
+	for (auto &column : TavernVoid) column.fill(false);
+	if (!TavernVoidActive) return;
+	int count = 0;
+	for (int x = 0; x < MAXDUNX; x++) {
+		for (int y = 0; y < MAXDUNY; y++) {
+			const int mx = (x - 16) / 2, my = (y - 16) / 2;
+			const bool outside = x < 16 || y < 16 || mx >= DMAXX || my >= DMAXY;
+			if (outside || std::find(megatiles.begin(), megatiles.end(), static_cast<int>(dungeon[mx][my])) != megatiles.end()) {
+				TavernVoid[x][y] = true;
+				count++;
+			}
+		}
+	}
+	RetroCoreLogInfo("Haven: tavern void tiles: " + std::to_string(count) + ".");
 }
 
 } // namespace
 
+bool RetroHavenVoidTile(Point tile)
+{
+	return TavernVoidActive && tile.x >= 0 && tile.y >= 0 && tile.x < MAXDUNX && tile.y < MAXDUNY && TavernVoid[tile.x][tile.y];
+}
+
+void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget)
+{
+	if (TavernFloorDecor.empty() || !RetroHavenInTavern()) return;
+	const uint32_t tick = SDL_GetTicks() / 50; // 20 steps a second, like the game ticks
+	for (const FloorDecor &decor : TavernFloorDecor) {
+		// Screen position of the tile from the first tile of the view: one
+		// step in x = (+32, +16), one step in y = (-32, +16).
+		const int dx = decor.at.x - firstTile.x, dy = decor.at.y - firstTile.y;
+		const Point target = firstTarget + Displacement { (dx - dy) * (TILE_WIDTH / 2), (dx + dy) * (TILE_HEIGHT / 2) };
+		const ClxSprite sprite = decor.sprites[decor.frames > 1 ? (tick / static_cast<uint32_t>(decor.delay)) % static_cast<uint32_t>(decor.frames) : 0];
+		const Point position = target + Displacement { -CalculateWidth2(decor.width), 0 };
+		if (position.x + decor.width < 0 || position.x >= out.w() || position.y < 0 || position.y - static_cast<int>(sprite.height()) >= out.h()) continue;
+		const uint8_t light = dLight[decor.at.x][decor.at.y];
+		if (light >= LightsMax) continue;
+		if (decor.lit)
+			ClxDrawTRN(out, position, sprite, LightTables[light].data());
+		else
+			ClxDraw(out, position, sprite);
+	}
+}
+
 void RetroHavenTavernTiles()
 {
 	TavernOwnTiles = false;
+	// Every level load: no decor and no void until the tavern places its own.
+	TavernFloorDecor.clear();
+	TavernVoidActive = false;
 	if (!RetroHavenInTavern() || leveltype != DTYPE_CATHEDRAL || pDungeonCels == nullptr) return;
 	const TavernLayout &layout = ReadTavern();
 	if (!layout.ok || layout.tiles.empty()) return;
@@ -1455,8 +1610,9 @@ void RetroHavenLoadTavern()
 			dFlags[x][y] |= DungeonFlag::Lit;
 		}
 	}
+	MarkVoid(layout.voidMegatiles);
 	LoadTavernFolk(layout.folk);
-	DressTavernFurniture(layout.furniture);
+	PlaceTavernFurniture(layout.furniture);
 	RetroCoreLogInfo("Haven: tavern loaded (" + std::to_string(ActiveObjectCount) + " objects, " + std::to_string(numtrigs) + " exits, "
 	    + std::to_string(TavernFolk.size()) + " tavern folk).");
 }

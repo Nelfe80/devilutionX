@@ -61,13 +61,21 @@ bool RetroHavenTavernAvailable();
 void RetroHavenAddTownTriggers(); // InitTownTriggers: the tavern door
 void RetroHavenEnterTavern();     // the hero stands on the tavern door
 // LoadSetMap of SL_NELFE_TAVERN: loads the map, its exits, its light, and
-// makes every object of it inert (no selection, no breaking, no trap).
+// makes every object of it inert (no selection, no breaking, no trap); then
+// places the furniture of the layout (dressed map objects or free objects).
 void RetroHavenLoadTavern();
 // LoadGameLevel, after LoadLvlGFX: in the tavern, the layout's own tiles
 // (<tiles>.cel + <tiles>.min, our assets) are joined to the cathedral's and
 // redraw its pieces; nothing changes anywhere else.
 void RetroHavenTavernTiles();
 Point RetroHavenTavernReturn(); // town tile in front of the door
+// Renderer, interior decor of the layout (generic: any interior level built
+// from a layout). A void tile (megatile listed in "void", or outside the map)
+// is drawn black and holds nothing: the outside of the room never shows. The
+// floor decor (furniture with "layer": "floor": rugs) is drawn once the whole
+// floor is down and before any wall, object or hero: always under the heroes.
+bool RetroHavenVoidTile(Point tile);
+void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget);
 // Gamepad action in the tavern: seat or ghost. Always consumes the action.
 bool RetroHavenTavernAction();
 
