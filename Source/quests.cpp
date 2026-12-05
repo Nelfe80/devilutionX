@@ -542,11 +542,11 @@ Point GetMapReturnPosition()
 		return Quests[Q_PWATER].position + Direction::SouthWest;
 	case SL_VILEBETRAYER:
 		return Quests[Q_BETRAYER].position + Direction::South;
-#ifdef DEVILUTIONX_LIBRETRO
-	case SL_NELFE_TAVERN:
-		return RetroHavenTavernReturn();
-#endif
 	default:
+#ifdef DEVILUTIONX_LIBRETRO
+		if (IsNelfeInterior(setlvlnum))
+			return RetroHavenInteriorReturn();
+#endif
 		return GetTowner(TOWN_DRUNK)->position + Direction::SouthEast;
 	}
 }

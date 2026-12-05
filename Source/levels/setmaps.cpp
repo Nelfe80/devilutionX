@@ -36,6 +36,11 @@ const char *const QuestLevelNames[] = {
 	N_("Hell Arena"),
 	N_("Circle of Life Arena"),
 	N_("Rising Sun Tavern"),
+	N_("Rising Sun Tavern, upstairs"),
+	N_("Griswold's forge"),
+	N_("Pepin's house"),
+	N_("Adria's shack"),
+	N_("Gillian's house"),
 };
 
 namespace {
@@ -165,8 +170,13 @@ void LoadSetMap()
 		LoadArenaMap("arena\\circle_of_death.dun", { 30, 26 }, { 29, 26 });
 		break;
 	case SL_NELFE_TAVERN:
+	case SL_NELFE_UPSTAIRS:
+	case SL_NELFE_FORGE:
+	case SL_NELFE_HEALER:
+	case SL_NELFE_WITCH:
+	case SL_NELFE_GILLIAN:
 #ifdef DEVILUTIONX_LIBRETRO
-		RetroHavenLoadTavern();
+		RetroHavenLoadInterior();
 #endif
 		break;
 	case SL_NONE:

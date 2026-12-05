@@ -49,7 +49,22 @@ enum _setlevels : int8_t {
 	// Tavern. Beyond SL_LAST on purpose: SL_LAST is part of the network
 	// format checks (msg.cpp) and must not change.
 	SL_NELFE_TAVERN = SL_LAST + 1,
+	// The other haven interiors, after the tavern: its upstairs rooms and the
+	// houses of Tristram (one fixed level each, see retro_haven.cpp).
+	SL_NELFE_UPSTAIRS,
+	SL_NELFE_FORGE,
+	SL_NELFE_HEALER,
+	SL_NELFE_WITCH,
+	SL_NELFE_GILLIAN,
+	SL_NELFE_FIRST_INTERIOR = SL_NELFE_TAVERN,
+	SL_NELFE_LAST_INTERIOR = SL_NELFE_GILLIAN,
 };
+
+/** NelfePlay haven: an interior of Tristram (tavern, its upstairs, a house). */
+inline bool IsNelfeInterior(_setlevels setLevel)
+{
+	return setLevel >= SL_NELFE_FIRST_INTERIOR && setLevel <= SL_NELFE_LAST_INTERIOR;
+}
 
 inline bool IsArenaLevel(_setlevels setLevel)
 {

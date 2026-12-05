@@ -3024,8 +3024,8 @@ void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 {
 	_music_id neededTrack = GetLevelMusic(leveltype);
 #ifdef DEVILUTIONX_LIBRETRO
-	// NelfePlay haven: the tavern plays the music of Tristram.
-	if (setlevel && setlvlnum == SL_NELFE_TAVERN)
+	// NelfePlay haven: the interiors (tavern, houses) play the music of Tristram.
+	if (setlevel && IsNelfeInterior(setlvlnum))
 		neededTrack = GetLevelMusic(DTYPE_TOWN);
 #endif
 	ClearFloatingNumbers();
@@ -3041,7 +3041,7 @@ void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 	SetDungeonMicros();
 	LoadLvlGFX();
 #ifdef DEVILUTIONX_LIBRETRO
-	RetroHavenTavernTiles();
+	RetroHavenInteriorTiles();
 #endif
 	IncProgress();
 

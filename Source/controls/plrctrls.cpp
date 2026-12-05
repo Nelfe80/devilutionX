@@ -516,7 +516,7 @@ void Interact()
 	}
 	// NelfePlay haven tavern: the action sits down at a seat or speaks to a
 	// ghost, never attacks.
-	if (RetroHavenTavernAction())
+	if (RetroHavenInteriorAction())
 		return;
 #endif
 	if (leveltype == DTYPE_TOWN && pcursmonst != -1) {

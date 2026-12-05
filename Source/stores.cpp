@@ -378,6 +378,24 @@ void ScrollVendorStore(Item *itemData, int storeLimit, int idx, int selling = tr
 	}
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+/** NelfePlay haven: this shop offers to enter the house of its owner. */
+bool OffersEntry(TalkID talk)
+{
+	return RetroHavenStoreDoor(static_cast<int>(talk));
+}
+
+/** NelfePlay haven: the menu closes and the hero enters (the owner stays outside). */
+void EnterFromStore(TalkID talk)
+{
+	stextflag = TalkID::None;
+	RetroHavenEnterFromStore(static_cast<int>(talk));
+}
+#else
+bool OffersEntry(TalkID) { return false; }
+void EnterFromStore(TalkID) { }
+#endif
+
 void StartSmith()
 {
 	stextsize = false;
@@ -390,7 +408,12 @@ void StartSmith()
 	AddSText(0, 14, _("Buy premium items"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 	AddSText(0, 16, _("Sell items"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 	AddSText(0, 18, _("Repair items"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
-	AddSText(0, 20, _("Leave the shop"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	if (OffersEntry(TalkID::Smith)) {
+		AddSText(0, 20, _("Enter the forge"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+		AddSText(0, 22, _("Leave the shop"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	} else {
+		AddSText(0, 20, _("Leave the shop"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	}
 	AddSLine(5);
 	storenumh = 20;
 }
@@ -686,7 +709,12 @@ void StartWitch()
 	AddSText(0, 14, _("Buy items"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 	AddSText(0, 16, _("Sell items"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 	AddSText(0, 18, _("Recharge staves"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
-	AddSText(0, 20, _("Leave the shack"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	if (OffersEntry(TalkID::Witch)) {
+		AddSText(0, 20, _("Enter the shack"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+		AddSText(0, 22, _("Leave the shack"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	} else {
+		AddSText(0, 20, _("Leave the shack"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	}
 	AddSLine(5);
 	storenumh = 20;
 }
@@ -1035,6 +1063,8 @@ void StartHealer()
 	AddSText(0, 9, _("Would you like to:"), UiFlags::ColorWhitegold | UiFlags::AlignCenter, false);
 	AddSText(0, 12, _("Talk to Pepin"), UiFlags::ColorBlue | UiFlags::AlignCenter, true);
 	AddSText(0, 14, _("Buy items"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	if (OffersEntry(TalkID::Healer))
+		AddSText(0, 16, _("Enter the house"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 	AddSText(0, 18, _("Leave Healer's home"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 	AddSLine(5);
 	storenumh = 20;
@@ -1266,6 +1296,8 @@ void StartBarmaid()
 	AddSText(0, 9, _("Would you like to:"), UiFlags::ColorWhitegold | UiFlags::AlignCenter, false);
 	AddSText(0, 12, _("Talk to Gillian"), UiFlags::ColorBlue | UiFlags::AlignCenter, true);
 	AddSText(0, 14, _("Access Storage"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	if (OffersEntry(TalkID::Barmaid))
+		AddSText(0, 16, _("Enter her house"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 	AddSText(0, 18, _("Say goodbye"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 	AddSLine(5);
 	storenumh = 20;
@@ -1305,6 +1337,13 @@ void SmithEnter()
 		StartStore(TalkID::SmithRepair);
 		break;
 	case 20:
+		if (OffersEntry(TalkID::Smith)) {
+			EnterFromStore(TalkID::Smith);
+			break;
+		}
+		stextflag = TalkID::None;
+		break;
+	case 22:
 		stextflag = TalkID::None;
 		break;
 	}
@@ -1553,6 +1592,13 @@ void WitchEnter()
 		StartStore(TalkID::WitchRecharge);
 		break;
 	case 20:
+		if (OffersEntry(TalkID::Witch)) {
+			EnterFromStore(TalkID::Witch);
+			break;
+		}
+		stextflag = TalkID::None;
+		break;
+	case 22:
 		stextflag = TalkID::None;
 		break;
 	}
@@ -1879,6 +1925,9 @@ void HealerEnter()
 	case 14:
 		StartStore(TalkID::HealerBuy);
 		break;
+	case 16:
+		EnterFromStore(TalkID::Healer);
+		break;
 	case 18:
 		stextflag = TalkID::None;
 		break;
@@ -2033,6 +2082,9 @@ void BarmaidEnter()
 				NewCursor(CURSOR_HAND);
 			FocusOnInventory();
 		}
+		break;
+	case 16:
+		EnterFromStore(TalkID::Barmaid);
 		break;
 	case 18:
 		stextflag = TalkID::None;

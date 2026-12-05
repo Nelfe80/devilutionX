@@ -277,8 +277,8 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
   hasard comme la cathédrale), `tables` avec leurs
   `seats`, `folk`) et la carte qu'il nomme (`nelfeplay/rising_sun_ground.dun`,
   la salle commune). Sans ces fichiers, la porte reste fermée.
-- Entrée : la case devant la porte d'Ogden à Tristram (`town_door`), un
-  déclencheur de ville ajouté en havre seulement. Sortie : le bas du vestibule
+- Entrée : la case devant la porte d'Ogden à Tristram (`town_door`), une porte
+  du havre (voir « Intérieurs du havre »). Sortie : le bas du vestibule
   sud (`exits`), retour devant la porte (`town_return`).
 - Aucun monstre, objet au sol, quête ni combat : pas de monstre dans le DUN, ni
   peuplement (niveau fixe) ; attaques refusées, sorts et parchemins selon les
@@ -320,6 +320,49 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     case `at` par la carte (le porteur garde sa lumière) : notre sprite, notre
     animation, notre solidité, dessiné sous le héros (`pre`), cases prises en
     plus (`blocks`, derrière l'ancre).
+
+### Intérieurs du havre : taverne, étage, maisons (branche `feat/maisons`)
+
+La taverne est devenue un cas d'une table d'intérieurs (`InteriorDefs` de
+`retro_haven.cpp`), un niveau fixe chacun, après `SL_NELFE_TAVERN` :
+`SL_NELFE_UPSTAIRS` (étage de la taverne), `SL_NELFE_FORGE` (forge de
+Griswold), `SL_NELFE_HEALER` (maison de Pepin), `SL_NELFE_WITCH` (cabane
+d'Adria), `SL_NELFE_GILLIAN` (maison de Gillian) ; `IsNelfeInterior()` les
+reconnaît tous (musique de Tristram, image de chargement de la ville, règles
+de la ville, allure de la ville, aucun combat).
+
+| id (`place`) | disposition | porte (dans le lieu parent) | retour |
+|---|---|---|---|
+| `tavern` | `nelfeplay/rising_sun_tavern.json` | ville 54,62 | 54,63 |
+| `upstairs` | `nelfeplay/rising_sun_upstairs.json` | taverne 48,20 (haut de l'escalier) | 49,23 |
+| `forge` | `nelfeplay/griswold_forge.json` | ville 64,64 | 65,65 |
+| `healer` | `nelfeplay/pepin_house.json` | ville 56,79 | 57,80 |
+| `witch` | `nelfeplay/adria_shack.json` | ville 80,18 | 81,19 |
+| `gillian` | `nelfeplay/gillian_house.json` | ville 43,65 | 44,66 |
+
+- Disposition : les clés de la taverne, plus `parent` (`"town"` par défaut, ou
+  l'id d'un autre intérieur : l'étage a pour parent la taverne), `door` et
+  `return` (cases du lieu parent ; la taverne garde `town_door` et
+  `town_return`), `talk` (menu de magasin qui propose d'entrer : `smith`,
+  `healer`, `witch`, `barmaid`). Les `tables` ne sont obligatoires que pour la
+  taverne. Meubles : `"light": r` éclaire autour de la case (foyers, chaudrons,
+  bougies), en plus de la lumière du porteur.
+- Portes : ce ne sont plus des déclencheurs du niveau (la ville en a déjà
+  jusqu'à 6 sur 7) : `RetroHavenCheckDoors`, appelé en tête de `CheckTriggers`
+  en havre, fait entrer le héros debout sur la porte d'un intérieur du lieu où
+  il est. Un menu de magasin ou un texte de quête ouvert pendant qu'il s'y tient
+  (il est venu parler au personnage voisin) retient la porte jusqu'à ce qu'il
+  en sorte.
+- Sorties (`exits`, déclencheurs du niveau) : retour au lieu parent devant la
+  porte ; d'un intérieur à un autre (étage vers taverne), le héros apparaît sur
+  le `return` de l'intérieur quitté au lieu du `spawn` du parent.
+- Menus des personnages : en ville seulement, et si la maison est ouverte, une
+  ligne « Enter the forge » (Griswold), « Enter the house » (Pepin), « Enter
+  the shack » (Adria), « Enter her house » (Gillian) ; le menu se ferme et le
+  héros entre ; le personnage reste dehors et son commerce ne change pas. Textes
+  en anglais, à traduire.
+- Export du héros dans un intérieur : en ville devant la porte de la maison qui
+  le contient (pour l'étage, celle de la taverne).
 
 ## Une partie à quatre
 

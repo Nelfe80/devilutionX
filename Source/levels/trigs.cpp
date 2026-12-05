@@ -153,11 +153,6 @@ void InitTownTriggers()
 		numtrigs++;
 	}
 
-#ifdef DEVILUTIONX_LIBRETRO
-	// NelfePlay haven: the door of the Rising Sun Tavern.
-	RetroHavenAddTownTriggers();
-#endif
-
 	trigflag = false;
 }
 
@@ -884,16 +879,16 @@ void CheckTriggers()
 	// NelfePlay haven: every way down is a closed portal. The launcher reads
 	// portal.json and may send the hero's group there; the hero stays in town.
 	if (RetroHavenActive()) {
+		// The doors of the interiors (tavern, its upstairs, the houses) are
+		// real ways, not portals; they are not triggers of the level.
+		if (RetroHavenCheckDoors())
+			return;
 		for (int i = 0; i < numtrigs; i++) {
 			if (myPlayer.position.tile != trigs[i].position)
 				continue;
-			// The tavern door and the tavern exits are real ways, not portals.
-			if (trigs[i]._tmsg == WM_DIABSETLVL && trigs[i]._tlvl == SL_NELFE_TAVERN) {
-				RetroHavenEnterTavern();
-				return;
-			}
-			if (trigs[i]._tmsg == WM_DIABRTNLVL && RetroHavenInTavern()) {
-				StartNewLvl(myPlayer, WM_DIABRTNLVL, 0);
+			// The exits of an interior lead back to where its door is.
+			if (trigs[i]._tmsg == WM_DIABRTNLVL && RetroHavenInInterior()) {
+				RetroHavenLeaveInterior();
 				return;
 			}
 			Point back = myPlayer.position.tile;

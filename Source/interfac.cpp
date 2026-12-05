@@ -98,7 +98,7 @@ Cutscenes PickCutscene(interface_mode uMsg)
 			return CutLevel2;
 		if (setlvlnum == SL_VILEBETRAYER)
 			return CutPortalRed;
-		if (setlvlnum == SL_NELFE_TAVERN)
+		if (IsNelfeInterior(setlvlnum))
 			return CutTown;
 		if (IsArenaLevel(setlvlnum)) {
 			if (uMsg == WM_DIABSETLVL)

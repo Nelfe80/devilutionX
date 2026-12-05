@@ -49,26 +49,38 @@ bool RetroHavenInteract(int townerDistance);
 void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBufferPosition);
 void RetroHavenDrawNames(const Surface &out, bool zoomed);
 
-// Rising Sun Tavern of the haven: a set level (SL_NELFE_TAVERN) built from our
-// assets (nelfeplay/rising_sun_tavern.dun + .json), entered by the tavern door
-// in Tristram and left by its vestibule. No monster, item, quest or combat;
-// ghosts whose place is "tavern" are drawn there; invisible seats (A near one
-// = sit down and reserve it), exported in me.json for the proximity voice.
-bool RetroHavenInTavern();   // the hero is in the tavern level of the haven
-bool RetroHavenPeaceful();   // tavern: no attack, town rules for spells
-bool RetroHavenTownLike();   // town or tavern: town looks of the heroes
-bool RetroHavenTavernAvailable();
-void RetroHavenAddTownTriggers(); // InitTownTriggers: the tavern door
-void RetroHavenEnterTavern();     // the hero stands on the tavern door
-// LoadSetMap of SL_NELFE_TAVERN: loads the map, its exits, its light, and
-// makes every object of it inert (no selection, no breaking, no trap).
-void RetroHavenLoadTavern();
-// LoadGameLevel, after LoadLvlGFX: in the tavern, the layout's own tiles
+// Interiors of the haven: the Rising Sun Tavern, its upstairs rooms and the
+// houses of Tristram (forge, healer, witch, Gillian). Each is a set level
+// (SL_NELFE_TAVERN .. SL_NELFE_LAST_INTERIOR) built from our assets: a layout
+// (nelfeplay/<name>.json) and its map (.dun), in the cathedral tileset with,
+// optionally, its own tiles, palette and furniture. Its door stands in its
+// parent place (the town, or another interior: the tavern stairs lead to the
+// upstairs), its exits lead back in front of that door. No monster, item,
+// quest or combat; ghosts whose place is the interior's id are drawn there;
+// invisible seats (A near one = sit down), exported in me.json.
+bool RetroHavenInInterior();  // the hero is in an interior of the haven
+bool RetroHavenInTavern();    // the hero is in the tavern (ground floor)
+bool RetroHavenPeaceful();    // interior: no attack, town rules for spells
+bool RetroHavenTownLike();    // town or interior: town looks of the heroes
+// CheckTriggers: the hero stands on the door of an interior of the place he
+// is in (town or interior) and is not talking: he enters. True when handled.
+bool RetroHavenCheckDoors();
+// An exit of the current interior: back to its parent place, in front of its door.
+void RetroHavenLeaveInterior();
+// Shops of Tristram: the "Enter" line of a store menu (TalkID as an int:
+// Smith, Healer, Witch, Barmaid). Shown in town when the house is open;
+// choosing it closes the menu and enters the house (the owner stays outside).
+bool RetroHavenStoreDoor(int talk);
+void RetroHavenEnterFromStore(int talk);
+// LoadSetMap of an interior: loads the map, its exits, its light, and makes
+// every object of it inert (no selection, no breaking, no trap).
+void RetroHavenLoadInterior();
+// LoadGameLevel, after LoadLvlGFX: in an interior, the layout's own tiles
 // (<tiles>.cel + <tiles>.min, our assets) are joined to the cathedral's and
 // redraw its pieces; nothing changes anywhere else.
-void RetroHavenTavernTiles();
-Point RetroHavenTavernReturn(); // town tile in front of the door
-// Gamepad action in the tavern: seat or ghost. Always consumes the action.
-bool RetroHavenTavernAction();
+void RetroHavenInteriorTiles();
+Point RetroHavenInteriorReturn(); // town tile in front of the door (house of an interior)
+// Gamepad action in an interior: seat, folk or ghost. Always consumes the action.
+bool RetroHavenInteriorAction();
 
 } // namespace devilution

@@ -46,6 +46,16 @@ set(devilutionx_assets
   arena/hell.dun
   nelfeplay/rising_sun_ground.dun
   nelfeplay/rising_sun_tavern.json
+  nelfeplay/adria_shack.dun
+  nelfeplay/adria_shack.json
+  nelfeplay/gillian_house.dun
+  nelfeplay/gillian_house.json
+  nelfeplay/griswold_forge.dun
+  nelfeplay/griswold_forge.json
+  nelfeplay/pepin_house.dun
+  nelfeplay/pepin_house.json
+  nelfeplay/rising_sun_upstairs.dun
+  nelfeplay/rising_sun_upstairs.json
   data/boxleftend.clx
   data/boxmiddle.clx
   data/boxrightend.clx
