@@ -89,6 +89,16 @@ void UiSelHeroSingDialog(bool (*fninfo)(bool (*fninfofunc)(_uiheroinfo *)), bool
 #ifdef DEVILUTIONX_LIBRETRO
 /** NelfePlay automatic party entry: show only the class list, return the choice. */
 HeroClass UiSelHeroClassDialog(void (*fnstats)(HeroClass, _uidefaultstats *));
+/**
+ * NelfePlay (nelfeplay.7): the same class list, read only, following another
+ * machine's cursor. hostFocus() returns the class under that cursor, -1 to keep
+ * the current one, or -2 to close the list. Inputs are read and ignored.
+ */
+void UiSelHeroClassMirror(void (*fnstats)(HeroClass, _uidefaultstats *), int (*hostFocus)());
+/** Moves the list focus without input (no wrap search; plays the move sound). */
+void UiFocusReadOnly(std::size_t itemIndex);
+/** Renders the current list and presents the frame; events are drained, not handled. */
+void UiRenderReadOnly();
 #endif
 bool UiCreditsDialog();
 bool UiSupportDialog();

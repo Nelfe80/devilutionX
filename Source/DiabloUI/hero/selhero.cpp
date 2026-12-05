@@ -21,6 +21,9 @@
 #include "utils/language.h"
 #include "utils/str_cat.hpp"
 #include "utils/utf8.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_party.h"
+#endif
 
 namespace devilution {
 
@@ -630,6 +633,7 @@ HeroClass UiSelHeroClassDialog(void (*fnstats)(HeroClass, _uidefaultstats *))
 	SelheroListSelect(selhero_SaveCount);
 	selhero_endMenu = false;
 	while (!selhero_endMenu) {
+		RetroPartyDialogFocus(static_cast<int>(selhero_heroInfo.heroclass));
 		UiClearScreen();
 		UiRenderItems(vecSelHeroDialog);
 		UiPollAndRender();
@@ -637,6 +641,36 @@ HeroClass UiSelHeroClassDialog(void (*fnstats)(HeroClass, _uidefaultstats *))
 	SelheroFree();
 	selhero_classOnly = false;
 	return selhero_heroInfo.heroclass;
+}
+
+void UiSelHeroClassMirror(void (*fnstats)(HeroClass, _uidefaultstats *), int (*hostFocus)())
+{
+	gfnHeroStats = fnstats;
+	gfnHeroInfo = [](bool (*)(_uiheroinfo *)) { return true; };
+	selhero_isMultiPlayer = true;
+	selhero_classOnly = true;
+	selhero_navigateYesNo = false;
+	selhero_heroInfo = {};
+	selhero_Init();
+	SelheroListSelect(selhero_SaveCount);
+	for (;;) {
+		const int focus = hostFocus();
+		if (focus == -2)
+			break;
+		if (focus >= 0) {
+			for (size_t i = 0; i < vecSelHeroDlgItems.size(); ++i) {
+				if (vecSelHeroDlgItems[i]->m_value == focus) {
+					UiFocusReadOnly(i);
+					break;
+				}
+			}
+		}
+		UiClearScreen();
+		UiRenderItems(vecSelHeroDialog);
+		UiRenderReadOnly();
+	}
+	SelheroFree();
+	selhero_classOnly = false;
 }
 #endif
 

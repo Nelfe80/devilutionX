@@ -110,7 +110,7 @@ nécessite un clavier ; le core transmet les événements clavier de RetroArch.
 Le frontend utilise un rendu logiciel 640 × 480 et une sortie sonore stéréo
 44 100 Hz. Il ne crée pas une fenêtre de jeu indépendante de RetroArch.
 
-## Entrée automatique et sauvegarde d'aventure (releases `.4` à `.6`)
+## Entrée automatique et sauvegarde d'aventure (releases `.4` à `.7`)
 
 Ces deux options servent à une partie qu'un **groupe** reprend plus tard,
 sans manipulation des menus de Diablo. Elles se posent avant le lancement.
@@ -152,6 +152,24 @@ Un héros existant de ce nom est repris ; sinon il est créé avec la classe de
 l'option, ou choisie dans la seule liste des classes (`ask`). L'hôte crée la
 partie Diablo, les invités la rejoignent à leur place réservée. Quitter la
 partie ferme la session au lieu de revenir à l'écran titre.
+
+**Déroulé du lobby (`.7`).** L'hôte remet d'abord à chaque invité son plan
+(place native, héros éventuel) et attend l'accusé de réception ; il a ensuite la
+main seul : il choisit son héros (liste des classes avec `ask`). Pendant ce
+temps, chaque invité voit la même liste redessinée en lecture seule (curseur de
+l'hôte, sans vidéo : message `Lobby` de quelques octets, quatre fois par
+seconde), sous le bandeau `HOST IS SETTING UP THE GAME - PLEASE WAIT` ; ses
+entrées ne font rien. Quand l'hôte a fini, **tous les invités choisissent en
+même temps** (chacun sur son écran) ; l'hôte affiche
+`WAITING FOR PLAYERS (n/N)`, et tout le monde entre en jeu ensemble. Pour une
+aventure reprise (héros déjà dans `group.npa`), l'hôte n'a pas d'écran de
+réglage : les invités ont le bandeau seul jusqu'au départ. Les notifications de
+RetroArch étant coupées dans un lancement NelfePlay, le cœur dessine lui-même
+ces écrans d'attente dans l'image (police VGA 8x8). Jusqu'à `.6`, l'hôte
+ouvrait sa liste juste après l'en-tête du plan, dont les données ne partaient
+qu'après son choix : l'invité attendait sur un écran noir (essai à deux bornes
+du 04/12). Protocole Netplay `nelfeplay-devilutionx-7` (un cœur `.6` et un `.7`
+ne se mêlent pas).
 
 **Sauvegarde d'aventure** (`adventure = on`). Chaque checkpoint de groupe
 confirmé est rassemblé chez l'hôte : chaque invité lui envoie sa part

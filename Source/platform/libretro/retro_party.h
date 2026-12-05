@@ -43,6 +43,12 @@ bool RetroPartyPrepare(GameData *gameData);
 bool RetroPartyEnterGame(GameData *gameData, int *playerId);
 bool RetroPartyHeroChosen();
 void RetroPartyUpdate();
+// nelfeplay.7, engine thread. Called before each presented frame: pumps the
+// party during the lobby (DiabloUI dialogs included); never re-entrant.
+void RetroPartyPresentHook();
+// nelfeplay.7, engine thread: the class under the cursor of the class dialog
+// (the host's setup is mirrored to the guests).
+void RetroPartyDialogFocus(int heroClass);
 void RetroPartyCheckpointReleased(bool resume, const std::string &checkpointId, uint8_t seat);
 void RetroPartyStageExtras(const std::filesystem::path &staging);
 

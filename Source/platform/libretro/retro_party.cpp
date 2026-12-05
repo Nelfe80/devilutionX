@@ -85,7 +85,8 @@ enum class Msg : uint8_t { Hello = 1,
 	Go,
 	Part,
 	Refuse,
-	Bundle };
+	Bundle,
+	Lobby }; // nelfeplay.7: host -> guests, setup state, cursor and ready count
 
 Bytes PartyMessage(Msg type)
 {
@@ -176,6 +177,20 @@ struct PartyState {
 	uint32_t bundlesReceived = 0;
 	std::string receivedSha;
 	uint32_t receivedMs = 0;
+	// Lobby screens and the host's setup (nelfeplay.7)
+	bool lobbyActive = false;      // between RetroPartyPrepare and the end of the lobby
+	bool pumping = false;          // PartyPump re-entrance guard
+	uint8_t lobbyTarget = 2;       // host: players awaited in the lobby
+	uint32_t lobbyStart = 0;
+	uint8_t hostSetup = 0;         // host: 0 setting up, 1 choosing its hero, 2 done (guests choose)
+	int hostFocus = -1;            // host: class under the cursor of its class list
+	uint32_t lobbySentAt = 0;
+	std::array<uint8_t, 4> lobbySent { 0xFF, 0xFF, 0xFF, 0xFF };
+	uint8_t seenSetup = 0;         // guest: the host's setup state
+	int seenFocus = -1;            // guest: the class under the host's cursor
+	uint8_t seenReady = 0, seenExpected = 0;
+	std::optional<Bytes> pendingPlan; // guest: verified plan, installed once the host is done
+	uint8_t pendingSlot = 0;
 	// Host: expected players from adventure/roster.json (0 = option)
 	uint8_t rosterOccupied = 0;
 	bool rosterFork = false;
@@ -284,7 +299,7 @@ void WriteStatus()
 {
 	if (!P.config.adventure) return;
 	try {
-		std::string json = "{\n  \"format\": 1,\n  \"core\": \"1.6.0-dev-nelfeplay.6\",\n";
+		std::string json = "{\n  \"format\": 1,\n  \"core\": \"1.6.0-dev-nelfeplay.7\",\n";
 		json += "  \"role\": " + JsonText(P.host ? "host" : "guest") + ",\n";
 		json += "  \"seat\": " + std::to_string(P.config.seat) + ",\n";
 		json += "  \"player\": " + JsonText(P.config.owner) + ",\n";
@@ -400,6 +415,12 @@ void ChooseLocalHero()
 			heroClass = static_cast<HeroClass>(P.config.heroClass);
 		else {
 			PartyNote("Choose the class of your new hero.");
+			RetroCoreSetBanner({}); // this player has the hand
+			if (P.host) {
+				// The guests mirror this list (Msg::Lobby) until the host is done.
+				P.hostSetup = 1;
+				P.hostFocus = static_cast<int>(HeroClass::Warrior);
+			}
 			heroClass = UiSelHeroClassDialog(pfile_ui_set_class_stats);
 		}
 		if (gbIsSpawn) heroClass = HeroClass::Warrior;
@@ -587,7 +608,51 @@ void HandleParty(const net::RetroNetEvent &event)
 			P.phase = static_cast<uint32_t>(PartyPhaseKind::Error);
 		}
 		return;
+	case Msg::Lobby: {
+		if (host || r.U8() != 1) return;
+		const uint8_t setup = r.U8();
+		const uint8_t focus = r.U8();
+		const uint8_t ready = r.U8();
+		const uint8_t expected = r.U8();
+		if (setup > 2) return;
+		P.seenSetup = setup;
+		P.seenFocus = focus == 0xFF ? -1 : focus;
+		P.seenReady = ready;
+		P.seenExpected = expected;
+		return;
 	}
+	}
+}
+
+// Host, nelfeplay.7: tell the guests where the host's setup is (and its cursor),
+// on every change and four times a second (a lost or late state heals itself).
+void HostLobbyTick()
+{
+	if (!P.host || !P.lobbyActive) return;
+	uint8_t ready = P.hostSetup == 2 ? 1 : 0;
+	uint8_t expected = 1;
+	bool planned = false;
+	for (const auto &[client, info] : P.guests) {
+		if (!info.assigned) continue;
+		planned = true;
+		++expected;
+		if (info.ready) ++ready;
+	}
+	if (!planned) {
+		expected = P.lobbyTarget;
+		ready = static_cast<uint8_t>(std::min<size_t>(P.guests.size() + 1, 4));
+	}
+	const std::array<uint8_t, 4> state { P.hostSetup, static_cast<uint8_t>(P.hostFocus < 0 ? 0xFF : P.hostFocus), ready, expected };
+	if (state == P.lobbySent && PartyNow() - P.lobbySentAt < 250) return;
+	Writer w;
+	w.data = PartyMessage(Msg::Lobby);
+	w.U8(1);
+	for (const uint8_t value : state)
+		w.U8(value);
+	for (const auto &[client, info] : P.guests)
+		if (PeerAlive(client)) SendParty(client, w.data);
+	P.lobbySent = state;
+	P.lobbySentAt = PartyNow();
 }
 
 void PumpIncoming()
@@ -605,9 +670,18 @@ void PumpIncoming()
 
 void PartyPump()
 {
-	DvlNet_PumpCheckpointControl();
-	PumpIncoming();
-	PumpOutgoing();
+	if (P.pumping) return; // never nested (the present hook runs inside dialogs)
+	P.pumping = true;
+	try {
+		DvlNet_PumpCheckpointControl();
+		PumpIncoming();
+		HostLobbyTick();
+		PumpOutgoing();
+	} catch (...) {
+		P.pumping = false;
+		throw;
+	}
+	P.pumping = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -720,19 +794,22 @@ void OnComplete(Incoming &in)
 	const bool valid = Hash(in.data) == in.sha;
 	RetroCoreLogInfo("party: received " + std::to_string(static_cast<int>(in.kind)) + " #" + std::to_string(in.id) + " (" + std::to_string(in.data.size()) + " bytes) from client " + std::to_string(in.client) + (valid ? " verified" : " CORRUPTED"));
 	if (in.kind == Msg::Plan) {
-		Writer w;
-		w.data = PartyMessage(Msg::Ready);
-		try {
-			if (!valid) throw std::runtime_error("transfer verification failed");
-			InstallPackage(DecodePackage(in.data), in.slot);
-			w.U8(1);
-		} catch (const std::exception &e) {
+		// nelfeplay.7: never install here. Installing may open the class list,
+		// a dialog that must not run inside the party pump, and the guest
+		// waits for the host's setup first (GuestLobby). The ack has gone.
+		if (!valid) {
+			Writer w;
+			w.data = PartyMessage(Msg::Ready);
 			w.U8(0);
-			const std::string text = e.what();
-			w.Raw(text.data(), std::min<size_t>(text.size(), 200));
+			const std::string text = "transfer verification failed";
+			w.Raw(text.data(), text.size());
+			SendParty(in.client, w.data);
+			P.readySent = true;
+		} else {
+			P.pendingPlan = std::move(in.data);
+			P.pendingSlot = in.slot;
+			P.readySent = false; // a new plan (lobby restarted) is installed again
 		}
-		SendParty(in.client, w.data);
-		P.readySent = true;
 	} else if (in.kind == Msg::Bundle) {
 		try {
 			if (!valid) throw std::runtime_error("transfer verification failed");
@@ -909,6 +986,43 @@ SeatPackage PackageFor(uint8_t slot, const std::string &owner, uint8_t seat, con
 	return package;
 }
 
+std::string Count(unsigned value, unsigned total) { return "(" + std::to_string(value) + "/" + std::to_string(total) + ")"; }
+
+// nelfeplay.7: the lobby screen of this machine. RetroArch notifications are
+// off in a NelfePlay launch (video_font_enable = false): the core draws the
+// waiting state into the image itself, banner on top.
+void PresentLobby()
+{
+	std::string banner;
+	std::string line;
+	std::string hint;
+	if (P.host) {
+		if (P.phase.load() == static_cast<uint32_t>(PartyPhaseKind::Lobby)) {
+			banner = "WAITING FOR PLAYERS " + Count(static_cast<unsigned>(std::min<size_t>(P.guests.size() + 1, 4)), P.lobbyTarget);
+			if (PartyNow() - P.lobbyStart > 60000 && !P.guests.empty()) hint = "START: BEGIN WITHOUT THE MISSING PLAYERS";
+		} else if (P.hostSetup < 2) {
+			banner = "STARTING THE PARTY";
+		} else {
+			unsigned ready = 1, expected = 1;
+			for (const auto &[client, info] : P.guests) {
+				if (!info.assigned) continue;
+				++expected;
+				if (info.ready) ++ready;
+			}
+			banner = "WAITING FOR PLAYERS " + Count(ready, expected);
+			line = "YOUR HERO IS READY";
+		}
+	} else if (!P.readySent) {
+		banner = "HOST IS SETTING UP THE GAME - PLEASE WAIT";
+		line = "JOINING THE HOST'S PARTY";
+	} else {
+		banner = P.seenExpected != 0 ? "WAITING FOR PLAYERS " + Count(P.seenReady, P.seenExpected) : "WAITING FOR PLAYERS";
+		line = "YOUR HERO IS READY";
+	}
+	RetroCoreSetBanner(banner);
+	RetroCoreLobbyFrame(line, hint);
+}
+
 bool WaitLoop(const std::function<bool()> &done, uint32_t timeoutMs, const std::function<void()> &every = {})
 {
 	const uint32_t start = PartyNow();
@@ -922,7 +1036,7 @@ bool WaitLoop(const std::function<bool()> &done, uint32_t timeoutMs, const std::
 			every();
 		}
 		if (timeoutMs != 0 && PartyNow() - start > timeoutMs) return false;
-		SDL_Delay(8);
+		PresentLobby(); // one frame: paced by retro_run, as SDL_Delay(8) was before
 	}
 	return true;
 }
@@ -967,6 +1081,10 @@ bool HostLobby()
 		P.guests.clear();
 		Transport().ClearReservations();
 		const uint8_t expected = std::clamp<uint8_t>(P.rosterOccupied != 0 ? P.rosterOccupied : P.config.expectedPlayers, 2, 4);
+		P.lobbyTarget = expected;
+		P.lobbyStart = start;
+		P.hostSetup = 0;
+		P.hostFocus = -1;
 		const bool gathered = WaitLoop(
 		    [&] {
 			    for (auto it = P.guests.begin(); it != P.guests.end();)
@@ -984,6 +1102,7 @@ bool HostLobby()
 		if (!gathered) return false;
 		BuildPlan();
 		P.phase = static_cast<uint32_t>(PartyPhaseKind::Transfer);
+		std::vector<std::pair<uint16_t, uint32_t>> plans;
 		for (auto &[client, info] : P.guests) {
 			if (!info.assigned) continue;
 			const auto package = PackageFor(info.slot, info.owner, info.seat, info.takesOver);
@@ -994,8 +1113,30 @@ bool HostLobby()
 				w.U8(resume ? 1 : 0);
 				w.U8(P.hostSlot);
 			});
+			plans.emplace_back(client, P.nextBlob - 1);
 		}
+		// nelfeplay.7: every plan is delivered (acknowledged) BEFORE the host's
+		// own setup. Until nelfeplay.6 the host opened its class list right
+		// after the plan's header, and the plan's data only left once the host
+		// had chosen (no pump during a DiabloUI dialog): the guests waited in
+		// the dark (two-borne test of 04/12).
+		const uint32_t sentAt = PartyNow();
+		const bool delivered = WaitLoop(
+		    [&] {
+			    for (const auto &[client, id] : plans) {
+				    if (!PeerAlive(client)) continue;
+				    for (const auto &out : P.outgoing)
+					    if (out.client == client && out.id == id) return false;
+			    }
+			    return true;
+		    },
+		    15000);
+		RetroCoreLogInfo(std::string("party: plans ") + (delivered ? "delivered" : "not all delivered") + " in " + std::to_string(PartyNow() - sentAt) + " ms, host setup begins");
 		InstallPackage(PackageFor(P.hostSlot, P.config.owner, P.config.seat, P.config.takesOver), P.hostSlot);
+		// The guests now install their hero (and choose a class if they have none).
+		P.hostSetup = 2;
+		P.hostFocus = -1;
+		RetroCoreLogInfo("party: host setup done, the guests choose their heroes");
 		PartyNote(P.planExact ? "NelfePlay: restoring the saved party..." : (P.resumeKind == 2 ? "NelfePlay: new game with the adventure's heroes..." : "NelfePlay: starting the party..."));
 		const bool ready = WaitLoop(
 		    [&] {
@@ -1015,6 +1156,40 @@ bool HostLobby()
 		P.outgoing.clear();
 		PartyNote("NelfePlay: a player left while preparing the party; waiting again.");
 	}
+}
+
+// Guest, nelfeplay.7: the host's class list, redrawn from Msg::Lobby.
+int MirrorFocus()
+{
+	if (RetroCoreIsUnloading()) RetroCoreExit(0);
+	if (!net::RetroNetIsActive() || P.seenSetup != 1 || P.phase.load() == static_cast<uint32_t>(PartyPhaseKind::Error)) return -2;
+	return P.seenFocus;
+}
+
+void MirrorHostSetup()
+{
+	RetroCoreSetBanner("HOST IS SETTING UP THE GAME - PLEASE WAIT");
+	RetroCoreLogInfo("party: mirroring the host's class list");
+	UiSelHeroClassMirror(pfile_ui_set_class_stats, MirrorFocus);
+	RetroCoreLogInfo("party: the host's class list closed");
+}
+
+// Guest: install the plan received earlier, then tell the host.
+void InstallPendingPlan()
+{
+	Writer w;
+	w.data = PartyMessage(Msg::Ready);
+	try {
+		InstallPackage(DecodePackage(*P.pendingPlan), P.pendingSlot);
+		w.U8(1);
+	} catch (const std::exception &e) {
+		w.U8(0);
+		const std::string text = e.what();
+		w.Raw(text.data(), std::min<size_t>(text.size(), 200));
+	}
+	P.pendingPlan.reset();
+	SendParty(0, w.data); // the host is client 0
+	P.readySent = true;
 }
 
 bool GuestLobby()
@@ -1040,6 +1215,11 @@ bool GuestLobby()
 			           w.Array(RetroCheckpointContentHash());
 			           SendParty(0, w.data);
 		           }
+		           // nelfeplay.7: the host sets up the game first; its screen is
+		           // redrawn here, read only, under the banner.
+		           if (P.seenSetup == 1 && !P.readySent) MirrorHostSetup();
+		           // Then this player installs its hero (choosing a class if it has none).
+		           if (P.pendingPlan && !P.readySent && P.seenSetup == 2) InstallPendingPlan();
 		           if (P.readySent) P.phase = static_cast<uint32_t>(PartyPhaseKind::Transfer);
 		           return P.goReceived && P.readySent;
 	           },
@@ -1248,8 +1428,22 @@ bool RetroPartyPrepare(GameData *gameData)
 {
 	if (P.consumed) return false;
 	P.consumed = true;
+	// nelfeplay.7: lobby screens, the banner and the pump of the present hook
+	// last exactly as long as the lobby.
+	struct LobbyScope {
+		LobbyScope() { P.lobbyActive = true; }
+		~LobbyScope()
+		{
+			P.lobbyActive = false;
+			RetroCoreSetBanner({});
+		}
+	};
 	try {
-		const bool ok = net::RetroNetIsHost() ? HostLobby() : GuestLobby();
+		bool ok = false;
+		{
+			const LobbyScope scope;
+			ok = net::RetroNetIsHost() ? HostLobby() : GuestLobby();
+		}
 		if (!ok) {
 			P.phase = static_cast<uint32_t>(PartyPhaseKind::Error);
 			if (P.lastError.empty()) P.lastError = "The party could not be prepared.";
@@ -1301,6 +1495,21 @@ bool RetroPartyEnterGame(GameData *gameData, int *playerId)
 }
 
 bool RetroPartyHeroChosen() { return P.heroChosen; }
+
+void RetroPartyPresentHook()
+{
+	if (!P.lobbyActive || P.pumping || !net::RetroNetIsActive()) return;
+	try {
+		PartyPump();
+	} catch (const std::exception &e) {
+		P.lastError = e.what();
+	}
+}
+
+void RetroPartyDialogFocus(int heroClass)
+{
+	if (P.host && P.hostSetup == 1) P.hostFocus = heroClass;
+}
 
 void RetroPartyUpdate()
 {

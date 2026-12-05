@@ -32,5 +32,11 @@ bool RetroCoreRunPassiveView();
 bool RetroCoreFrontendButton(unsigned id);
 // Frontend log line (INFO), from any thread.
 void RetroCoreLogInfo(const std::string &message);
+// Engine thread (nelfeplay.7). A banner drawn over the top of every presented
+// frame; empty removes it.
+void RetroCoreSetBanner(std::string text);
+// Engine thread: presents one plain lobby screen (two centred lines, the banner
+// on top) and drops the inputs read meanwhile. Paced by retro_run.
+void RetroCoreLobbyFrame(std::string_view line, std::string_view hint = {});
 
 } // namespace devilution

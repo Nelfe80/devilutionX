@@ -763,6 +763,30 @@ void UiPollAndRender(std::optional<tl::function_ref<bool(SDL_Event &)>> eventHan
 	discord_manager::UpdateMenu();
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+void UiFocusReadOnly(std::size_t itemIndex)
+{
+	if (gUiList == nullptr || itemIndex > SelectedItemMax || SelectedItem == itemIndex)
+		return;
+	AdjustListOffset(itemIndex);
+	SelectedItem = itemIndex;
+	UiPlayMoveSound();
+	if (gfnListFocus != nullptr)
+		gfnListFocus(itemIndex);
+}
+
+void UiRenderReadOnly()
+{
+	// Read events (the frontend's inputs are consumed) but act on none, except
+	// opening a controller that appears (this machine's own list comes next).
+	SDL_Event event;
+	while (PollEvent(&event) != 0)
+		HandleControllerAddedOrRemovedEvent(event);
+	UiRenderListItems();
+	UiFadeIn();
+}
+#endif
+
 namespace {
 
 void Render(const UiText &uiText)
