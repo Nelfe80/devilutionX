@@ -210,6 +210,38 @@ Le client Netplay n'écrit plus sous le dossier `.netplay` que RetroArch
 impose aux invités : une même personne retrouve les mêmes héros, qu'elle
 héberge ou rejoigne.
 
+Depuis `.8`, après chaque sauvegarde de groupe, chaque joueur publie aussi
+son propre héros dans `adventure/hero.out` (l'archive native multijoueur,
+octets exacts) et `adventure/hero.json` (nom, classe, niveau, expérience,
+or, sha256 de `hero.out`) : c'est le format du havre ci-dessous.
+
+## Havre (`devilutionx_nelfeplay_mode = haven`, release `.8`)
+
+Une partie à un joueur, sans réseau du core, directement dans Tristram avec
+le héros donné par le lanceur. Dossier d'échange :
+`<saves>/devilutionx-nelfeplay/diablo/haven/` (le sous-dossier `native/`
+appartient au core).
+
+- `hero.in` (lanceur) : archive native de héros **multijoueur** (`multi_N.sv`,
+  entrées `hero`, `hotkeys`, `heroitems`), le format de `group.npa`. Vérifiée
+  (Diablo, classe connue) puis installée comme héros solo de la séance.
+  `player.ini` `name=` renomme le héros s'il diffère.
+- `ghosts.json` (lanceur, écriture atomique) : `{"t":..,"ghosts":[{"id","name",
+  "class","level","x","y","dir","moving","gfx"?}]}`, 64 au plus. Le core les
+  dessine (sprite de la classe au repos ou en marche, nom au-dessus, léger
+  fondu) ; aucune collision, aucune interaction, rien dans les sauvegardes.
+- `me.json` (core, ~4 fois par seconde) : position, direction, marche,
+  apparence `gfx`, niveau, classe.
+- `hero.out` + `hero.json` (core) : au départ, après chaque changement du héros
+  (achat, vente, soin, réparation : 1 s de calme, jamais avec un objet tenu)
+  et à la sortie.
+- `portal.json` (core) : le héros a marché sur une entrée du donjon ; elle
+  reste fermée (message), le héros revient d'un pas.
+- `status.json` (core) : `loading`, `town`, `exited`, `error`.
+
+Réserve (stash) et états RetroArch refusés en havre. Contrat complet :
+`CONTRAT.md` du chantier havre (NelfePlay).
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les

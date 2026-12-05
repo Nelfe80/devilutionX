@@ -29,6 +29,10 @@
 #include "utils/language.h"
 #include "utils/str_cat.hpp"
 #include "utils/utf8.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "diablo_msg.hpp"
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 
@@ -2014,6 +2018,13 @@ void BarmaidEnter()
 		break;
 	case 14:
 		stextflag = TalkID::None;
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay haven: the stash stays on this machine, the hero travels.
+		if (RetroHavenActive()) {
+			InitDiabloMsg("The stash is closed in the haven.");
+			break;
+		}
+#endif
 		IsStashOpen = true;
 		Stash.RefreshItemStatFlags();
 		invflag = true;

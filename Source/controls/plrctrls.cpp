@@ -42,6 +42,9 @@
 #include "track.h"
 #include "utils/log.hpp"
 #include "utils/str_cat.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 
@@ -500,6 +503,18 @@ bool IsStandingGround()
 
 void Interact()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the action button on a nearby ghost invites it (or
+	// accepts its invitation), unless a town character is nearer.
+	if (leveltype == DTYPE_TOWN) {
+		int townerDistance = 99;
+		if (pcursmonst != -1)
+			townerDistance = std::max(std::abs(MyPlayer->position.tile.x - Towners[pcursmonst].position.x),
+			    std::abs(MyPlayer->position.tile.y - Towners[pcursmonst].position.y));
+		if (RetroHavenInteract(townerDistance))
+			return;
+	}
+#endif
 	if (leveltype == DTYPE_TOWN && pcursmonst != -1) {
 		NetSendCmdLocParam1(true, CMD_TALKXY, Towners[pcursmonst].position, pcursmonst);
 		return;

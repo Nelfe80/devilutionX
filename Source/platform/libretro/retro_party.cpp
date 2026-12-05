@@ -5,6 +5,7 @@
 #include "platform/libretro/retro_checkpoint_store.h"
 #include "platform/libretro/retro_party_codec.h"
 #include "platform/libretro/retro_frontend.h"
+#include "platform/libretro/retro_haven.h"
 
 #include <algorithm>
 #include <array>
@@ -284,7 +285,7 @@ void WriteStatus()
 {
 	if (!P.config.adventure) return;
 	try {
-		std::string json = "{\n  \"format\": 1,\n  \"core\": \"1.6.0-dev-nelfeplay.6\",\n";
+		std::string json = "{\n  \"format\": 1,\n  \"core\": \"1.6.0-dev-nelfeplay.8\",\n";
 		json += "  \"role\": " + JsonText(P.host ? "host" : "guest") + ",\n";
 		json += "  \"seat\": " + std::to_string(P.config.seat) + ",\n";
 		json += "  \"player\": " + JsonText(P.config.owner) + ",\n";
@@ -1345,6 +1346,8 @@ void RetroPartyStageExtras(const std::filesystem::path &staging)
 	if (!P.config.adventure) return;
 	pfile_libretro_write_local_hero((staging / "hero.sv").string());
 	pfile_libretro_write_local_stash((staging / "stash.sv").string());
+	// NelfePlay heroes: the launcher reads this player's hero after each save.
+	RetroHavenPublishAdventureHero(P.adventure.string(), (staging / "hero.sv").string());
 }
 
 uint32_t RetroPartyPhase() { return P.phase.load(); }

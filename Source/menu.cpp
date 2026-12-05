@@ -16,6 +16,7 @@
 #include "storm/storm_net.hpp"
 #include "utils/language.h"
 #ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_party.h"
 #endif
 
@@ -103,6 +104,13 @@ bool mainmenu_select_hero_dialog(GameData *gameData)
 	// Automatic party entry has already installed and selected this seat's hero.
 	if (gbIsMultiplayer && RetroPartyHeroChosen())
 		return true;
+	// NelfePlay haven: the launcher's hero (hero.in), a new game in town.
+	if (!gbIsMultiplayer && RetroHavenActive()) {
+		gSaveNumber = RetroHavenInstallHero();
+		gbLoadGame = false;
+		gameData->nDifficulty = DIFF_NORMAL;
+		return true;
+	}
 #endif
 	if (demo::IsRunning()) {
 		pfile_ui_set_hero_infos(DummyGetHeroInfo);
@@ -161,6 +169,12 @@ void mainmenu_loop()
 	// ends the session instead of returning to the title screen.
 	if (RetroPartyAutoEntry() && RetroPartyWaitForNetwork()) {
 		InitMultiPlayerMenu();
+		music_stop();
+		return;
+	}
+	// NelfePlay haven: straight into Tristram, one game, then the session ends.
+	if (RetroHavenActive()) {
+		InitSinglePlayerMenu();
 		music_stop();
 		return;
 	}

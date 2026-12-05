@@ -194,6 +194,10 @@ void pfile_libretro_write_local_hero(const std::string &path);
 void pfile_libretro_write_local_stash(const std::string &path);
 /** Create a level-1 hero in the first unused slot; MAX_CHARACTERS when full. */
 uint32_t pfile_libretro_create_hero(std::string_view name, HeroClass heroClass);
+/** NelfePlay haven: install a native multiplayer hero archive as the single player hero of a slot, renamed when asked. */
+bool pfile_libretro_import_multiplayer_hero(const std::string &source, uint32_t slot, const std::string &rename, std::string &error);
+/** NelfePlay haven: write the local hero as a native multiplayer hero archive (the adventure format). */
+void pfile_libretro_export_multiplayer_hero(const std::string &path);
 #endif
 #endif
 

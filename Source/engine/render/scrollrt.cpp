@@ -59,6 +59,10 @@
 #include "debug.h"
 #endif
 
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
+
 #ifdef DUN_RENDER_STATS
 #include "utils/format_int.hpp"
 #endif
@@ -751,6 +755,9 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
 	if (static_cast<size_t>(playerId - 1) < Players.size()) {
 		DrawPlayerHelper(out, Players[playerId - 1], tilePosition, targetBufferPosition);
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenDrawGhosts(out, tilePosition, targetBufferPosition);
+#endif
 	if (dMonster[tilePosition.x][tilePosition.y] != 0) {
 		DrawMonsterHelper(out, tilePosition, targetBufferPosition);
 	}
@@ -1090,6 +1097,9 @@ void DrawView(const Surface &out, Point startPosition)
 	Displacement offset = {};
 	CalcFirstTilePosition(startPosition, offset);
 	DrawGame(out, startPosition, offset);
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenDrawNames(out.subregionY(0, gnViewportHeight), *sgOptions.Graphics.zoom);
+#endif
 	if (AutomapActive) {
 		DrawAutomap(out.subregionY(0, gnViewportHeight));
 	}
