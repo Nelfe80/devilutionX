@@ -104,13 +104,33 @@ void EnsureContent()
 	ContentReady = true;
 }
 
+// A character name is compared up to its terminator only. CopyUtf8 leaves the
+// rest of _pName as it was: a guest that created "Invite" in Players[0] and then
+// received the host's "Hote" there holds "Hote\0e\0", the host "Hote\0\0\0", and
+// every group save was refused while the names agreed (RetroArch bench, 05/12).
+std::array<uint8_t, 32> NameUpToTerminator(const uint8_t *name, size_t size)
+{
+	std::array<uint8_t, 32> result {};
+	const size_t limit = std::min<size_t>(31, size);
+	for (size_t i = 0; i < limit && name[i] != 0; ++i)
+		result[i] = name[i];
+	return result;
+}
+
+std::array<Identity, 4> Normalized(std::array<Identity, 4> players)
+{
+	for (auto &player : players)
+		player.name = NameUpToTerminator(player.name.data(), player.name.size());
+	return players;
+}
+
 std::array<Identity, 4> Identities()
 {
 	std::array<Identity, 4> players {};
 	for (unsigned slot = 0; slot < std::min<size_t>(4, Players.size()); ++slot) {
 		if (!Players[slot].plractive) continue;
 		const auto &p = Players[slot];
-		std::memcpy(players[slot].name.data(), p._pName, std::min<size_t>(31, sizeof(p._pName)));
+		players[slot].name = NameUpToTerminator(reinterpret_cast<const uint8_t *>(p._pName), sizeof(p._pName));
 		players[slot].heroClass = static_cast<uint8_t>(p._pClass);
 	}
 	return players;
@@ -134,7 +154,8 @@ void ValidateParty(const Manifest &manifest)
 	if (peer.playerMask != manifest.playerMask || manifest.playerMask < 3
 	    || (manifest.playerMask != 3 && manifest.playerMask != 7 && manifest.playerMask != 15))
 		throw std::runtime_error("A checkpoint needs the same complete party in seats 1 to 4.");
-	if (manifest.players != Identities())
+	// Manifests written before nelfeplay.9 may carry the leftover bytes.
+	if (Normalized(manifest.players) != Identities())
 		throw std::runtime_error("Select the checkpoint's characters in the same player seats.");
 	if (manifest.mode != CurrentMode() || manifest.content != Content || manifest.build != CurrentBuild())
 		throw std::runtime_error("Checkpoint content, game mode or core release differs.");
