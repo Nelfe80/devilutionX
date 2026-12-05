@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <string>
 
+#include "engine/displacement.hpp"
 #include "engine/point.hpp"
 
 namespace devilution {
@@ -91,5 +92,9 @@ bool RetroHavenInteriorAction();
 bool RetroHavenVoidTile(Point tile);
 bool RetroHavenVoidActive(); // the level being drawn has void tiles
 void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget);
+// Drawing offset in pixels of an object of an interior (furniture "offset"):
+// zero everywhere else. Only where the sprite is drawn moves.
+struct Object;
+Displacement RetroHavenObjectOffset(const Object &object);
 
 } // namespace devilution

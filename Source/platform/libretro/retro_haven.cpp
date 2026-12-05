@@ -120,6 +120,10 @@ struct InteriorFurniture {
 	std::vector<Displacement> blocks; // extra tiles taken, from the anchor (behind it: smaller x + y)
 	int light = 0;             // radius of a fixed light at the tile (0: none)
 	bool floor = false;        // floor decor (no object, under everything)
+	// Pixels added to where the sprite is drawn (never to its tile or the
+	// tiles it takes): a wall hanging pushed into the plane of its wall, a
+	// hearth set into the wall behind it.
+	Displacement offset { 0, 0 };
 };
 struct InteriorLayout {
 	bool read = false;
@@ -851,6 +855,11 @@ const InteriorLayout &ReadInterior(size_t index)
 				f.lit = std::clamp(NumberOr(item, "lit", -1), -1, 1);
 				f.light = std::clamp(NumberOr(item, "light", 0), 0, 15);
 				f.floor = TextOr(item, "layer") == "floor";
+				if (const JsonValue *offset = item.Get("offset"); offset != nullptr && offset->kind == JsonValue::Array && offset->items.size() >= 2
+				    && offset->items[0].kind == JsonValue::Number && offset->items[1].kind == JsonValue::Number) {
+					f.offset = { std::clamp(static_cast<int>(std::lround(offset->items[0].number)), -96, 96),
+						std::clamp(static_cast<int>(std::lround(offset->items[1].number)), -96, 96) };
+				}
 				if (const JsonValue *blocks = item.Get("blocks"); blocks != nullptr && blocks->kind == JsonValue::Array) {
 					for (const auto &block : blocks->items) {
 						if (block.kind != JsonValue::Array || block.items.size() < 2 || block.items[0].kind != JsonValue::Number
@@ -1494,8 +1503,13 @@ struct FloorDecor {
 	int frames = 1;
 	int delay = 1;
 	bool lit = true;
+	Displacement offset { 0, 0 };
 };
 std::vector<FloorDecor> TavernFloorDecor;
+// Drawing offset of each object of the level (furniture "offset"), by object
+// index; reset with the floor decor at every level load.
+std::array<Displacement, MAXOBJECTS> TavernObjectOffset {};
+bool TavernOffsetsActive = false;
 // Void tiles of the level (outside the room): black, nothing drawn on them.
 bool TavernVoidActive = false;
 std::array<std::array<bool, MAXDUNY>, MAXDUNX> TavernVoid {};
@@ -1567,7 +1581,7 @@ void PlaceTavernFurniture(const std::vector<InteriorFurniture> &list)
 		}
 		if (f.floor) {
 			if (!sprites) continue;
-			TavernFloorDecor.push_back({ f.at, *sprites, f.width, std::min<int>(f.frames, static_cast<int>(sprites->numSprites())), f.delay, f.lit != 0 });
+			TavernFloorDecor.push_back({ f.at, *sprites, f.width, std::min<int>(f.frames, static_cast<int>(sprites->numSprites())), f.delay, f.lit != 0, f.offset });
 			decor++;
 			continue;
 		}
@@ -1586,6 +1600,10 @@ void PlaceTavernFurniture(const std::vector<InteriorFurniture> &list)
 		}
 		Object &object = *carrier;
 		const int objectId = dObject[f.at.x][f.at.y];
+		if (f.offset != Displacement { 0, 0 }) {
+			TavernObjectOffset[objectId - 1] = f.offset;
+			TavernOffsetsActive = true;
+		}
 		int frames = f.frames;
 		if (sprites) {
 			object._oAnimData.emplace(*sprites);
@@ -1636,6 +1654,14 @@ void MarkVoid(const std::vector<int> &megatiles)
 
 } // namespace
 
+Displacement RetroHavenObjectOffset(const Object &object)
+{
+	if (!TavernOffsetsActive) return { 0, 0 };
+	const ptrdiff_t index = &object - &Objects[0];
+	if (index < 0 || index >= MAXOBJECTS) return { 0, 0 };
+	return TavernObjectOffset[static_cast<size_t>(index)];
+}
+
 bool RetroHavenVoidActive()
 {
 	return TavernVoidActive;
@@ -1656,7 +1682,7 @@ void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTa
 		const int dx = decor.at.x - firstTile.x, dy = decor.at.y - firstTile.y;
 		const Point target = firstTarget + Displacement { (dx - dy) * (TILE_WIDTH / 2), (dx + dy) * (TILE_HEIGHT / 2) };
 		const ClxSprite sprite = decor.sprites[decor.frames > 1 ? (tick / static_cast<uint32_t>(decor.delay)) % static_cast<uint32_t>(decor.frames) : 0];
-		const Point position = target + Displacement { -CalculateWidth2(decor.width), 0 };
+		const Point position = target + Displacement { -CalculateWidth2(decor.width), 0 } + decor.offset;
 		if (position.x + decor.width < 0 || position.x >= out.w() || position.y < 0 || position.y - static_cast<int>(sprite.height()) >= out.h()) continue;
 		const uint8_t light = dLight[decor.at.x][decor.at.y];
 		if (light >= LightsMax) continue;
@@ -1673,6 +1699,8 @@ void RetroHavenInteriorTiles()
 	// Every level load: no decor and no void until an interior places its own.
 	TavernFloorDecor.clear();
 	TavernVoidActive = false;
+	TavernObjectOffset.fill(Displacement { 0, 0 });
+	TavernOffsetsActive = false;
 	const InteriorLayout *room = Here();
 	if (room == nullptr || leveltype != DTYPE_CATHEDRAL || pDungeonCels == nullptr) return;
 	const InteriorLayout &layout = *room;

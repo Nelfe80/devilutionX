@@ -339,6 +339,15 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     `scrollrt.cpp`) : les héros marchent toujours dessus. Lumière de sa case,
     sauf `"lit":0`. Un tapis de plusieurs cases = une entrée par case, ou un
     sprite plus large (`width`), ancré comme un objet.
+  - `"offset": [dx, dy]` : décalage en pixels (de -96 à 96) du DESSIN seulement
+    (objet ou décor de sol) ; la case, les cases prises en plus, la solidité
+    et la lumière ne bougent pas. Sert aux accroches murales : une lanterne,
+    des herbes ou une bannière se posent sur la CASE DE MUR (la case de sol
+    devant reste libre pour un meuble) et leur dessin est avancé d'une case
+    vers la pièce (`[-32, 16]` au mur nord, `[32, 16]` au mur ouest), puis
+    remonté à sa hauteur d'accroche. Tenu par objet (`TavernObjectOffset`,
+    remis à zéro à chaque chargement de niveau) et appliqué dans `DrawObject`
+    (`RetroHavenObjectOffset`) ; zéro hors des intérieurs.
   - `"void": [22]` : mégatuiles de la carte qui sont l'EXTÉRIEUR de la salle
     (le remplissage autour) : dessinées en noir comme le dehors de la carte,
     rien n'y est dessiné (`RetroHavenVoidTile`, crochets de `DrawFloor` et
