@@ -44,6 +44,11 @@ enum _setlevels : int8_t {
 
 	SL_FIRST_ARENA = SL_ARENA_CHURCH,
 	SL_LAST = SL_ARENA_CIRCLE_OF_LIFE,
+
+	// NelfePlay haven (libretro core, single player only): the Rising Sun
+	// Tavern. Beyond SL_LAST on purpose: SL_LAST is part of the network
+	// format checks (msg.cpp) and must not change.
+	SL_NELFE_TAVERN = SL_LAST + 1,
 };
 
 inline bool IsArenaLevel(_setlevels setLevel)

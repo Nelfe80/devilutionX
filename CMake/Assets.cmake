@@ -44,6 +44,8 @@ set(devilutionx_assets
   arena/church.dun
   arena/circle_of_death.dun
   arena/hell.dun
+  nelfeplay/rising_sun_ground.dun
+  nelfeplay/rising_sun_tavern.json
   data/boxleftend.clx
   data/boxmiddle.clx
   data/boxrightend.clx

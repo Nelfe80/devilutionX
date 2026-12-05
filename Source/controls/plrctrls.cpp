@@ -514,6 +514,10 @@ void Interact()
 		if (RetroHavenInteract(townerDistance))
 			return;
 	}
+	// NelfePlay haven tavern: the action sits down at a seat or speaks to a
+	// ghost, never attacks.
+	if (RetroHavenTavernAction())
+		return;
 #endif
 	if (leveltype == DTYPE_TOWN && pcursmonst != -1) {
 		NetSendCmdLocParam1(true, CMD_TALKXY, Towners[pcursmonst].position, pcursmonst);

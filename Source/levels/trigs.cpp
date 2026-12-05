@@ -153,6 +153,11 @@ void InitTownTriggers()
 		numtrigs++;
 	}
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the door of the Rising Sun Tavern.
+	RetroHavenAddTownTriggers();
+#endif
+
 	trigflag = false;
 }
 
@@ -882,6 +887,15 @@ void CheckTriggers()
 		for (int i = 0; i < numtrigs; i++) {
 			if (myPlayer.position.tile != trigs[i].position)
 				continue;
+			// The tavern door and the tavern exits are real ways, not portals.
+			if (trigs[i]._tmsg == WM_DIABSETLVL && trigs[i]._tlvl == SL_NELFE_TAVERN) {
+				RetroHavenEnterTavern();
+				return;
+			}
+			if (trigs[i]._tmsg == WM_DIABRTNLVL && RetroHavenInTavern()) {
+				StartNewLvl(myPlayer, WM_DIABRTNLVL, 0);
+				return;
+			}
 			Point back = myPlayer.position.tile;
 			int level = 1;
 			if (trigs[i]._tmsg == WM_DIABTOWNWARP) {

@@ -18,6 +18,9 @@
 #include "objects.h"
 #include "quests.h"
 #include "utils/language.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 
@@ -32,6 +35,7 @@ const char *const QuestLevelNames[] = {
 	N_("Church Arena"),
 	N_("Hell Arena"),
 	N_("Circle of Life Arena"),
+	N_("Rising Sun Tavern"),
 };
 
 namespace {
@@ -159,6 +163,11 @@ void LoadSetMap()
 		break;
 	case SL_ARENA_CIRCLE_OF_LIFE:
 		LoadArenaMap("arena\\circle_of_death.dun", { 30, 26 }, { 29, 26 });
+		break;
+	case SL_NELFE_TAVERN:
+#ifdef DEVILUTIONX_LIBRETRO
+		RetroHavenLoadTavern();
+#endif
 		break;
 	case SL_NONE:
 #ifdef _DEBUG

@@ -3023,6 +3023,11 @@ void DisableInputEventHandler(const SDL_Event &event, uint16_t modState)
 void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 {
 	_music_id neededTrack = GetLevelMusic(leveltype);
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the tavern plays the music of Tristram.
+	if (setlevel && setlvlnum == SL_NELFE_TAVERN)
+		neededTrack = GetLevelMusic(DTYPE_TOWN);
+#endif
 	ClearFloatingNumbers();
 
 	if (neededTrack != sgnMusicTrack)

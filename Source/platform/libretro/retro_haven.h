@@ -49,4 +49,22 @@ bool RetroHavenInteract(int townerDistance);
 void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBufferPosition);
 void RetroHavenDrawNames(const Surface &out, bool zoomed);
 
+// Rising Sun Tavern of the haven: a set level (SL_NELFE_TAVERN) built from our
+// assets (nelfeplay/rising_sun_tavern.dun + .json), entered by the tavern door
+// in Tristram and left by its vestibule. No monster, item, quest or combat;
+// ghosts whose place is "tavern" are drawn there; invisible seats (A near one
+// = sit down and reserve it), exported in me.json for the proximity voice.
+bool RetroHavenInTavern();   // the hero is in the tavern level of the haven
+bool RetroHavenPeaceful();   // tavern: no attack, town rules for spells
+bool RetroHavenTownLike();   // town or tavern: town looks of the heroes
+bool RetroHavenTavernAvailable();
+void RetroHavenAddTownTriggers(); // InitTownTriggers: the tavern door
+void RetroHavenEnterTavern();     // the hero stands on the tavern door
+// LoadSetMap of SL_NELFE_TAVERN: loads the map, its exits, its light, and
+// makes every object of it inert (no selection, no breaking, no trap).
+void RetroHavenLoadTavern();
+Point RetroHavenTavernReturn(); // town tile in front of the door
+// Gamepad action in the tavern: seat or ghost. Always consumes the action.
+bool RetroHavenTavernAction();
+
 } // namespace devilution

@@ -266,6 +266,39 @@ n'ouvre ni le Netpacket ni la party : le lobby (écrans d'attente, bandeau,
 pompe à chaque image) n'y est jamais actif ; inversement les crochets du havre
 ne font rien hors de `mode = haven`.
 
+### Taverne du Soleil Levant (havre, branche `feat/taverne`)
+
+Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
+(`setlevel` `SL_NELFE_TAVERN`, après `SL_LAST` qui ne change pas :
+`LoadL1Dungeon` sur un DUN de nos assets, tuiles de la cathédrale).
+
+- Assets : `nelfeplay/rising_sun_tavern.json` (disposition : `map`, `spawn`,
+  `exits`, `town_door`, `town_return`, `ambient_light`, `palette` (fixe ; vide = au
+  hasard comme la cathédrale), `tables` avec leurs
+  `seats`, `folk`) et la carte qu'il nomme (`nelfeplay/rising_sun_ground.dun`,
+  la salle commune). Sans ces fichiers, la porte reste fermée.
+- Entrée : la case devant la porte d'Ogden à Tristram (`town_door`), un
+  déclencheur de ville ajouté en havre seulement. Sortie : le bas du vestibule
+  sud (`exits`), retour devant la porte (`town_return`).
+- Aucun monstre, objet au sol, quête ni combat : pas de monstre dans le DUN, ni
+  peuplement (niveau fixe) ; attaques refusées, sorts et parchemins selon les
+  règles de la ville, rien ne se pose au sol ; les meubles sont des objets
+  natifs rendus inertes (ni sélection, ni casse, ni piège). Le niveau est
+  reconstruit à chaque visite. Les héros y ont l'allure de la ville.
+- Places invisibles : le bouton d'action près d'une place libre (1 case, puis
+  2) y conduit le héros, qui s'assoit face à la table. `me.json` porte
+  `"place":"town"|"tavern"` et, place réservée ou prise, `"table"`, `"seat"`,
+  `"seated"`. Assis, l'action parle à un fantôme proche ou à un habitant, sinon
+  le héros se lève ; quitter la case libère la place.
+- Fantômes : champ facultatif `"place"` dans `ghosts.json` (absent = ville) ;
+  seuls ceux du lieu du héros sont dessinés. `table`, `seat`, `seated`
+  facultatifs : une place d'un fantôme est occupée.
+- Habitants (`folk` : `ogden`, `gillian`, `farnham`) : leurs sprites de la
+  ville, immobiles, et leur menu natif (`StartStore`), à 3 cases au plus.
+- Export du héros dans la taverne : `hero.out` le place en ville devant la
+  porte (jamais dans un niveau fixe).
+- Musique : celle de Tristram.
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les
