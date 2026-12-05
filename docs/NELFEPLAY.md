@@ -298,6 +298,21 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
 - Export du héros dans la taverne : `hero.out` le place en ville devant la
   porte (jamais dans un niveau fixe).
 - Musique : celle de Tristram.
+- Graphismes propres à la taverne (facultatifs, jamais à la place de ceux de la
+  cathédrale, qui restent lus dans le `DIABDAT.MPQ` du joueur) :
+  - `"tiles": "nelfeplay\\tavern\\tiles"` : `tiles.cel` (blocs neufs, format des
+    CEL de niveau) et `tiles.min` (en-tête `NPTM`, version 1, blocs par pilier
+    (10), nombre de piliers ; puis par pilier son numéro et ses 10 blocs dans
+    l'ordre du `.MIN`, un numéro d'image avec le bit `0x800` désignant un bloc de
+    `tiles.cel`). Joints après `LoadLvlGFX` dans la taverne seulement
+    (`RetroHavenTavernTiles`) ; mêmes numéros de piliers (carte, solidité, carte
+    automatique inchangées) ; un fichier refusé ne change rien.
+  - `"furniture": [{"at":[x,y], "sprite":"nelfeplay\\tavern\\objects\\<id>",
+    "width":96, "frames":1, "delay":1, "frame":1, "solid":-1|0|1, "pre":0|1,
+    "lit":-1|0|1, "blocks":[[dx,dy],...]}]` : habille l'objet natif posé sur la
+    case `at` par la carte (le porteur garde sa lumière) : notre sprite, notre
+    animation, notre solidité, dessiné sous le héros (`pre`), cases prises en
+    plus (`blocks`, derrière l'ancre).
 
 ## Une partie à quatre
 
