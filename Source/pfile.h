@@ -198,6 +198,8 @@ uint32_t pfile_libretro_create_hero(std::string_view name, HeroClass heroClass);
 bool pfile_libretro_import_multiplayer_hero(const std::string &source, uint32_t slot, const std::string &rename, std::string &error);
 /** NelfePlay haven: write the local hero as a native multiplayer hero archive (the adventure format). */
 void pfile_libretro_export_multiplayer_hero(const std::string &path);
+/** NelfePlay heroes: identity of a native multiplayer hero archive, and its persistent content (the hero without its position, for comparisons). */
+bool pfile_libretro_multiplayer_hero_info(const std::string &path, std::string &name, uint8_t &heroClass, uint8_t &level, std::vector<uint8_t> &persistent);
 #endif
 #endif
 

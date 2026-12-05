@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -23,6 +24,8 @@
 
 #include "DiabloUI/diabloui.h"
 #include "diablo.h"
+#include "interfac.h"
+#include "levels/gendung.h"
 #include "menu.h"
 #include "msg.h"
 #include "dvlnet/retro_netpacket.h"
@@ -131,6 +134,11 @@ struct GuestInfo {
 	std::string takesOver;
 	std::string branch;
 	bool seatFromLauncher = false;
+	// NelfePlay heroes this player brings (Hello, nelfeplay heroes): the class
+	// it wants (-1 none) and, per class, the print of its personal hero.
+	int forcedClass = -1;
+	std::vector<std::pair<uint8_t, Digest>> offers;
+	uint8_t startLevel = 0; // start_level= of this player (the haven's portal may be any player's)
 	uint8_t slot = 0;
 	bool assigned = false;
 	bool ready = false;
@@ -144,6 +152,15 @@ enum class PartyPhaseKind : uint32_t { Off = 0,
 	Playing,
 	Resuming,
 	Error };
+
+// A personal NelfePlay hero given by the launcher (adventure/heroes/<class>.in).
+struct HeroOffer {
+	uint8_t heroClass = 0;
+	std::filesystem::path path;
+	std::string name;
+	Digest print {}; // persistent content, position excluded
+	std::string sha;  // SHA-256 of the file
+};
 
 struct PartyState {
 	RetroPartyConfig config;
@@ -215,6 +232,14 @@ struct PartyState {
 	std::optional<Id> collecting;
 	std::map<uint8_t, SeatPart> parts;
 	uint32_t collectStart = 0;
+	// NelfePlay heroes and start level
+	bool offersLoaded = false;
+	std::vector<HeroOffer> offers;
+	std::string heroSource; // personal, same, adventure, new
+	std::string heroSha;    // SHA-256 of the personal hero file used (personal, same)
+	uint8_t planStartLevel = 0; // host decides, sent with the plan; 0 = town
+	bool startWarpDone = false;
+	uint32_t startWarpSeen = 0;
 } P;
 
 uint32_t PartyNow() { return SDL_GetTicks(); }
@@ -307,6 +332,8 @@ void WriteStatus()
 		json += "  \"takes_over\": " + JsonText(P.config.takesOver) + ",\n";
 		json += "  \"branch\": " + JsonText(P.config.branch) + ",\n";
 		json += "  \"parent_branch\": " + JsonText(P.config.parentBranch) + ",\n";
+		json += "  \"hero_source\": " + JsonText(P.heroSource) + ",\n";
+		json += "  \"start_level\": " + std::to_string(P.planStartLevel) + ",\n";
 		if (!P.host) {
 			json += "  \"bundle_received\": " + std::to_string(P.bundlesReceived) + ",\n";
 			json += "  \"bundle_sha256\": " + JsonText(P.receivedSha) + ",\n";
@@ -389,6 +416,113 @@ uint32_t FreeHeroSlot()
 	return MAX_CHARACTERS;
 }
 
+// ---------------------------------------------------------------------------
+// NelfePlay personal heroes (adventure/heroes/<class>.in, written by the
+// launcher; the native multiplayer hero archive, the format of group.npa).
+// A player plays HIS hero of the class he plays: the class of his hero in the
+// adventure, the class chosen in game for a newcomer, or hero_class= when the
+// launcher says which hero comes (the haven's portal). The exact world is
+// kept only when every personal hero is the world's hero (same persistent
+// content); otherwise a new game with today's heroes (no graft).
+// ---------------------------------------------------------------------------
+std::filesystem::path HeroesDirectory() { return P.adventure / "heroes"; }
+
+std::optional<std::pair<uint8_t, Digest>> ArchivePrint(const std::filesystem::path &path, std::string *name = nullptr)
+{
+	std::string found;
+	uint8_t heroClass = 0, level = 0;
+	std::vector<uint8_t> persistent;
+	if (!pfile_libretro_multiplayer_hero_info(path.string(), found, heroClass, level, persistent)) return std::nullopt;
+	if (name != nullptr) *name = found;
+	return std::make_pair(heroClass, Hash(persistent));
+}
+
+const HeroOffer *FindOffer(int heroClass)
+{
+	for (const auto &offer : P.offers)
+		if (offer.heroClass == heroClass) return &offer;
+	return nullptr;
+}
+
+void LoadOffers()
+{
+	if (P.offersLoaded) return;
+	P.offersLoaded = true;
+	P.offers.clear();
+	if (!P.config.adventure || gbIsHellfire) {
+		P.config.forcedClass = -1;
+		return;
+	}
+	for (uint8_t heroClass = 0; heroClass < 3; ++heroClass) {
+		const auto path = HeroesDirectory() / (std::string(ClassName(heroClass)) + ".in");
+		std::error_code error;
+		if (!std::filesystem::is_regular_file(path, error)) continue;
+		try {
+			HeroOffer offer;
+			const auto print = ArchivePrint(path, &offer.name);
+			if (!print || print->first != heroClass) {
+				RetroCoreLogInfo("heroes: " + path.filename().string() + " refused (not a multiplayer hero of that class)");
+				continue;
+			}
+			offer.heroClass = heroClass;
+			offer.path = path;
+			offer.print = print->second;
+			offer.sha = HexDigest(Hash(ReadFile(path, 4 * 1024 * 1024)));
+			RetroCoreLogInfo("heroes: personal " + std::string(ClassName(heroClass)) + " " + offer.name + " offered (" + offer.sha.substr(0, 8) + ")");
+			P.offers.push_back(std::move(offer));
+		} catch (const std::exception &e) {
+			RetroCoreLogInfo("heroes: " + path.filename().string() + " refused: " + e.what());
+		}
+	}
+	if (P.config.forcedClass >= 0 && FindOffer(P.config.forcedClass) == nullptr) {
+		RetroCoreLogInfo("heroes: hero_class without its hero, ignored");
+		P.config.forcedClass = -1;
+	}
+}
+
+// Installs this player's personal hero of that class, if the launcher gave one.
+bool InstallOffer(int heroClass)
+{
+	const HeroOffer *offer = FindOffer(heroClass);
+	if (offer == nullptr) return false;
+	const Bytes bytes = ReadFile(offer->path, 4 * 1024 * 1024);
+	uint32_t slot = FindHeroSlot(offer->name, offer->heroClass);
+	if (slot >= MAX_CHARACTERS) slot = FreeHeroSlot();
+	if (slot >= MAX_CHARACTERS) throw std::runtime_error("No free hero slot for the NelfePlay hero.");
+	AtomicWrite(std::filesystem::u8path(pfile_libretro_hero_path(slot)), bytes);
+	std::string name;
+	uint8_t cls = 0, level = 0;
+	if (!pfile_libretro_hero_identity(slot, name, cls, level) || name != offer->name || cls != offer->heroClass)
+		throw std::runtime_error("The NelfePlay hero could not be verified.");
+	gSaveNumber = slot;
+	P.heroChosen = true;
+	P.heroSource = "personal";
+	P.heroSha = offer->sha;
+	RetroCoreLogInfo("heroes: personal hero " + name + " (" + ClassName(cls) + ", level " + std::to_string(level) + ") installed");
+	return true;
+}
+
+// adventure/heroes/installed.json: which hero this player plays, for the launcher.
+void WriteInstalledHero(bool exact)
+{
+	if (!P.config.adventure) return;
+	try {
+		std::string name;
+		uint8_t cls = 0, level = 0;
+		if (!pfile_libretro_hero_identity(gSaveNumber, name, cls, level)) return;
+		std::error_code error;
+		std::filesystem::create_directories(HeroesDirectory(), error);
+		const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+		std::string json = "{\"t\":" + std::to_string(now) + ",\"source\":" + JsonText(P.heroSource.empty() ? "adventure" : P.heroSource)
+		    + ",\"class\":\"" + ClassName(cls) + "\",\"name\":" + JsonText(name) + ",\"level\":" + std::to_string(level)
+		    + ",\"sha256_in\":" + JsonText(P.heroSha) + ",\"exact\":" + (exact ? "true" : "false")
+		    + ",\"start_level\":" + std::to_string(P.planStartLevel) + "}\n";
+		AtomicWrite(HeroesDirectory() / "installed.json", Bytes(json.begin(), json.end()));
+	} catch (const std::exception &) {
+		// Informative for the launcher; never stops the party.
+	}
+}
+
 // Install a roster hero as a native hero file and select it.
 void InstallHero(const RosterEntry &entry)
 {
@@ -410,6 +544,12 @@ void ChooseLocalHero()
 {
 	const std::string name = P.config.heroName.empty() ? "player" : P.config.heroName;
 	uint32_t slot = FindHeroSlot(name, P.config.heroClass);
+	if (slot < MAX_CHARACTERS) {
+		// This player's hero kept in the adventure folder: his personal hero of that class comes instead.
+		std::string found;
+		uint8_t cls = 0, level = 0;
+		if (pfile_libretro_hero_identity(slot, found, cls, level) && InstallOffer(cls)) return;
+	}
 	if (slot >= MAX_CHARACTERS) {
 		HeroClass heroClass = HeroClass::Warrior;
 		if (P.config.heroClass >= 0)
@@ -425,8 +565,11 @@ void ChooseLocalHero()
 			heroClass = UiSelHeroClassDialog(pfile_ui_set_class_stats);
 		}
 		if (gbIsSpawn) heroClass = HeroClass::Warrior;
+		// NelfePlay heroes: the chosen class brings the personal hero of that class.
+		if (InstallOffer(static_cast<int>(heroClass))) return;
 		slot = pfile_libretro_create_hero(name, heroClass);
 		if (slot >= MAX_CHARACTERS) throw std::runtime_error("No free hero slot for a new hero.");
+		P.heroSource = "new";
 	}
 	gSaveNumber = slot;
 	P.heroChosen = true;
@@ -450,12 +593,32 @@ void WriteSeatCheckpoint(const Id &id, uint8_t slot, const Bytes &manifest, cons
 	WriteFile(directory / "manifest.bin", manifest);
 }
 
+// A new game: the class this player plays (hero_class=, else his hero's class
+// in the adventure) brings his personal hero of that class, if any.
+bool InstallPersonalHero(const SeatPackage &package)
+{
+	if (package.resume) return false; // the exact world restores the world's hero (no graft)
+	const int wanted = P.config.forcedClass >= 0 ? P.config.forcedClass : package.hero ? package.hero->heroClass : -1;
+	return wanted >= 0 && InstallOffer(wanted);
+}
+
 void InstallPackage(const SeatPackage &package, uint8_t slot)
 {
-	if (package.hero)
+	LoadOffers();
+	P.heroSource.clear();
+	P.heroSha.clear();
+	if (InstallPersonalHero(package)) {
+	} else if (package.hero) {
 		InstallHero(*package.hero);
-	else
+		P.heroSource = "adventure";
+		// The exact world kept the world's hero: the host checked it is this player's personal hero, unchanged.
+		if (const HeroOffer *offer = package.resume ? FindOffer(package.hero->heroClass) : nullptr) {
+			P.heroSource = "same";
+			P.heroSha = offer->sha;
+		}
+	} else
 		ChooseLocalHero();
+	WriteInstalledHero(package.resume);
 	if (package.resume) {
 		WriteSeatCheckpoint(package.checkpoint, slot, package.manifest, package.metadata, package.engine);
 		if (P.host) WriteLatest(P.checkpoints, slot, package.checkpoint); // the host coordinates from its own seat
@@ -522,6 +685,19 @@ void HandleParty(const net::RetroNetEvent &event)
 			SendParty(event.client, w.data);
 			return;
 		}
+		// NelfePlay heroes (optional tail, ignored by older hosts): the class
+		// the player wants, then the print of each personal hero it brings.
+		if (r.offset < bytes.size()) {
+			const uint8_t forced = r.U8();
+			info.forcedClass = forced == 0xFF ? -1 : forced;
+			const uint8_t count = r.U8();
+			if (count > 6) return;
+			for (uint8_t i = 0; i < count; ++i) {
+				const uint8_t heroClass = r.U8();
+				info.offers.emplace_back(heroClass, r.Array<32>());
+			}
+			info.startLevel = r.U8();
+		}
 		if (info.seat < 1 || info.seat > 4) info.seat = 4;
 		const auto found = P.guests.find(event.client);
 		info.arrival = found == P.guests.end() ? PartyNow() : found->second.arrival;
@@ -549,6 +725,8 @@ void HandleParty(const net::RetroNetEvent &event)
 			P.planHostSlot = r.U8();
 			if (in.slot > 3 || P.planHostSlot > 3 || in.slot == P.planHostSlot) return;
 			P.assignedSlot = in.slot;
+			// Optional tail: the dungeon level a new game starts on (0 = town).
+			P.planStartLevel = r.offset < bytes.size() ? r.U8() : 0;
 		} else {
 			in.checkpoint = r.Array<16>();
 		}
@@ -888,6 +1066,64 @@ std::vector<Participant> Participants()
 	return all;
 }
 
+// The hero the saved world holds on a native seat (as PackageFor gives it).
+const RosterEntry *WorldHeroAt(uint8_t slot)
+{
+	if (!P.bundle || slot >= P.bundle->world.size()) return nullptr;
+	const auto &part = P.bundle->world[slot];
+	const RosterEntry *found = nullptr;
+	for (const auto &entry : P.bundle->roster)
+		if ((!part.owner.empty() && entry.owner == part.owner) || (part.owner.empty() && entry.seat == part.seat)) found = &entry;
+	return found;
+}
+
+std::optional<Digest> WorldHeroPrint(const RosterEntry &entry)
+{
+	try {
+		std::error_code error;
+		std::filesystem::create_directories(HeroesDirectory(), error);
+		const auto temporary = HeroesDirectory() / "world-hero.tmp";
+		AtomicWrite(temporary, entry.hero);
+		const auto print = ArchivePrint(temporary);
+		std::filesystem::remove(temporary, error);
+		if (print && print->first == entry.heroClass) return print->second;
+	} catch (const std::exception &) {
+	}
+	return std::nullopt;
+}
+
+// Why the saved world cannot come back with this player's hero of today
+// (empty: it can, the world's hero is his personal hero unchanged, or he has
+// none of that class). No graft: a changed hero means a new game.
+std::string PersonalHeroConflict(const Participant &p)
+{
+	const RosterEntry *world = WorldHeroAt(p.slot);
+	if (world == nullptr) return {};
+	const std::string who = p.owner.empty() ? "seat " + std::to_string(p.seat) : p.owner;
+	const int forced = p.guest != nullptr ? p.guest->forcedClass : P.config.forcedClass;
+	if (forced >= 0 && forced != world->heroClass) return who + " brings a hero of another class";
+	std::vector<std::pair<uint8_t, Digest>> offers;
+	if (p.guest != nullptr)
+		offers = p.guest->offers;
+	else
+		for (const auto &offer : P.offers)
+			offers.emplace_back(offer.heroClass, offer.print);
+	for (const auto &[heroClass, print] : offers) {
+		if (heroClass != world->heroClass) continue;
+		const auto worldPrint = WorldHeroPrint(*world);
+		if (!worldPrint || *worldPrint != print) return who + "'s hero changed since this world was saved";
+	}
+	return {};
+}
+
+uint8_t ValidStartLevel(uint8_t level)
+{
+	if (level == 0) return 0;
+	if (level == 1 || level == 5 || level == 9 || level == 13 || (gbIsHellfire && (level == 17 || level == 21))) return level;
+	RetroCoreLogInfo("party: start_level " + std::to_string(level) + " is not a dungeon entrance, the game starts in town");
+	return 0;
+}
+
 // Native seats: every player takes back the seat he held in the saved world,
 // whoever hosts now (matched by identity, else by place). Otherwise the seats
 // follow the places of the room. The host may sit on any native seat.
@@ -935,6 +1171,16 @@ void BuildPlan()
 		else if (mapBy([](const Participant &p, const WorldPart &w) { return p.seat == w.seat; }))
 			P.planExact = true;
 	}
+	// NelfePlay heroes: the world comes back only with every player's hero of today.
+	if (P.planExact) {
+		for (const auto &p : all) {
+			const std::string why = PersonalHeroConflict(p);
+			if (why.empty()) continue;
+			P.planExact = false;
+			RetroCoreLogInfo("party: saved world not restored, " + why + "; new game with today's heroes");
+			break;
+		}
+	}
 	if (!P.planExact) {
 		std::stable_sort(all.begin(), all.end(), [](const Participant &a, const Participant &b) {
 			return a.seat != b.seat ? a.seat < b.seat : a.arrival < b.arrival;
@@ -959,6 +1205,13 @@ void BuildPlan()
 	P.planHasGame = P.bundle.has_value();
 	if (P.bundle) P.planGame = P.bundle->game;
 	P.resumeKind = P.planExact ? 1 : (P.bundle && !P.bundle->roster.empty() ? 2 : 0);
+	// A new game may start on the level of the haven's portal; the exact world starts where it was.
+	// The player who crossed the portal may be any of them, not only the host.
+	uint8_t wantedLevel = P.config.startLevel;
+	for (const auto &[client, info] : P.guests)
+		if (info.assigned) wantedLevel = std::max(wantedLevel, info.startLevel);
+	P.planStartLevel = P.planExact ? 0 : ValidStartLevel(wantedLevel);
+	if (P.planStartLevel != 0) RetroCoreLogInfo("party: the new game starts on dungeon level " + std::to_string(P.planStartLevel));
 	std::string text = "party: plan " + std::string(P.planExact ? "exact" : "new") + ", host seat " + std::to_string(P.config.seat) + " -> native " + std::to_string(P.hostSlot);
 	for (const auto &p : all)
 		if (p.guest != nullptr) text += ", seat " + std::to_string(p.seat) + " -> native " + std::to_string(p.slot);
@@ -1113,6 +1366,7 @@ bool HostLobby()
 				w.U8(slot);
 				w.U8(resume ? 1 : 0);
 				w.U8(P.hostSlot);
+				w.U8(P.planStartLevel);
 			});
 			plans.emplace_back(client, P.nextBlob - 1);
 		}
@@ -1214,6 +1468,13 @@ bool GuestLobby()
 			           PutOwner(w, P.config.branch);
 			           w.U8(P.config.seatFromLauncher ? 1 : 0);
 			           w.Array(RetroCheckpointContentHash());
+			           w.U8(P.config.forcedClass < 0 ? 0xFF : static_cast<uint8_t>(P.config.forcedClass));
+			           w.U8(static_cast<uint8_t>(P.offers.size()));
+			           for (const auto &offer : P.offers) {
+				           w.U8(offer.heroClass);
+				           w.Array(offer.print);
+			           }
+			           w.U8(P.config.startLevel);
 			           SendParty(0, w.data);
 		           }
 		           // nelfeplay.7: the host sets up the game first; its screen is
@@ -1258,6 +1519,28 @@ void TrackLevels()
 			P.lastLevels[i] = level;
 		}
 	}
+}
+
+// A new game that starts on a dungeon level (start_level, the haven's portal):
+// every player, host and guests, goes there by itself once it stands in town,
+// the way the town's stairs and shortcuts take one player (native CMD_NEWLVL).
+// The levels come from the shared game seed: everyone arrives on the same one.
+void StartLevelWarp()
+{
+	if (P.startWarpDone || P.planStartLevel == 0) return;
+	if (!IsLevelTransitionIdle()) return;
+	if (MyPlayer->plrlevel != 0 || leveltype != DTYPE_TOWN) {
+		P.startWarpDone = true; // already elsewhere (restored or moved): nothing to do
+		return;
+	}
+	if (MyPlayer->_pmode != PM_STAND) return;
+	const uint32_t now = PartyNow();
+	if (P.startWarpSeen == 0) P.startWarpSeen = now;
+	if (now - P.startWarpSeen < 500) return; // let the arrival in town settle
+	P.startWarpDone = true;
+	const int level = P.planStartLevel;
+	RetroCoreLogInfo("party: new game, going to dungeon level " + std::to_string(level));
+	StartNewLvl(*MyPlayer, level == 1 ? WM_DIABNEXTLVL : WM_DIABTOWNWARP, level);
 }
 
 void HostInGame()
@@ -1389,6 +1672,14 @@ void RetroPartyConfigure(const std::string &savePath, const RetroPartyConfig &co
 				} else if (line.rfind("takes_over=", 0) == 0) P.config.takesOver = line.substr(11, MaxOwner);
 				else if (line.rfind("branch=", 0) == 0) P.config.branch = line.substr(7, MaxOwner);
 				else if (line.rfind("parent_branch=", 0) == 0) P.config.parentBranch = line.substr(14, MaxOwner);
+				else if (config.adventure && line.rfind("hero_class=", 0) == 0) {
+					for (uint8_t heroClass = 0; heroClass < 3; ++heroClass)
+						if (line.substr(11) == ClassName(heroClass)) P.config.forcedClass = heroClass;
+				} else if (config.adventure && line.rfind("start_level=", 0) == 0) {
+					const std::string value = line.substr(12);
+					if (!value.empty() && value.size() <= 2 && std::all_of(value.begin(), value.end(), [](char c) { return c >= '0' && c <= '9'; }))
+						P.config.startLevel = static_cast<uint8_t>(std::stoi(value));
+				}
 				start = end + 1;
 			}
 		}
@@ -1402,6 +1693,11 @@ void RetroPartyConfigure(const std::string &savePath, const RetroPartyConfig &co
 	P.phase = 0;
 	P.consumed = false;
 	P.disabled = false;
+	P.offersLoaded = false;
+	P.offers.clear();
+	P.planStartLevel = 0;
+	P.startWarpDone = false;
+	P.startWarpSeen = 0;
 	if (P.config.adventure) {
 		std::error_code error;
 		std::filesystem::create_directories(P.adventure, error);
@@ -1439,6 +1735,7 @@ bool RetroPartyPrepare(GameData *gameData)
 			RetroCoreSetBanner({});
 		}
 	};
+	LoadOffers(); // before the Hello (guest) and the plan (host)
 	try {
 		bool ok = false;
 		{
@@ -1519,6 +1816,7 @@ void RetroPartyUpdate()
 	try {
 		PartyPump();
 		if (!gbRunGame || !gbIsMultiplayer) return;
+		StartLevelWarp();
 		TrackLevels();
 		if (net::RetroNetIsHost()) HostInGame();
 	} catch (const RetroCoreShutdown &) {

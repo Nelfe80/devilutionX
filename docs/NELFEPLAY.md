@@ -266,6 +266,38 @@ n'ouvre ni le Netpacket ni la party : le lobby (écrans d'attente, bandeau,
 pompe à chaque image) n'y est jamais actif ; inversement les crochets du havre
 ne font rien hors de `mode = haven`.
 
+### Aventure : héros personnels et étage de départ
+
+Dans `<saves>/devilutionx-nelfeplay/diablo/adventure/` (aventure seulement,
+jamais en MULTIPLAYER ni en Hellfire) :
+
+- `heroes/<classe>.in` (lanceur, `warrior`, `rogue`, `sorcerer`) : le héros
+  personnel du joueur de cette borne pour cette classe, archive native
+  multijoueur (le format de `hero.in` et de `group.npa`). Le joueur joue SON
+  héros de la classe qu'il joue : celle de son héros dans l'aventure, celle
+  choisie en jeu pour un nouveau venu, ou `hero_class=` de `player.ini` (le
+  héros du havre). Sans fichier pour cette classe, rien ne change.
+- `player.ini` `hero_class=<classe>` : la classe que ce joueur joue (son
+  fichier doit être posé, sinon la ligne est ignorée) ; `start_level=<n>` :
+  une partie NEUVE commence à cet étage (1, 5, 9, 13 ; ville sinon). N'importe
+  quel joueur peut le dire : chaque invité l'envoie dans son `Hello`, l'hôte
+  garde le plus profond et le transmet avec le plan ; chacun descend seul en
+  arrivant en ville (escaliers de la ville, raccourcis : `CMD_NEWLVL` natif),
+  les étages venant de la graine commune de la partie.
+- Le monde exact ne revient que si chaque joueur y retrouve son héros
+  d'aujourd'hui : même classe, et même contenu persistant (position exclue)
+  que son héros personnel de cette classe. Sinon partie neuve avec les héros
+  d'aujourd'hui (aucune greffe). Le monde exact ignore `start_level`.
+- `heroes/installed.json` (core, au départ) : `{"t","source":"personal|same|
+  adventure|new","class","name","level","sha256_in","exact","start_level"}`.
+  `personal` : le fichier posé a été installé ; `same` : monde exact gardé,
+  son héros est le héros personnel inchangé ; `adventure` : héros de
+  l'aventure (aucun héros personnel de cette classe) ; `new` : héros neuf.
+- Format du `Hello` (queue facultative, ignorée par un hôte d'avant) : classe
+  voulue (0xFF aucune), nombre de héros posés, pour chacun classe et SHA-256
+  du contenu persistant, puis `start_level`. Plan : un octet de plus,
+  l'étage de départ (0 : la ville).
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les
