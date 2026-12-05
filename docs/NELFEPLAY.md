@@ -373,8 +373,11 @@ de la ville, allure de la ville, aucun combat).
   `return` (cases du lieu parent ; la taverne garde `town_door` et
   `town_return`), `talk` (menu de magasin qui propose d'entrer : `smith`,
   `healer`, `witch`, `barmaid`). Les `tables` ne sont obligatoires que pour la
-  taverne. Meubles : `"light": r` éclaire autour de la case (foyers, chaudrons,
-  bougies), en plus de la lumière du porteur.
+  taverne. Meubles, `light`, `layer`, `void` : le mécanisme de la taverne
+  ci-dessus vaut pour tout intérieur (décor de sol et vide remis à zéro à
+  chaque niveau). Les maisons et l'étage n'ont aucun porteur dans leur carte :
+  tous leurs meubles sont des objets libres, leurs tapis des décors de sol
+  (un morceau par case) et la mégatuile 22 leur vide.
 - Portes : ce ne sont plus des déclencheurs du niveau (la ville en a déjà
   jusqu'à 6 sur 7) : `RetroHavenCheckDoors`, appelé en tête de `CheckTriggers`
   en havre, fait entrer le héros debout sur la porte d'un intérieur du lieu où
