@@ -1596,6 +1596,11 @@ void RetroHavenLoadInterior()
 		RetroCoreFatal("NelfePlay haven: the map of this interior is missing from the assets.");
 	const InteriorLayout &layout = Interiors[index];
 	const std::string name = InteriorDefs[index].id;
+	// Rebuilt at every visit. From one interior to another (tavern <-> upstairs),
+	// StartNewLvl has already set setlvlnum to the new one when the level being
+	// left is saved: that save is filed under the new number and marks it as
+	// visited, and LoadGameLevel would then load the objects of the room left.
+	if (MyPlayer != nullptr) MyPlayer->_pSLvlVisited[setlvlnum] = false;
 	setlvltype = DTYPE_CATHEDRAL;
 	// The hero appears at the spawn of the room, or in front of the door he
 	// came back through (the tavern stairs, from the upstairs rooms).
