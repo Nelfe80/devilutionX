@@ -13,6 +13,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -93,6 +94,22 @@ struct TavernTable {
 	Point center { -1, -1 };
 	std::vector<Point> seats;
 };
+// A piece of furniture drawn with our own sprite (nelfeplay/tavern/objects),
+// carried by the native object the map puts on its tile: the carrier gives the
+// place and, for a candle or a torch, its light; the furniture gives the look,
+// the animation and, when it says so, the solidity and the extra tiles it takes.
+struct TavernFurniture {
+	Point at { -1, -1 };
+	std::string sprite;        // asset path without ".cel" (empty: keep the native look)
+	int width = 96;            // sprite width in pixels (the tile is centred in it)
+	int frames = 1;            // animation frames (1: still)
+	int delay = 1;             // game ticks per frame
+	int frame = 1;             // first frame shown
+	int solid = -1;            // -1: the carrier's, 0: walkable, 1: blocks
+	bool pre = false;          // drawn before the heroes of its tile (stools, benches)
+	int lit = -1;              // -1: the carrier's, 0: full bright, 1: darkened by the light
+	std::vector<Displacement> blocks; // extra tiles taken, from the anchor (behind it: smaller x + y)
+};
 struct TavernLayout {
 	bool read = false;
 	bool ok = false;
@@ -105,6 +122,10 @@ struct TavernLayout {
 	std::string palette; // fixed palette of the room (empty: the random one of the tileset)
 	std::vector<TavernTable> tables;
 	std::vector<std::pair<std::string, Point>> folk; // tavern folk: id ("ogden", "gillian", "farnham") and tile
+	// Own tiles of the room: <tiles>.cel (new blocks) + <tiles>.min (pieces of
+	// the cathedral redrawn with them). Empty or missing: the cathedral's.
+	std::string tiles;
+	std::vector<TavernFurniture> furniture;
 };
 
 struct Label {
@@ -719,6 +740,32 @@ const TavernLayout &ReadTavern()
 				if (item.kind == JsonValue::Object && PointFrom(item.Get("at"), tile)) Tavern.folk.emplace_back(TextOr(item, "id"), tile);
 			}
 		}
+		Tavern.tiles = TextOr(root, "tiles");
+		if (const JsonValue *furniture = root.Get("furniture"); furniture != nullptr && furniture->kind == JsonValue::Array) {
+			for (const auto &item : furniture->items) {
+				if (item.kind != JsonValue::Object) continue;
+				TavernFurniture f;
+				if (!PointFrom(item.Get("at"), f.at)) continue;
+				f.sprite = TextOr(item, "sprite");
+				f.width = std::clamp(NumberOr(item, "width", 96), 64, 256);
+				f.frames = std::clamp(NumberOr(item, "frames", 1), 1, 64);
+				f.delay = std::clamp(NumberOr(item, "delay", 1), 1, 100);
+				f.frame = std::clamp(NumberOr(item, "frame", 1), 1, f.frames);
+				f.solid = std::clamp(NumberOr(item, "solid", -1), -1, 1);
+				f.pre = NumberOr(item, "pre", 0) != 0;
+				f.lit = std::clamp(NumberOr(item, "lit", -1), -1, 1);
+				if (const JsonValue *blocks = item.Get("blocks"); blocks != nullptr && blocks->kind == JsonValue::Array) {
+					for (const auto &block : blocks->items) {
+						if (block.kind != JsonValue::Array || block.items.size() < 2 || block.items[0].kind != JsonValue::Number
+						    || block.items[1].kind != JsonValue::Number)
+							continue;
+						const Displacement d { static_cast<int>(std::lround(block.items[0].number)), static_cast<int>(std::lround(block.items[1].number)) };
+						if (std::abs(d.deltaX) <= 4 && std::abs(d.deltaY) <= 4 && (d.deltaX != 0 || d.deltaY != 0)) f.blocks.push_back(d);
+					}
+				}
+				Tavern.furniture.push_back(std::move(f));
+			}
+		}
 		if (Tavern.exits.empty() || Tavern.tables.empty()) throw std::runtime_error("no exit or no table");
 		Tavern.ok = true;
 	} catch (const std::exception &e) {
@@ -1199,6 +1246,162 @@ Point RetroHavenTavernReturn()
 	return ReadTavern().ok ? Tavern.townReturn : Point { 55, 64 };
 }
 
+namespace {
+
+// ---------------------------------------------------------------- tavern graphics
+// Sprites of the tavern furniture, kept until the next visit (objects point at them).
+std::vector<std::pair<std::string, OwnedClxSpriteList>> TavernSprites;
+
+uint32_t ReadLe32(const std::byte *p)
+{
+	return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16)
+	    | (static_cast<uint32_t>(p[3]) << 24);
+}
+
+void WriteLe32(std::byte *p, uint32_t v)
+{
+	for (int i = 0; i < 4; i++) p[i] = static_cast<std::byte>((v >> (8 * i)) & 0xFF);
+}
+
+uint16_t ReadLe16(const std::byte *p)
+{
+	return static_cast<uint16_t>(static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8));
+}
+
+std::optional<ClxSpriteList> TavernSprite(const std::string &path, int width)
+{
+	const std::string key = path + "#" + std::to_string(width);
+	for (const auto &[name, list] : TavernSprites)
+		if (name == key) return ClxSpriteList(list);
+	if (!FindAsset(path + ".cel").ok()) {
+		RetroCoreLogInfo("Haven: tavern sprite missing: " + path + ".cel");
+		return std::nullopt;
+	}
+	try {
+		TavernSprites.emplace_back(key, LoadCel(path.c_str(), static_cast<uint16_t>(width)));
+	} catch (const std::exception &e) {
+		RetroCoreLogInfo(std::string("Haven: tavern sprite refused: ") + path + ": " + e.what());
+		return std::nullopt;
+	}
+	return ClxSpriteList(TavernSprites.back().second);
+}
+
+// The furniture of the layout dresses the native objects of the map: same
+// place, our sprite, our animation, our solidity, our extra tiles.
+void DressTavernFurniture(const std::vector<TavernFurniture> &list)
+{
+	TavernSprites.clear();
+	TavernSprites.reserve(list.size());
+	int dressed = 0;
+	for (const TavernFurniture &f : list) {
+		const int id = dObject[f.at.x][f.at.y];
+		if (id <= 0 || Objects[id - 1].position != f.at) {
+			RetroCoreLogInfo("Haven: no carrier object for the furniture at " + std::to_string(f.at.x) + "," + std::to_string(f.at.y) + ".");
+			continue;
+		}
+		Object &object = Objects[id - 1];
+		int frames = f.frames;
+		if (!f.sprite.empty() && !HeadlessMode) {
+			const std::optional<ClxSpriteList> sprites = TavernSprite(f.sprite, f.width);
+			if (!sprites) continue;
+			object._oAnimData.emplace(*sprites);
+			object._oAnimWidth = static_cast<uint16_t>(f.width);
+			frames = std::min<int>(frames, static_cast<int>(sprites->numSprites()));
+		}
+		object._oAnimLen = static_cast<uint32_t>(frames);
+		object._oAnimFlag = frames > 1 ? 1 : 0;
+		object._oAnimDelay = f.delay;
+		object._oAnimCnt = 0;
+		object._oAnimFrame = static_cast<uint32_t>(std::clamp(f.frame, 1, frames));
+		if (f.solid >= 0) object._oSolidFlag = f.solid != 0;
+		object._oPreFlag = f.pre;
+		if (f.lit >= 0) object.applyLighting = f.lit != 0;
+		for (const Displacement d : f.blocks) {
+			const Point tile = f.at + d;
+			if (tile.x <= 0 || tile.y <= 0 || tile.x >= MAXDUNX - 1 || tile.y >= MAXDUNY - 1 || dObject[tile.x][tile.y] != 0) continue;
+			dObject[tile.x][tile.y] = static_cast<int8_t>(-id);
+		}
+		dressed++;
+	}
+	if (!list.empty()) RetroCoreLogInfo("Haven: tavern furniture dressed: " + std::to_string(dressed) + "/" + std::to_string(list.size()) + ".");
+}
+
+} // namespace
+
+void RetroHavenTavernTiles()
+{
+	if (!RetroHavenInTavern() || leveltype != DTYPE_CATHEDRAL || pDungeonCels == nullptr) return;
+	const TavernLayout &layout = ReadTavern();
+	if (!layout.ok || layout.tiles.empty()) return;
+	const std::string celPath = layout.tiles + ".cel";
+	const std::string minPath = layout.tiles + ".min";
+	if (!FindAsset(celPath).ok() || !FindAsset(minPath).ok()) {
+		RetroCoreLogInfo("Haven: tavern tiles missing (" + layout.tiles + "), the cathedral's are kept.");
+		return;
+	}
+	try {
+		size_t ownSize = 0, patchSize = 0;
+		const std::unique_ptr<std::byte[]> own = LoadFileInMem<std::byte>(celPath.c_str(), &ownSize);
+		const std::unique_ptr<std::byte[]> patch = LoadFileInMem<std::byte>(minPath.c_str(), &patchSize);
+		if (own == nullptr || patch == nullptr || ownSize < 8 || patchSize < 10) throw std::runtime_error("short files");
+		// Patch: "NPTM", version 1, blocks per piece (10), count, then per piece
+		// its number and its blocks in the .MIN order. A frame number with bit
+		// 0x800 is ours (1-based in <tiles>.cel); below, the cathedral's.
+		if (std::memcmp(patch.get(), "NPTM", 4) != 0 || ReadLe16(patch.get() + 4) != 1) throw std::runtime_error("not a tile patch");
+		const size_t blocks = ReadLe16(patch.get() + 6);
+		const size_t count = ReadLe16(patch.get() + 8);
+		if (blocks != static_cast<size_t>(MicroTileLen) || patchSize != 10 + count * (blocks + 1) * 2) throw std::runtime_error("patch size");
+		// Joined frame table: the cathedral's frames, then ours.
+		const std::byte *base = pDungeonCels.get();
+		const uint32_t baseCount = ReadLe32(base);
+		const uint32_t baseEnd = ReadLe32(base + 4 * (baseCount + 1));
+		const uint32_t ownCount = ReadLe32(own.get());
+		if (ownCount == 0 || ownSize < 4 * (ownCount + 2)) throw std::runtime_error("empty tile file");
+		const uint32_t ownEnd = ReadLe32(own.get() + 4 * (ownCount + 1));
+		if (ownEnd > ownSize || baseCount + ownCount > 0x0FFF) throw std::runtime_error("too many frames");
+		const uint32_t baseHead = 4 * (baseCount + 2), ownHead = 4 * (ownCount + 2);
+		const uint32_t total = baseCount + ownCount, head = 4 * (total + 2);
+		const size_t size = head + (baseEnd - baseHead) + (ownEnd - ownHead);
+		std::unique_ptr<std::byte[]> joined { new std::byte[size] };
+		WriteLe32(joined.get(), total);
+		for (uint32_t i = 0; i <= baseCount; i++)
+			WriteLe32(joined.get() + 4 * (i + 1), ReadLe32(base + 4 * (i + 1)) - baseHead + head);
+		const uint32_t ownShift = head + (baseEnd - baseHead);
+		for (uint32_t i = 1; i <= ownCount; i++)
+			WriteLe32(joined.get() + 4 * (baseCount + 1 + i), ReadLe32(own.get() + 4 * (i + 1)) - ownHead + ownShift);
+		std::memcpy(joined.get() + head, base + baseHead, baseEnd - baseHead);
+		std::memcpy(joined.get() + ownShift, own.get() + ownHead, ownEnd - ownHead);
+		// Pieces redrawn: same numbering as the cathedral (map, solidity, automap unchanged).
+		std::vector<std::pair<uint16_t, MICROS>> pieces;
+		pieces.reserve(count);
+		const std::byte *entry = patch.get() + 10;
+		for (size_t n = 0; n < count; n++, entry += (blocks + 1) * 2) {
+			const uint16_t piece = ReadLe16(entry);
+			if (piece >= MAXTILES) throw std::runtime_error("piece out of range");
+			MICROS micros = DPieceMicros[piece];
+			for (size_t block = 0; block < blocks; block++) {
+				uint16_t value = ReadLe16(entry + 2 * (1 + blocks - 2 + (block & 1) - (block & 0xE)));
+				if ((value & 0x0800) != 0) {
+					const uint32_t frame = value & 0x07FF;
+					if (frame == 0 || frame > ownCount) throw std::runtime_error("frame out of range");
+					value = static_cast<uint16_t>((value & 0xF000) | (baseCount + frame));
+				} else if ((value & 0x0FFF) > baseCount) {
+					throw std::runtime_error("cathedral frame out of range");
+				}
+				micros.mt[block] = LevelCelBlock { value };
+			}
+			pieces.emplace_back(piece, micros);
+		}
+		// Every check passed: frames and pieces change together.
+		pDungeonCels = std::move(joined);
+		for (const auto &[piece, micros] : pieces) DPieceMicros[piece] = micros;
+		RetroCoreLogInfo("Haven: tavern tiles loaded (" + std::to_string(ownCount) + " frames, " + std::to_string(pieces.size()) + " pieces).");
+	} catch (const std::exception &e) {
+		// Nothing is written before every check passed: a refused file leaves the cathedral's.
+		RetroCoreLogInfo(std::string("Haven: tavern tiles refused: ") + e.what());
+	}
+}
+
 void RetroHavenLoadTavern()
 {
 	const TavernLayout &layout = ReadTavern();
@@ -1234,6 +1437,7 @@ void RetroHavenLoadTavern()
 		}
 	}
 	LoadTavernFolk(layout.folk);
+	DressTavernFurniture(layout.furniture);
 	RetroCoreLogInfo("Haven: tavern loaded (" + std::to_string(ActiveObjectCount) + " objects, " + std::to_string(numtrigs) + " exits, "
 	    + std::to_string(TavernFolk.size()) + " tavern folk).");
 }

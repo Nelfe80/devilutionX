@@ -3040,6 +3040,9 @@ void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 	MakeLightTable();
 	SetDungeonMicros();
 	LoadLvlGFX();
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenTavernTiles();
+#endif
 	IncProgress();
 
 	if (firstflag) {

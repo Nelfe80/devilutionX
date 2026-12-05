@@ -63,6 +63,10 @@ void RetroHavenEnterTavern();     // the hero stands on the tavern door
 // LoadSetMap of SL_NELFE_TAVERN: loads the map, its exits, its light, and
 // makes every object of it inert (no selection, no breaking, no trap).
 void RetroHavenLoadTavern();
+// LoadGameLevel, after LoadLvlGFX: in the tavern, the layout's own tiles
+// (<tiles>.cel + <tiles>.min, our assets) are joined to the cathedral's and
+// redraw its pieces; nothing changes anywhere else.
+void RetroHavenTavernTiles();
 Point RetroHavenTavernReturn(); // town tile in front of the door
 // Gamepad action in the tavern: seat or ghost. Always consumes the action.
 bool RetroHavenTavernAction();
