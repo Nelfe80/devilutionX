@@ -89,6 +89,7 @@ bool RetroHavenInteriorAction();
 // floor decor (furniture with "layer": "floor": rugs) is drawn once the whole
 // floor is down and before any wall, object or hero: always under the heroes.
 bool RetroHavenVoidTile(Point tile);
+bool RetroHavenVoidActive(); // the level being drawn has void tiles
 void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget);
 
 } // namespace devilution

@@ -1636,6 +1636,11 @@ void MarkVoid(const std::vector<int> &megatiles)
 
 } // namespace
 
+bool RetroHavenVoidActive()
+{
+	return TavernVoidActive;
+}
+
 bool RetroHavenVoidTile(Point tile)
 {
 	return TavernVoidActive && tile.x >= 0 && tile.y >= 0 && tile.x < MAXDUNX && tile.y < MAXDUNY && TavernVoid[tile.x][tile.y];

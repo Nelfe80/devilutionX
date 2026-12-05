@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 #include "DiabloUI/ui_flags.hpp"
 #include "automap.h"
@@ -1077,6 +1078,15 @@ void DrawGame(const Surface &fullOut, Point position, Displacement offset)
 	DunRenderStats.clear();
 #endif
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors with void tiles: nothing is drawn above the black
+	// floor of a void tile, so the view starts black (else the pixels of the
+	// previous frame, or of the loading screen, stay there).
+	if (RetroHavenVoidActive()) {
+		for (int y = 0; y < out.h(); y++)
+			std::memset(out.at(0, y), 0, static_cast<size_t>(out.w()));
+	}
+#endif
 	DrawFloor(out, position, Point {} + offset, rows, columns);
 	DrawTileContent(out, position, Point {} + offset, rows, columns);
 
