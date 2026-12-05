@@ -29,6 +29,12 @@ struct RetroPartyConfig {
 	std::string takesOver;       // adventure/player.ini takes_over= : this player plays that absent player's hero
 	std::string branch;          // adventure/player.ini branch= (32 hex)
 	std::string parentBranch;    // adventure/player.ini parent_branch=
+	// NelfePlay heroes (adventure only). adventure/player.ini hero_class= : the
+	// class this player wants to play (its personal hero of that class must be
+	// in adventure/heroes/<class>.in). start_level= : read on the host only, a
+	// NEW game starts on that dungeon level (1, 5, 9, 13; town otherwise).
+	int forcedClass = -1;
+	uint8_t startLevel = 0;
 };
 
 // Frontend thread, from retro_load_game.

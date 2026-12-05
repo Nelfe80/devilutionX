@@ -1079,6 +1079,46 @@ bool pfile_libretro_import_multiplayer_hero(const std::string &source, uint32_t 
 	return true;
 }
 
+bool pfile_libretro_multiplayer_hero_info(const std::string &path, std::string &name, uint8_t &heroClass, uint8_t &level, std::vector<uint8_t> &persistent)
+{
+	const char *password = gbIsSpawn ? PASSWORD_SPAWN_MULTI : PASSWORD_MULTI;
+	auto archive = CreateSaveReader(std::string(path));
+	if (!archive) return false;
+	persistent.clear();
+	for (const char *entry : { "hero", "heroitems" }) {
+		std::size_t length = 0;
+		int32_t error = 0;
+		auto data = archive->ReadFile(entry, length, error);
+		const bool isHero = std::string_view(entry) == "hero";
+		if (error != 0 || !data || length == 0 || length > 1024 * 1024) {
+			if (isHero) return false;
+			continue;
+		}
+		const std::size_t decoded = codec_decode(data.get(), length, password);
+		if (decoded == 0 || (isHero && decoded != sizeof(PlayerPack))) return false;
+		if (isHero) {
+			PlayerPack pack;
+			std::memcpy(&pack, data.get(), sizeof(pack));
+			const auto *end = static_cast<const char *>(std::memchr(pack.pName, 0, sizeof(pack.pName)));
+			if (end == nullptr || pack.pName[0] == '\0') return false;
+			name.assign(pack.pName, end - pack.pName);
+			heroClass = pack.pClass;
+			level = pack.pLevel;
+			// Where the hero stands and when it was written are not the hero
+			// (same rule as the haven's change detection).
+			pack.dwLowDateTime = pack.dwHighDateTime = 0;
+			pack.destAction = pack.destParam1 = pack.destParam2 = 0;
+			pack.plrlevel = pack.px = pack.py = pack.targx = pack.targy = 0;
+			const auto *bytes = reinterpret_cast<const uint8_t *>(&pack);
+			persistent.insert(persistent.end(), bytes, bytes + sizeof(pack));
+		} else {
+			const auto *bytes = reinterpret_cast<const uint8_t *>(data.get());
+			persistent.insert(persistent.end(), bytes, bytes + decoded);
+		}
+	}
+	return true;
+}
+
 void pfile_libretro_export_multiplayer_hero(const std::string &path)
 {
 	if (MyPlayer == nullptr) throw std::runtime_error("No local hero to export.");
