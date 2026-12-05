@@ -120,6 +120,10 @@ struct TavernLayout {
 	std::vector<Point> exits;
 	int ambientLight = 3;
 	std::string palette; // fixed palette of the room (empty: the random one of the tileset)
+	// Palette our own tiles and furniture are painted in (its indices 0-127
+	// differ from the cathedral's, 128-255 stay the game's): used only when our
+	// tiles loaded, else "palette" (the cathedral's blocks need the cathedral's).
+	std::string tilesPalette;
 	std::vector<TavernTable> tables;
 	std::vector<std::pair<std::string, Point>> folk; // tavern folk: id ("ogden", "gillian", "farnham") and tile
 	// Own tiles of the room: <tiles>.cel (new blocks) + <tiles>.min (pieces of
@@ -713,6 +717,11 @@ const TavernLayout &ReadTavern()
 		Tavern.ambientLight = std::clamp(NumberOr(root, "ambient_light", 3), 0, 15);
 		Tavern.palette = TextOr(root, "palette");
 		if (!Tavern.palette.empty() && !FindAsset(Tavern.palette).ok()) Tavern.palette.clear();
+		Tavern.tilesPalette = TextOr(root, "tiles_palette");
+		if (!Tavern.tilesPalette.empty() && !FindAsset(Tavern.tilesPalette).ok()) {
+			RetroCoreLogInfo("Haven: tavern tiles palette missing (" + Tavern.tilesPalette + ").");
+			Tavern.tilesPalette.clear();
+		}
 		if (const JsonValue *exits = root.Get("exits"); exits != nullptr && exits->kind == JsonValue::Array) {
 			for (const auto &item : exits->items) {
 				Point exit;
@@ -1251,6 +1260,9 @@ namespace {
 // ---------------------------------------------------------------- tavern graphics
 // Sprites of the tavern furniture, kept until the next visit (objects point at them).
 std::vector<std::pair<std::string, OwnedClxSpriteList>> TavernSprites;
+// Our tiles were joined for the level being loaded (RetroHavenTavernTiles):
+// the tavern then takes the palette they are painted in.
+bool TavernOwnTiles = false;
 
 uint32_t ReadLe32(const std::byte *p)
 {
@@ -1330,6 +1342,7 @@ void DressTavernFurniture(const std::vector<TavernFurniture> &list)
 
 void RetroHavenTavernTiles()
 {
+	TavernOwnTiles = false;
 	if (!RetroHavenInTavern() || leveltype != DTYPE_CATHEDRAL || pDungeonCels == nullptr) return;
 	const TavernLayout &layout = ReadTavern();
 	if (!layout.ok || layout.tiles.empty()) return;
@@ -1395,6 +1408,7 @@ void RetroHavenTavernTiles()
 		// Every check passed: frames and pieces change together.
 		pDungeonCels = std::move(joined);
 		for (const auto &[piece, micros] : pieces) DPieceMicros[piece] = micros;
+		TavernOwnTiles = true;
 		RetroCoreLogInfo("Haven: tavern tiles loaded (" + std::to_string(ownCount) + " frames, " + std::to_string(pieces.size()) + " pieces).");
 	} catch (const std::exception &e) {
 		// Nothing is written before every check passed: a refused file leaves the cathedral's.
@@ -1408,10 +1422,15 @@ void RetroHavenLoadTavern()
 	if (!layout.ok) RetroCoreFatal("NelfePlay haven: the tavern map is missing from the assets.");
 	setlvltype = DTYPE_CATHEDRAL;
 	LoadL1Dungeon(layout.map.c_str(), layout.spawn);
-	if (layout.palette.empty() || HeadlessMode)
+	// Our tiles are painted in their own palette; without them (missing or
+	// refused files) the cathedral's blocks keep the room's usual palette.
+	// Every entry (stairs, portal, return from a save) goes through here.
+	const std::string &palette = TavernOwnTiles && !layout.tilesPalette.empty() ? layout.tilesPalette : layout.palette;
+	if (palette.empty() || HeadlessMode)
 		LoadRndLvlPal(DTYPE_CATHEDRAL);
 	else
-		LoadPalette(layout.palette.c_str());
+		LoadPalette(palette.c_str());
+	if (!HeadlessMode) RetroCoreLogInfo("Haven: tavern palette: " + (palette.empty() ? std::string("random cathedral") : palette) + ".");
 	// The vestibule leads back to Tristram.
 	numtrigs = 0;
 	for (const Point exit : layout.exits) {

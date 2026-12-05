@@ -307,6 +307,13 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     `tiles.cel`). Joints après `LoadLvlGFX` dans la taverne seulement
     (`RetroHavenTavernTiles`) ; mêmes numéros de piliers (carte, solidité, carte
     automatique inchangées) ; un fichier refusé ne change rien.
+  - `"tiles_palette": "nelfeplay\\tavern\\tavern.pal"` : palette dans laquelle
+    nos tuiles et nos meubles sont peints (768 octets RVB ; indices 0-127 propres
+    à la taverne, 128-255 identiques à ceux du jeu : héros, objets, interface,
+    habitants). Prise à chaque entrée dans la taverne (escalier, porte, retour
+    d'une sauvegarde) SEULEMENT si nos tuiles ont été jointes ; sinon `palette`
+    (les blocs de la cathédrale gardent la leur). La ville et les autres niveaux
+    ne la voient jamais.
   - `"furniture": [{"at":[x,y], "sprite":"nelfeplay\\tavern\\objects\\<id>",
     "width":96, "frames":1, "delay":1, "frame":1, "solid":-1|0|1, "pre":0|1,
     "lit":-1|0|1, "blocks":[[dx,dy],...]}]` : habille l'objet natif posé sur la
