@@ -348,6 +348,17 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     remonté à sa hauteur d'accroche. Tenu par objet (`TavernObjectOffset`,
     remis à zéro à chaque chargement de niveau) et appliqué dans `DrawObject`
     (`RetroHavenObjectOffset`) ; zéro hors des intérieurs.
+  - Murs de devant COUPÉS dans les intérieurs : le moteur dessine en
+    transparence tramée (`TransList`) les murs sud et est de la pièce où se
+    tient le héros ; ces murs sont dessinés APRÈS les objets de la rangée qui
+    les touche, et la trame cachait une moitié des meubles posés contre eux
+    (objets « coupés »). Dans un intérieur NelfePlay (`RetroHavenInInterior`),
+    `DrawCell` de `scrollrt.cpp` ne dessine plus d'un mur de DEVANT (mur
+    transparent dont une case de sol de la pièce active est au nord, à
+    l'ouest ou au nord-ouest) que sa base (le premier étage de micro-tuiles,
+    au ras du sol) : coupe de maison de poupée, les meubles restent entiers.
+    Les murs du FOND y sont dessinés pleins, sans trame. Ville et donjons
+    inchangés.
   - `"void": [22]` : mégatuiles de la carte qui sont l'EXTÉRIEUR de la salle
     (le remplissage autour) : dessinées en noir comme le dehors de la carte,
     rien n'y est dessiné (`RetroHavenVoidTile`, crochets de `DrawFloor` et

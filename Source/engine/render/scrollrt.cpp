@@ -485,6 +485,24 @@ void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition
 		transparency = false;
 #endif
 	const bool foliage = !TileHasAny(levelPieceId, TileProperties::Solid);
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors: a FRONT wall of the room the hero is in (a
+	// see-through wall whose floor lies north or west of it, the south and
+	// east sides as the camera sees them) is cut away down to its base, so the
+	// furniture standing against it is never hidden behind a dithered wall.
+	// The back walls are drawn solid (no dithering): the hero never stands
+	// behind them, and the furniture hung on them stays readable.
+	const auto openFloor = [](int x, int y) {
+		if (x < 0 || y < 0 || x >= MAXDUNX || y >= MAXDUNY) return false;
+		return !TileHasAny(dPiece[x][y], TileProperties::Solid) && TransList[dTransVal[x][y]];
+	};
+	const bool cutaway = transparency && RetroHavenInInterior()
+	    && (openFloor(tilePosition.x, tilePosition.y - 1) || openFloor(tilePosition.x - 1, tilePosition.y)
+	        || openFloor(tilePosition.x - 1, tilePosition.y - 1));
+	if (RetroHavenInInterior()) transparency = false;
+#else
+	constexpr bool cutaway = false;
+#endif
 
 	const auto getFirstTileMaskLeft = [=](TileType tile) -> MaskType {
 		if (transparency) {
@@ -553,6 +571,7 @@ void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition
 		}
 		targetBufferPosition.y -= TILE_HEIGHT;
 	}
+	if (cutaway) return;
 
 	for (uint_fast8_t i = 2, n = MicroTileLen; i < n; i += 2) {
 		{
