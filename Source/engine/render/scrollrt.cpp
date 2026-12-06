@@ -460,6 +460,28 @@ void DrawObject(const Surface &out, const Object &objectToDraw, Point tilePositi
 	}
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+/**
+ * NelfePlay interiors: a FRONT wall of the room the hero is in, a see-through
+ * wall whose floor lies north, west or north-west of it (the south and east
+ * sides as the camera sees them). It is cut away down to its base, drawn with
+ * the floor before any object, so the furniture standing against it (and the
+ * bottom of a sprite that overhangs the wall case) is never hidden.
+ */
+static bool RetroHavenFrontWall(Point tilePosition)
+{
+	const uint16_t levelPieceId = dPiece[tilePosition.x][tilePosition.y];
+	if (!TileHasAny(levelPieceId, TileProperties::Transparent) || !TransList[dTransVal[tilePosition.x][tilePosition.y]])
+		return false;
+	const auto openFloor = [](int x, int y) {
+		if (x < 0 || y < 0 || x >= MAXDUNX || y >= MAXDUNY) return false;
+		return !TileHasAny(dPiece[x][y], TileProperties::Solid) && TransList[dTransVal[x][y]];
+	};
+	return openFloor(tilePosition.x, tilePosition.y - 1) || openFloor(tilePosition.x - 1, tilePosition.y)
+	    || openFloor(tilePosition.x - 1, tilePosition.y - 1);
+}
+#endif
+
 static void DrawDungeon(const Surface & /*out*/, Point /*tilePosition*/, Point /*targetBufferPosition*/);
 
 /**
@@ -486,22 +508,14 @@ void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition
 #endif
 	const bool foliage = !TileHasAny(levelPieceId, TileProperties::Solid);
 #ifdef DEVILUTIONX_LIBRETRO
-	// NelfePlay interiors: a FRONT wall of the room the hero is in (a
-	// see-through wall whose floor lies north or west of it, the south and
-	// east sides as the camera sees them) is cut away down to its base, so the
-	// furniture standing against it is never hidden behind a dithered wall.
-	// The back walls are drawn solid (no dithering): the hero never stands
-	// behind them, and the furniture hung on them stays readable.
-	const auto openFloor = [](int x, int y) {
-		if (x < 0 || y < 0 || x >= MAXDUNX || y >= MAXDUNY) return false;
-		return !TileHasAny(dPiece[x][y], TileProperties::Solid) && TransList[dTransVal[x][y]];
-	};
-	const bool cutaway = transparency && RetroHavenInInterior()
-	    && (openFloor(tilePosition.x, tilePosition.y - 1) || openFloor(tilePosition.x - 1, tilePosition.y)
-	        || openFloor(tilePosition.x - 1, tilePosition.y - 1));
-	if (RetroHavenInInterior()) transparency = false;
-#else
-	constexpr bool cutaway = false;
+	// NelfePlay interiors: a front wall is not drawn here (its base was drawn
+	// with the floor, see RetroHavenFrontWall), and the back walls are drawn
+	// solid (no dithering): the hero never stands behind them, and the
+	// furniture hung on them stays readable.
+	if (RetroHavenInInterior()) {
+		if (RetroHavenFrontWall(tilePosition)) return;
+		transparency = false;
+	}
 #endif
 
 	const auto getFirstTileMaskLeft = [=](TileType tile) -> MaskType {
@@ -571,7 +585,6 @@ void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition
 		}
 		targetBufferPosition.y -= TILE_HEIGHT;
 	}
-	if (cutaway) return;
 
 	for (uint_fast8_t i = 2, n = MicroTileLen; i < n; i += 2) {
 		{
@@ -844,7 +857,13 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 #else
 			if (InDungeonBounds(tilePosition)) {
 #endif
+#ifdef DEVILUTIONX_LIBRETRO
+				// NelfePlay interiors: the base of a cut-away front wall goes with the floor.
+				if (!TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid)
+				    || (RetroHavenInInterior() && RetroHavenFrontWall(tilePosition)))
+#else
 				if (!TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid))
+#endif
 					DrawFloor(out, tilePosition, targetBufferPosition);
 			} else {
 				world_draw_black_tile(out, targetBufferPosition.x, targetBufferPosition.y);
