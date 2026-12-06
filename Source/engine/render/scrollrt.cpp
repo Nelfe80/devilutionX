@@ -748,7 +748,11 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
 #endif
 	LightTableIndex = dLight[tilePosition.x][tilePosition.y];
 
-	DrawCell(out, tilePosition, targetBufferPosition);
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors: the walls were drawn with the floor (DrawFloor).
+	if (!RetroHavenInInterior() || !TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid))
+#endif
+		DrawCell(out, tilePosition, targetBufferPosition);
 
 	const int8_t bDead = dCorpse[tilePosition.x][tilePosition.y];
 	const int8_t bMap = dTransVal[tilePosition.x][tilePosition.y];
@@ -848,6 +852,12 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 #ifdef DEVILUTIONX_LIBRETRO
 	const Point firstTile = tilePosition;
 	const Point firstTarget = targetBufferPosition;
+	// NelfePlay interiors: the walls are drawn here, so the pass also covers the
+	// rows below the view whose pillars rise into it (as DrawTileContent does).
+	const bool interior = RetroHavenInInterior();
+	const int floorRows = rows;
+	if (interior)
+		rows += MicroTileLen;
 #endif
 	for (int i = 0; i < rows; i++) {
 		for (int j = 0; j < columns; j++) {
@@ -858,13 +868,25 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 			if (InDungeonBounds(tilePosition)) {
 #endif
 #ifdef DEVILUTIONX_LIBRETRO
-				// NelfePlay interiors: the base of a cut-away front wall goes with the floor.
-				if (!TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid)
-				    || (RetroHavenInInterior() && RetroHavenFrontWall(tilePosition)))
+				// NelfePlay interiors: every wall is drawn with the floor, before any
+				// object: the base of a cut-away front wall, and the whole of a back
+				// wall (furniture set against it, or on the wall's own case, is never
+				// covered by a wall drawn after it).
+				if (!TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid)) {
+					if (i < floorRows)
+						DrawFloor(out, tilePosition, targetBufferPosition);
+				} else if (interior) {
+					if (RetroHavenFrontWall(tilePosition)) {
+						DrawFloor(out, tilePosition, targetBufferPosition);
+					} else {
+						LightTableIndex = dLight[tilePosition.x][tilePosition.y];
+						DrawCell(out, tilePosition, targetBufferPosition);
+					}
+				}
 #else
 				if (!TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid))
-#endif
 					DrawFloor(out, tilePosition, targetBufferPosition);
+#endif
 			} else {
 				world_draw_black_tile(out, targetBufferPosition.x, targetBufferPosition.y);
 			}

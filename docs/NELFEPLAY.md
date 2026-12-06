@@ -360,8 +360,17 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     SOL (passage `DrawFloor`), avant tout objet : le bas d'un meuble qui
     déborde sur la case du mur n'est plus recouvert. Coupe de maison de
     poupée, les meubles restent entiers.
-    Les murs du FOND y sont dessinés pleins, sans trame. Ville et donjons
+    Les murs du FOND y sont dessinés pleins, sans trame, et EUX AUSSI avec
+    le sol (`DrawCell` appelé dans le passage du sol, qui couvre alors les
+    `MicroTileLen` rangées sous la vue ; `DrawDungeon` ne redessine aucun
+    mur) : un meuble posé sur la case d'un mur du fond n'est jamais
+    recouvert par le pilier voisin dessiné après lui. Ville et donjons
     inchangés.
+  - PIED DES MURS (mesuré au banc le 06/12) : le plan d'un mur du fond est
+    au bord ARRIÈRE de sa case (la case du mur montre du plancher devant le
+    mur). Un meuble adossé se pose donc sur la case du mur (la case de sol
+    devant reste libre), son dos au bord arrière de cette case ; posé sur la
+    première rangée de sol, il reste à une case du mur.
   - `"void": [22]` : mégatuiles de la carte qui sont l'EXTÉRIEUR de la salle
     (le remplissage autour) : dessinées en noir comme le dehors de la carte,
     rien n'y est dessiné (`RetroHavenVoidTile`, crochets de `DrawFloor` et
