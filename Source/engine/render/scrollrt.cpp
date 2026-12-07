@@ -772,6 +772,10 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
 		return;
 #endif
 	LightTableIndex = dLight[tilePosition.x][tilePosition.y];
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay lit view: heroes, folk and objects never darker than the floor.
+	LightTableIndex = std::min(LightTableIndex, RetroHavenLightFloor());
+#endif
 
 #ifdef DEVILUTIONX_LIBRETRO
 	// NelfePlay interiors: the walls were drawn with the floor (DrawFloor);

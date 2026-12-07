@@ -100,6 +100,9 @@ bool RetroHavenViewInterior();
 // ghosts and the objects take the light of their tile, the view is drawn as
 // painted, and the flames of the view ("flames") play their loop.
 bool RetroHavenViewLit();
+// The darkest light a hero, folk or object of a lit view may take (light
+// level of the game); LightsMax elsewhere (no floor).
+int RetroHavenLightFloor();
 // Walls on the lines of the grid (layout "edges": partitions, railings, inner
 // walls): true when the step from a tile to an adjacent one crosses such a
 // line, or, for a diagonal step, when one of them touches the corner it cuts.

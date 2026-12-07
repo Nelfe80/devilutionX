@@ -174,6 +174,10 @@ struct InteriorLayout {
 		std::vector<std::vector<uint16_t>> frames;
 	};
 	std::vector<Flame> flames;
+	// Light of the heroes, folk and objects of a lit view: never darker than
+	// light_floor (0 bright .. 14), and the hero's own halo (radius, 0: none).
+	int lightFloor = 4;
+	int heroLight = 2;
 	// Objects of the game in a view (barrels, buckets, pots, sacks): never
 	// painted, the object of the map keeps its type and behaviour (a barrel
 	// breaks, a sack opens like a small chest) and takes our sprite, drawn
@@ -928,6 +932,8 @@ const InteriorLayout &ReadInterior(size_t index)
 			}
 			if (layout.view.empty() || layout.tiles.empty()) throw std::runtime_error("view without pieces or tiles");
 		}
+		layout.lightFloor = std::clamp(NumberOr(root, "light_floor", 4), 0, LightsMax - 1);
+		layout.heroLight = std::clamp(NumberOr(root, "hero_light", 2), 0, 15);
 		if (const JsonValue *things = root.Get("things"); things != nullptr && things->kind == JsonValue::Array) {
 			for (const auto &item : things->items) {
 				InteriorLayout::Thing thing;
@@ -1634,11 +1640,16 @@ std::array<std::array<bool, MAXDUNY>, MAXDUNX> TavernVoid {};
 // The room shown is a generated view cut into pieces (layout "view"), set by
 // RetroHavenLoadInterior once its pieces are in place.
 bool ViewActive = false;
-// A view that lights its tiles (5th value of "view"): the hero carries no
-// light of his own there, he takes the light of the tile he stands on.
+// A view that lights its tiles (5th value of "view"): heroes, folk and
+// objects take the brighter of the painted light of their tile and the
+// dynamic light of the engine (the hero's halo, spells, the flames of the
+// view made lights of the game), never darker than the floor.
 bool ViewLit = false;
-// Frame shown by each flame of the room (-1: none yet).
+int ViewLightFloor = LightsMax - 1;
+int ViewHeroLight = 0;
+// Frame shown by each flame of the room (-1: none yet), and its light.
 std::vector<int> FlameFrame;
+std::vector<int> FlameLights;
 // Lines of the grid that block in the interior loaded (layout "edges"): bit 1
 // the line east of the tile, bit 2 the line south of it.
 bool EdgesActive = false;
@@ -1677,6 +1688,13 @@ void ViewLightTables()
 	}
 }
 
+// Radius of the light of the game made for a flame: its glow (in tiles) less
+// one, the falloff of the game reaching one tile further than its radius.
+uint8_t FlameRadius(const InteriorLayout::Flame &flame)
+{
+	return static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(flame.glow)) - 1, 1, 14));
+}
+
 // Every game frame in an interior with a view: the flames play their loop
 // (the pieces of their tiles change), the light around each flame flickers
 // one level with it, and the hero takes the light of his tile.
@@ -1684,9 +1702,15 @@ void UpdateViewLight(uint32_t now)
 {
 	const InteriorLayout *room = Here();
 	if (room == nullptr || !ViewActive) return;
+	// The hero's halo in a lit view: its own radius (none at 0); the game
+	// sets it back after a change of equipment, so it is kept every frame.
 	if (ViewLit && MyPlayer->lightId != NO_LIGHT) {
-		AddUnLight(MyPlayer->lightId);
-		MyPlayer->lightId = NO_LIGHT;
+		if (ViewHeroLight == 0) {
+			AddUnLight(MyPlayer->lightId);
+			MyPlayer->lightId = NO_LIGHT;
+		} else if (Lights[MyPlayer->lightId].radius != ViewHeroLight) {
+			ChangeLightRadius(MyPlayer->lightId, static_cast<uint8_t>(ViewHeroLight));
+		}
 	}
 	if (FlameFrame.size() != room->flames.size()) return;
 	for (size_t i = 0; i < room->flames.size(); i++) {
@@ -1697,18 +1721,11 @@ void UpdateViewLight(uint32_t now)
 		FlameFrame[i] = frame;
 		for (size_t k = 0; k < flame.tiles.size(); k++)
 			dPiece[flame.tiles[k].x][flame.tiles[k].y] = flame.frames[frame][k];
-		if (!ViewLit || flame.glow <= 0) continue;
-		// Light of the tiles around: the light of the view, one level brighter
-		// or darker with the frame (a light breath, never a jump).
-		constexpr int8_t Breath[] = { 0, -1, 0, 1, -1, 0, -1, 1 };
-		const int r = static_cast<int>(std::ceil(flame.glow));
-		for (int x = flame.at.x - r; x <= flame.at.x + r; x++) {
-			for (int y = flame.at.y - r; y <= flame.at.y + r; y++) {
-				if (x < 0 || y < 0 || x >= MAXDUNX || y >= MAXDUNY) continue;
-				const float d = std::hypot(static_cast<float>(x - flame.at.x), static_cast<float>(y - flame.at.y));
-				if (d > flame.glow) continue;
-				dLight[x][y] = static_cast<uint8_t>(std::clamp(dPreLight[x][y] + Breath[(frame + x + y) & 7], 0, LightsMax - 2));
-			}
+		// The light of the flame breathes with its loop (radius one tile larger
+		// on some frames): a light of the game, added to the painted light.
+		if (i < FlameLights.size() && FlameLights[i] != NO_LIGHT) {
+			constexpr uint8_t Breath[] = { 0, 1, 0, 0, 1, 1, 0, 1 };
+			ChangeLightRadius(FlameLights[i], static_cast<uint8_t>(FlameRadius(flame) + Breath[frame & 7]));
 		}
 	}
 }
@@ -1903,6 +1920,11 @@ bool RetroHavenViewLit()
 	return ViewLit && RetroHavenViewInterior();
 }
 
+int RetroHavenLightFloor()
+{
+	return RetroHavenViewLit() ? ViewLightFloor : LightsMax;
+}
+
 bool RetroHavenEdgeBlocks(Point from, Point to)
 {
 	if (!EdgesActive) return false;
@@ -1950,7 +1972,9 @@ void RetroHavenInteriorTiles()
 	TavernVoidActive = false;
 	ViewActive = false;
 	ViewLit = false;
+	ViewLightFloor = LightsMax - 1;
 	FlameFrame.clear();
+	FlameLights.clear();
 	if (EdgesActive) {
 		for (auto &column : EdgeLines) column.fill(0);
 		EdgesActive = false;
@@ -2124,7 +2148,15 @@ void RetroHavenLoadInterior()
 			dLight[tile.at.x][tile.at.y] = tile.light;
 			ViewLit = true;
 		}
-		if (ViewLit) ViewLightTables();
+		if (ViewLit) {
+			ViewLightTables();
+			ViewLightFloor = layout.lightFloor;
+			ViewHeroLight = layout.heroLight;
+			// The flames light the room as lights of the game (InitLighting
+			// emptied the list before the map was loaded).
+			for (const InteriorLayout::Flame &flame : layout.flames)
+				FlameLights.push_back(AddLight(flame.at, FlameRadius(flame)));
+		}
 	}
 	if (!view) MarkVoid(layout.voidMegatiles);
 	LoadTavernFolk(layout.folk);
