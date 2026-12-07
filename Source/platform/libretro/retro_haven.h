@@ -96,6 +96,11 @@ bool RetroHavenVoidActive(); // the level being drawn has void tiles
 // with the floor, the rest just before the objects and heroes of the tile), so
 // a hero behind a tall piece of furniture is hidden and one before it is not.
 bool RetroHavenViewInterior();
+// Walls on the lines of the grid (layout "edges": partitions, railings, inner
+// walls): true when the step from a tile to an adjacent one crosses such a
+// line, or, for a diagonal step, when one of them touches the corner it cuts.
+// Steps, paths and monsters all ask it; false outside such an interior.
+bool RetroHavenEdgeBlocks(Point from, Point to);
 void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget);
 // Drawing offset in pixels of an object of an interior (furniture "offset"):
 // zero everywhere else. Only where the sprite is drawn moves.

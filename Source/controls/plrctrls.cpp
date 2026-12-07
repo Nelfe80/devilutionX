@@ -1281,6 +1281,11 @@ void SpellBookMove(AxisDirection dir)
  */
 bool IsPathBlocked(Point position, Direction dir)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a partition on the line, never walked around.
+	if (RetroHavenEdgeBlocks(position, position + dir))
+		return true;
+#endif
 	if (IsNoneOf(dir, Direction::North, Direction::East, Direction::South, Direction::West))
 		return false; // Steps along a major axis don't need to check corners
 

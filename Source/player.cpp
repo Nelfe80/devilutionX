@@ -130,6 +130,11 @@ bool PlrDirOK(const Player &player, Direction dir)
 	if (futurePosition.x < 0 || !PosOkPlayer(player, futurePosition)) {
 		return false;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a partition on the line between the two tiles.
+	if (RetroHavenEdgeBlocks(position, futurePosition))
+		return false;
+#endif
 
 	if (dir == Direction::East) {
 		return !IsTileSolid(position + Direction::SouthEast);
@@ -1132,6 +1137,11 @@ bool IsPlayerAdjacentToObject(Player &player, Object &object)
 		// special case for activating a large object from the north-east side
 		y = std::abs(player.position.tile.y - object.position.y + 1);
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: never through a partition.
+	if (RetroHavenEdgeBlocks(player.position.tile, object.position))
+		return false;
+#endif
 	return x <= 1 && y <= 1;
 }
 

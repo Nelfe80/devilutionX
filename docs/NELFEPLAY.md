@@ -390,6 +390,20 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     actionnant (pas d'attaque au havre). Sans les tuiles chargées, la salle
     reste vide (journal « view without its tiles »). Le gabarit et l'outil de
     découpe sont des outils de labo, hors de ce dépôt.
+  - `"edges": [[x, y, côté], ...]` (branche `feat/interieurs-vue`) : murs
+    posés sur les LIGNES de la grille (cloisons, balustrades, rampes, murs
+    intérieurs d'un plan), entre deux cases marchables ; `côté` = `"N"`,
+    `"E"`, `"S"` ou `"W"` de la case (x vers l'est, y vers le sud du plan ;
+    une ligne se donne une fois, par l'une ou l'autre de ses cases). Une
+    porte intérieure est une ligne absente. Le pas qui traverse la ligne est
+    refusé, et un pas en diagonale l'est dès qu'une de ces lignes touche le
+    coin qu'il coupe (`RetroHavenEdgeBlocks`) ; le demandent le pas du héros
+    (`PlrDirOK`), la manette (`IsPathBlocked` : jamais de contournement),
+    le calcul des chemins (`path_solid_pieces` et la case d'arrivée de
+    `GetPath` : clic, marche vers une place, un objet ou un déclencheur) et
+    les monstres (`IsRelativeMoveOK`). Table remise à zéro à chaque
+    chargement de niveau ; sans la clé, rien ne change. Le labo la tire du
+    plan revu (tous les segments de murs sauf les portes).
   - Remis à zéro à chaque chargement de niveau (`RetroHavenTavernTiles`) :
     la ville et les donjons ne voient jamais ni décor de sol ni vide.
   - Hors périmètre : une sauvegarde native relue DANS la taverne rendrait aux
@@ -414,7 +428,6 @@ de la ville, allure de la ville, aucun combat).
 | `healer` | `nelfeplay/pepin_house.json` | ville 56,79 | 57,80 |
 | `witch` | `nelfeplay/adria_shack.json` | ville 80,18 | 81,19 |
 | `gillian` | `nelfeplay/gillian_house.json` | ville 43,65 | 44,66 |
-
 - Disposition : les clés de la taverne, plus `parent` (`"town"` par défaut, ou
   l'id d'un autre intérieur : l'étage a pour parent la taverne), `door` et
   `return` (cases du lieu parent ; la taverne garde `town_door` et

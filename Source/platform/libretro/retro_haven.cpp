@@ -162,6 +162,10 @@ struct InteriorLayout {
 		bool solid;
 	};
 	std::vector<ViewPiece> view;
+	// Lines of the grid that block (partitions, railings, inner walls; an
+	// inner door is a line left out): [x, y, side] with side N, E, S or W of
+	// the tile, kept as the line east (bit 1) or south (bit 2) of a tile.
+	std::vector<std::pair<Point, uint8_t>> edges;
 	// Store menu that offers to enter (talk id of the owner standing outside:
 	// Smith, Healer, Witch, Barmaid), TalkID::None: none.
 	TalkID talk = TalkID::None;
@@ -899,6 +903,21 @@ const InteriorLayout &ReadInterior(size_t index)
 			}
 			if (layout.view.empty() || layout.tiles.empty()) throw std::runtime_error("view without pieces or tiles");
 		}
+		if (const JsonValue *edges = root.Get("edges"); edges != nullptr && edges->kind == JsonValue::Array) {
+			for (const auto &item : edges->items) {
+				if (item.kind != JsonValue::Array || item.items.size() < 3 || item.items[0].kind != JsonValue::Number
+				    || item.items[1].kind != JsonValue::Number || item.items[2].kind != JsonValue::String)
+					continue;
+				Point at { static_cast<int>(item.items[0].number), static_cast<int>(item.items[1].number) };
+				const std::string &side = item.items[2].text;
+				// West and north are the east and south lines of the neighbour.
+				if (side == "W") at.x--;
+				if (side == "N") at.y--;
+				const uint8_t bit = (side == "E" || side == "W") ? 1 : ((side == "S" || side == "N") ? 2 : 0);
+				if (bit == 0 || at.x < 0 || at.y < 0 || at.x >= MAXDUNX - 1 || at.y >= MAXDUNY - 1) throw std::runtime_error("edge out of range");
+				layout.edges.emplace_back(at, bit);
+			}
+		}
 		// The tavern keeps its former rule: tables are part of its layout.
 		if (layout.exits.empty() || (index == 0 && layout.tables.empty())) throw std::runtime_error("no exit or no table");
 		layout.ok = true;
@@ -1012,8 +1031,12 @@ void Sit(const InteriorLayout &room, int table, int seat)
 	H.seated = false;
 	H.seatReservedAt = SDL_GetTicks();
 	const Point tile = room.tables[table].seats[seat - 1];
-	if (MyPlayer->position.tile != tile)
-		NetSendCmdLoc(MyPlayerId, true, CMD_WALKXY, tile);
+	if (MyPlayer->position.tile != tile) {
+		// The automatic walk of the gamepad: a plain walk command (CMD_WALKXY)
+		// is stopped as soon as the stick rests (WalkInDir), before any step.
+		MakePlrPath(*MyPlayer, tile, true);
+		MyPlayer->destAction = ACTION_WALK;
+	}
 	RetroCoreLogInfo("Haven: seat reserved (" + room.tables[table].id + " " + std::to_string(seat) + ").");
 }
 
@@ -1539,6 +1562,15 @@ std::array<std::array<bool, MAXDUNY>, MAXDUNX> TavernVoid {};
 // The room shown is a generated view cut into pieces (layout "view"), set by
 // RetroHavenLoadInterior once its pieces are in place.
 bool ViewActive = false;
+// Lines of the grid that block in the interior loaded (layout "edges"): bit 1
+// the line east of the tile, bit 2 the line south of it.
+bool EdgesActive = false;
+std::array<std::array<uint8_t, MAXDUNY>, MAXDUNX> EdgeLines {};
+
+bool EdgeLine(int x, int y, uint8_t bit)
+{
+	return x >= 0 && y >= 0 && x < MAXDUNX && y < MAXDUNY && (EdgeLines[x][y] & bit) != 0;
+}
 
 std::string TileText(Point tile)
 {
@@ -1698,6 +1730,19 @@ bool RetroHavenViewInterior()
 	return ViewActive && Here() != nullptr;
 }
 
+bool RetroHavenEdgeBlocks(Point from, Point to)
+{
+	if (!EdgesActive) return false;
+	const int dx = to.x - from.x, dy = to.y - from.y;
+	if (std::abs(dx) > 1 || std::abs(dy) > 1) return false;
+	// West and north tiles of the pair: the lines between them are theirs.
+	const int x = std::min(from.x, to.x), y = std::min(from.y, to.y);
+	if (dy == 0) return dx != 0 && EdgeLine(x, y, 1);
+	if (dx == 0) return EdgeLine(x, y, 2);
+	// A diagonal step cuts the corner of the four tiles: no line may touch it.
+	return EdgeLine(x, y, 1) || EdgeLine(x, y + 1, 1) || EdgeLine(x, y, 2) || EdgeLine(x + 1, y, 2);
+}
+
 bool RetroHavenVoidTile(Point tile)
 {
 	return TavernVoidActive && tile.x >= 0 && tile.y >= 0 && tile.x < MAXDUNX && tile.y < MAXDUNY && TavernVoid[tile.x][tile.y];
@@ -1731,6 +1776,10 @@ void RetroHavenInteriorTiles()
 	TavernFloorDecor.clear();
 	TavernVoidActive = false;
 	ViewActive = false;
+	if (EdgesActive) {
+		for (auto &column : EdgeLines) column.fill(0);
+		EdgesActive = false;
+	}
 	TavernObjectOffset.fill(Displacement { 0, 0 });
 	TavernOffsetsActive = false;
 	const InteriorLayout *room = Here();
@@ -1858,6 +1907,11 @@ void RetroHavenLoadInterior()
 		TavernVoidActive = true;
 		ViewActive = true;
 	}
+	// Partitions and railings stand on the lines of the grid, between two
+	// walkable tiles: they block there (RetroHavenEdgeBlocks).
+	for (const auto &[tile, bit] : layout.edges)
+		EdgeLines[tile.x][tile.y] |= bit;
+	EdgesActive = !layout.edges.empty();
 	// Furniture is made of native objects: none can be selected, opened,
 	// broken or trapped here. In a view, the objects of the map are the
 	// dynamic ones of the plan (barrels, buckets): they stay breakable, never
