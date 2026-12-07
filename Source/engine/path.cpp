@@ -13,9 +13,22 @@
 #include "levels/gendung.h"
 #include "lighting.h"
 #include "objects.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 namespace {
+
+// NelfePlay haven: a partition or railing on the line between two tiles.
+bool CrossesEdge([[maybe_unused]] Point from, [[maybe_unused]] Point to)
+{
+#ifdef DEVILUTIONX_LIBRETRO
+	return RetroHavenEdgeBlocks(from, to);
+#else
+	return false;
+#endif
+}
 
 constexpr size_t MaxPathNodes = 300;
 
@@ -299,7 +312,7 @@ bool GetPath(tl::function_ref<bool(Point)> posOk, uint16_t pathIndex, Point dest
 		const PathNode &path = PathNodes[pathIndex];
 		const Point tile = path.position() + dir;
 		const bool ok = posOk(tile);
-		if ((ok && path_solid_pieces(path.position(), tile)) || (!ok && tile == destination)) {
+		if ((ok && path_solid_pieces(path.position(), tile)) || (!ok && tile == destination && !CrossesEdge(path.position(), tile))) {
 			if (!ParentPath(pathIndex, tile, destination))
 				return false;
 		}
@@ -419,6 +432,8 @@ bool path_solid_pieces(Point startPosition, Point destinationPosition)
 {
 	// These checks are written as if working backwards from the destination to the source, given
 	// both tiles are expected to be adjacent this doesn't matter beyond being a bit confusing
+	if (CrossesEdge(startPosition, destinationPosition))
+		return false;
 	bool rv = true;
 	switch (GetPathDirection(startPosition, destinationPosition)) {
 	case 5: // Stepping north

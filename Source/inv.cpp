@@ -35,6 +35,9 @@
 #include "utils/sdl_geometry.h"
 #include "utils/str_cat.hpp"
 #include "utils/utf8.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 
@@ -1716,6 +1719,11 @@ bool CanPut(Point position)
 	if (!InDungeonBounds(position)) {
 		return false;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven tavern: nothing lies on its floor.
+	if (RetroHavenPeaceful())
+		return false;
+#endif
 
 	if (IsTileSolid(position)) {
 		return false;
@@ -1921,6 +1929,10 @@ bool CanUseScroll(Player &player, SpellID spell)
 {
 	if (leveltype == DTYPE_TOWN && !GetSpellData(spell).isAllowedInTown())
 		return false;
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenPeaceful() && !GetSpellData(spell).isAllowedInTown())
+		return false;
+#endif
 
 	return HasInventoryOrBeltItem(player, [spell](const Item &item) {
 		return item.isScrollOf(spell) || item.isRuneOf(spell);
@@ -2048,11 +2060,15 @@ bool UseInvItem(int cii)
 
 	CloseGoldDrop();
 
-	if (item->isScroll() && leveltype == DTYPE_TOWN && !GetSpellData(item->_iSpell).isAllowedInTown()) {
+	bool townRules = leveltype == DTYPE_TOWN;
+#ifdef DEVILUTIONX_LIBRETRO
+	townRules = townRules || RetroHavenPeaceful();
+#endif
+	if (item->isScroll() && townRules && !GetSpellData(item->_iSpell).isAllowedInTown()) {
 		return true;
 	}
 
-	if (item->_iMiscId > IMISC_RUNEFIRST && item->_iMiscId < IMISC_RUNELAST && leveltype == DTYPE_TOWN) {
+	if (item->_iMiscId > IMISC_RUNEFIRST && item->_iMiscId < IMISC_RUNELAST && townRules) {
 		return true;
 	}
 

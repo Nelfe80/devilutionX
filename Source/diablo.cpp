@@ -3023,6 +3023,11 @@ void DisableInputEventHandler(const SDL_Event &event, uint16_t modState)
 void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 {
 	_music_id neededTrack = GetLevelMusic(leveltype);
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the interiors (tavern, houses) play the music of Tristram.
+	if (setlevel && IsNelfeInterior(setlvlnum))
+		neededTrack = GetLevelMusic(DTYPE_TOWN);
+#endif
 	ClearFloatingNumbers();
 
 	if (neededTrack != sgnMusicTrack)
@@ -3035,6 +3040,9 @@ void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 	MakeLightTable();
 	SetDungeonMicros();
 	LoadLvlGFX();
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenInteriorTiles();
+#endif
 	IncProgress();
 
 	if (firstflag) {

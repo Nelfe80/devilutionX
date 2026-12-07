@@ -30,6 +30,9 @@
 #include "towners.h"
 #include "utils/language.h"
 #include "utils/utf8.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 #ifdef _DEBUG
 #include "debug.h"
@@ -540,6 +543,10 @@ Point GetMapReturnPosition()
 	case SL_VILEBETRAYER:
 		return Quests[Q_BETRAYER].position + Direction::South;
 	default:
+#ifdef DEVILUTIONX_LIBRETRO
+		if (IsNelfeInterior(setlvlnum))
+			return RetroHavenInteriorReturn();
+#endif
 		return GetTowner(TOWN_DRUNK)->position + Direction::SouthEast;
 	}
 }

@@ -47,6 +47,9 @@
 #include "utils/log.hpp"
 #include "utils/str_cat.hpp"
 #include "utils/utf8.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 
@@ -127,6 +130,11 @@ bool PlrDirOK(const Player &player, Direction dir)
 	if (futurePosition.x < 0 || !PosOkPlayer(player, futurePosition)) {
 		return false;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a partition on the line between the two tiles.
+	if (RetroHavenEdgeBlocks(position, futurePosition))
+		return false;
+#endif
 
 	if (dir == Direction::East) {
 		return !IsTileSolid(position + Direction::SouthEast);
@@ -182,6 +190,26 @@ void StartWalk(Player &player, Direction dir, bool pmWillBeCalled)
 	HandleWalkMode(player, dir);
 }
 
+/** Town looks (no weapon drawn, town idle and walk): the town, and the NelfePlay haven tavern. */
+bool UsesTownLooks()
+{
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenTownLike())
+		return true;
+#endif
+	return leveltype == DTYPE_TOWN;
+}
+
+/** NelfePlay haven tavern: nobody fights there. */
+bool RefusesCombat([[maybe_unused]] const Player &player)
+{
+#ifdef DEVILUTIONX_LIBRETRO
+	return RetroHavenPeaceful();
+#else
+	return false;
+#endif
+}
+
 void ClearStateVariables(Player &player)
 {
 	player.position.temp = { 0, 0 };
@@ -191,6 +219,8 @@ void ClearStateVariables(Player &player)
 
 void StartAttack(Player &player, Direction d, bool includesFirstFrame)
 {
+	if (RefusesCombat(player))
+		return;
 	if (player._pInvincible && player._pHitPoints == 0 && &player == MyPlayer) {
 		SyncPlrKill(player, DeathReason::Unknown);
 		return;
@@ -234,6 +264,8 @@ void StartAttack(Player &player, Direction d, bool includesFirstFrame)
 
 void StartRangeAttack(Player &player, Direction d, WorldTileCoord cx, WorldTileCoord cy, bool includesFirstFrame)
 {
+	if (RefusesCombat(player))
+		return;
 	if (player._pInvincible && player._pHitPoints == 0 && &player == MyPlayer) {
 		SyncPlrKill(player, DeathReason::Unknown);
 		return;
@@ -278,6 +310,9 @@ void StartSpell(Player &player, Direction d, WorldTileCoord cx, WorldTileCoord c
 		SyncPlrKill(player, DeathReason::Unknown);
 		return;
 	}
+
+	if (RefusesCombat(player) && !GetSpellData(player.queuedSpell.spellId).isAllowedInTown())
+		return;
 
 	// Checks conditions for spell again, cause initial check was done when spell was queued and the parameters could be changed meanwhile
 	bool isValid = true;
@@ -1102,6 +1137,11 @@ bool IsPlayerAdjacentToObject(Player &player, Object &object)
 		// special case for activating a large object from the north-east side
 		y = std::abs(player.position.tile.y - object.position.y + 1);
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: never through a partition.
+	if (RetroHavenEdgeBlocks(player.position.tile, object.position))
+		return false;
+#endif
 	return x <= 1 && y <= 1;
 }
 
@@ -1312,7 +1352,10 @@ void CheckNewPath(Player &player, bool pmWillBeCalled)
 			break;
 		case ACTION_OPERATE:
 			if (IsPlayerAdjacentToObject(player, *object)) {
-				if (object->_oBreak == 1) {
+				if (object->_oBreak == 1 && RefusesCombat(player)) {
+					// NelfePlay haven: no attack there, a barrel is broken by a kick.
+					BreakObject(player, *object);
+				} else if (object->_oBreak == 1) {
 					d = GetDirection(player.position.tile, object->position);
 					StartAttack(player, d, pmWillBeCalled);
 				} else {
@@ -1547,7 +1590,7 @@ HeroClass GetPlayerSpriteClass(HeroClass cls)
 
 PlayerWeaponGraphic GetPlayerWeaponGraphic(player_graphic graphic, PlayerWeaponGraphic weaponGraphic)
 {
-	if (leveltype == DTYPE_TOWN && IsAnyOf(graphic, player_graphic::Lightning, player_graphic::Fire, player_graphic::Magic)) {
+	if (UsesTownLooks() && IsAnyOf(graphic, player_graphic::Lightning, player_graphic::Fire, player_graphic::Magic)) {
 		// If the hero doesn't hold the weapon in town then we should use the unarmed animation for casting
 		switch (weaponGraphic) {
 		case PlayerWeaponGraphic::Mace:
@@ -2126,21 +2169,21 @@ void LoadPlrGFX(Player &player, player_graphic graphic)
 	switch (graphic) {
 	case player_graphic::Stand:
 		szCel = "as";
-		if (leveltype == DTYPE_TOWN)
+		if (UsesTownLooks())
 			szCel = "st";
 		break;
 	case player_graphic::Walk:
 		szCel = "aw";
-		if (leveltype == DTYPE_TOWN)
+		if (UsesTownLooks())
 			szCel = "wl";
 		break;
 	case player_graphic::Attack:
-		if (leveltype == DTYPE_TOWN)
+		if (UsesTownLooks())
 			return;
 		szCel = "at";
 		break;
 	case player_graphic::Hit:
-		if (leveltype == DTYPE_TOWN)
+		if (UsesTownLooks())
 			return;
 		szCel = "ht";
 		break;
@@ -2159,7 +2202,7 @@ void LoadPlrGFX(Player &player, player_graphic graphic)
 		szCel = "dt";
 		break;
 	case player_graphic::Block:
-		if (leveltype == DTYPE_TOWN)
+		if (UsesTownLooks())
 			return;
 		if (!player._pBlockFlag)
 			return;
@@ -2234,7 +2277,7 @@ void SetPlrAnims(Player &player)
 	PlayerAnimData plrAtkAnimData = PlayersAnimData[static_cast<uint8_t>(pc)];
 	auto gn = static_cast<PlayerWeaponGraphic>(player._pgfxnum & 0xFU);
 
-	if (leveltype == DTYPE_TOWN) {
+	if (UsesTownLooks()) {
 		player._pNFrames = plrAtkAnimData.townIdleFrames;
 		player._pWFrames = plrAtkAnimData.townWalkingFrames;
 	} else {
@@ -2287,7 +2330,7 @@ void SetPlrAnims(Player &player)
 	player._pSFNum = plrAtkAnimData.castingActionFrame;
 	int armorGraphicIndex = player._pgfxnum & ~0xFU;
 	if (IsAnyOf(pc, HeroClass::Warrior, HeroClass::Barbarian)) {
-		if (gn == PlayerWeaponGraphic::Bow && leveltype != DTYPE_TOWN)
+		if (gn == PlayerWeaponGraphic::Bow && !UsesTownLooks())
 			player._pNFrames = 8;
 		if (armorGraphicIndex > 0)
 			player._pDFrames = 15;
@@ -3179,7 +3222,7 @@ void CheckPlrSpell(bool isShiftHeld, SpellID spellID, SpellType spellType)
 		}
 	}
 
-	if (leveltype == DTYPE_TOWN && !GetSpellData(spellID).isAllowedInTown()) {
+	if (UsesTownLooks() && !GetSpellData(spellID).isAllowedInTown()) {
 		myPlayer.Say(HeroSpeech::ICantCastThatHere);
 		return;
 	}

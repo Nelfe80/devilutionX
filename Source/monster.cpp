@@ -51,6 +51,9 @@
 #ifdef _DEBUG
 #include "debug.h"
 #endif
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 
@@ -3026,6 +3029,11 @@ bool IsRelativeMoveOK(const Monster &monster, Point position, Direction mdir)
 	Point futurePosition = position + mdir;
 	if (!InDungeonBounds(futurePosition) || !IsTileAvailable(monster, futurePosition))
 		return false;
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a partition on the line between the two tiles.
+	if (RetroHavenEdgeBlocks(position, futurePosition))
+		return false;
+#endif
 	if (mdir == Direction::East) {
 		if (IsTileSolid(position + Direction::SouthEast))
 			return false;

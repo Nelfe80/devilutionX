@@ -514,6 +514,10 @@ void Interact()
 		if (RetroHavenInteract(townerDistance))
 			return;
 	}
+	// NelfePlay haven tavern: the action sits down at a seat or speaks to a
+	// ghost, never attacks.
+	if (RetroHavenInteriorAction())
+		return;
 #endif
 	if (leveltype == DTYPE_TOWN && pcursmonst != -1) {
 		NetSendCmdLocParam1(true, CMD_TALKXY, Towners[pcursmonst].position, pcursmonst);
@@ -1277,6 +1281,11 @@ void SpellBookMove(AxisDirection dir)
  */
 bool IsPathBlocked(Point position, Direction dir)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a partition on the line, never walked around.
+	if (RetroHavenEdgeBlocks(position, position + dir))
+		return true;
+#endif
 	if (IsNoneOf(dir, Direction::North, Direction::East, Direction::South, Direction::West))
 		return false; // Steps along a major axis don't need to check corners
 

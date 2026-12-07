@@ -6,6 +6,7 @@
 #include "platform/libretro/retro_party_codec.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,14 +26,24 @@
 #include "engine.h"
 #include "engine/render/clx_render.hpp"
 #include "engine/render/text_render.hpp"
+#include "engine/assets.hpp"
+#include "engine/load_cel.hpp"
+#include "engine/load_file.hpp"
+#include "engine/palette.h"
+#include "interfac.h"
 #include "inv.h"
+#include "levels/drlg_l1.h"
 #include "levels/dun_tile.hpp"
 #include "levels/gendung.h"
+#include "levels/trigs.h"
+#include "objects.h"
 #include "lighting.h"
+#include "minitext.h"
 #include "msg.h"
 #include "pack.h"
 #include "pfile.h"
 #include "player.h"
+#include "stores.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -72,7 +84,123 @@ struct Ghost {
 	bool walking = false;
 	bool invitesYou = false; // this ghost invited the local hero (from the launcher)
 	bool inGroup = false;    // this ghost is in the local hero's haven group
+	std::string place = "town"; // "town" or an interior id ("tavern", "forge"...): drawn only in the same place
+	std::string table;          // interior seat taken by this ghost (empty: none)
+	int seat = 0;
+	bool seated = false;
 };
+
+// Layout of an interior (assets nelfeplay/<name>.json: the tavern, its
+// upstairs rooms, the houses of Tristram).
+struct InteriorTable {
+	std::string id;
+	Point center { -1, -1 };
+	std::vector<Point> seats;
+};
+// A piece of furniture drawn with our own sprite (nelfeplay/.../objects).
+// Three ways to stand, chosen by the tile "at":
+// - a native object of the map stands there: it carries the furniture (the
+//   carrier keeps its type; the furniture gives the look, the animation and,
+//   when it says so, the solidity and the extra tiles it takes);
+// - no object there: a FREE object is made for it (inert type, never selected,
+//   opened, broken or trapped), so the layout places anything anywhere;
+// - "layer": "floor": floor decor (rugs), no object at all, drawn after the
+//   floor and before everything else, so heroes always walk over it.
+// "light" (1-15) adds a fixed light at the tile, baked with the room light.
+struct InteriorFurniture {
+	Point at { -1, -1 };
+	std::string sprite;        // asset path without ".cel" (empty: keep the native look)
+	int width = 96;            // sprite width in pixels (the tile is centred in it)
+	int frames = 1;            // animation frames (1: still)
+	int delay = 1;             // game ticks per frame
+	int frame = 1;             // first frame shown
+	int solid = -1;            // -1: the carrier's, 0: walkable, 1: blocks
+	bool pre = false;          // drawn before the heroes of its tile (stools, benches)
+	int lit = -1;              // -1: the carrier's, 0: full bright, 1: darkened by the light
+	std::vector<Displacement> blocks; // extra tiles taken, from the anchor (behind it: smaller x + y)
+	int light = 0;             // radius of a fixed light at the tile (0: none)
+	bool floor = false;        // floor decor (no object, under everything)
+	// Pixels added to where the sprite is drawn (never to its tile or the
+	// tiles it takes): a wall hanging pushed into the plane of its wall, a
+	// hearth set into the wall behind it.
+	Displacement offset { 0, 0 };
+};
+struct InteriorLayout {
+	bool read = false;
+	bool ok = false;
+	std::string map;
+	Point spawn;
+	// The door stands in the parent place ("town", or the id of another
+	// interior); "back" is the tile of the parent place in front of it, where
+	// the exits lead. Tavern keys: town_door, town_return.
+	std::string parent = "town";
+	Point door;
+	Point back;
+	std::vector<Point> exits;
+	int ambientLight = 3;
+	std::string palette; // fixed palette of the room (empty: the random one of the tileset)
+	// Palette our own tiles and furniture are painted in (its indices 0-127
+	// differ from the cathedral's, 128-255 stay the game's): used only when our
+	// tiles loaded, else "palette" (the cathedral's blocks need the cathedral's).
+	std::string tilesPalette;
+	std::vector<InteriorTable> tables;
+	std::vector<std::pair<std::string, Point>> folk; // interior folk: id ("ogden", "gillian", "farnham") and tile
+	// Own tiles of the room: <tiles>.cel (new blocks) + <tiles>.min (pieces of
+	// the cathedral redrawn with them). Empty or missing: the cathedral's.
+	std::string tiles;
+	std::vector<InteriorFurniture> furniture;
+	// Megatiles of the map that are the outside of the room (the fill around
+	// it): drawn black, like the tiles outside the map. Empty: none.
+	std::vector<int> voidMegatiles;
+	// Generated view of the room (one picture cut into one piece per tile by
+	// the lab): the piece each tile shows (its own, numbered past the
+	// cathedral's, drawn from <tiles>) and whether it blocks. With a view, every
+	// tile outside it is void, and the room is drawn as floor and foliage.
+	struct ViewPiece {
+		Point at;
+		uint16_t piece;
+		bool solid;
+		uint8_t light; // light of the tile drawn from the view (0 bright .. 15 dark), 255: none
+	};
+	std::vector<ViewPiece> view;
+	// Flames of the view (layout "flames"): a loop of frames, each one the
+	// pieces its tiles show (the view repainted at the window of the flame),
+	// played at fps; the light within glow tiles of "at" flickers with it.
+	struct Flame {
+		Point at;
+		int fps;
+		float glow;
+		std::vector<Point> tiles;
+		std::vector<std::vector<uint16_t>> frames;
+	};
+	std::vector<Flame> flames;
+	// Lines of the grid that block (partitions, railings, inner walls; an
+	// inner door is a line left out): [x, y, side] with side N, E, S or W of
+	// the tile, kept as the line east (bit 1) or south (bit 2) of a tile.
+	std::vector<std::pair<Point, uint8_t>> edges;
+	// Store menu that offers to enter (talk id of the owner standing outside:
+	// Smith, Healer, Witch, Barmaid), TalkID::None: none.
+	TalkID talk = TalkID::None;
+};
+
+// The interiors, in the order of their set levels (SL_NELFE_TAVERN first).
+struct InteriorDef {
+	_setlevels level;
+	const char *id;     // place in me.json and ghosts.json
+	const char *layout; // asset of its layout
+};
+constexpr InteriorDef InteriorDefs[] = {
+	{ SL_NELFE_TAVERN, "tavern", "nelfeplay\\rising_sun_tavern.json" },
+	{ SL_NELFE_UPSTAIRS, "upstairs", "nelfeplay\\rising_sun_upstairs.json" },
+	{ SL_NELFE_FORGE, "forge", "nelfeplay\\griswold_forge.json" },
+	{ SL_NELFE_HEALER, "healer", "nelfeplay\\pepin_house.json" },
+	{ SL_NELFE_WITCH, "witch", "nelfeplay\\adria_shack.json" },
+	{ SL_NELFE_GILLIAN, "gillian", "nelfeplay\\gillian_house.json" },
+	{ SL_NELFE_CELLAR, "cellar", "nelfeplay\\rising_sun_cellar.json" },
+};
+constexpr size_t InteriorCount = std::size(InteriorDefs);
+static_assert(InteriorCount == SL_NELFE_LAST_INTERIOR - SL_NELFE_FIRST_INTERIOR + 1, "one layout per interior level");
+static_assert(SL_NELFE_LAST_INTERIOR < NUMLEVELS, "interior levels fit the per-level tables");
 
 struct Label {
 	Point position;
@@ -102,9 +230,35 @@ struct HavenState {
 	int lastPortal = -1;
 	uint32_t lastPortalAt = 0;
 	std::string state;
+	std::string place; // where the hero is: "town", an interior id, or "" (loading)
+	// A store opened while the hero stood on this door: the door waits until he
+	// steps off it (he came to talk, not to enter).
+	Point doorHold { -1, -1 };
+	// Interior seat reserved by the hero (walking to it, then seated).
+	int seatTable = -1;
+	int seatNumber = 0;
+	bool seated = false;
+	uint32_t seatReservedAt = 0;
 };
 
 HavenState H;
+InteriorLayout Interiors[InteriorCount];
+// Tile where the hero appears in the interior being loaded, instead of its
+// spawn: going down the tavern stairs from the upstairs rooms.
+std::optional<Point> InteriorSpawn;
+
+// Index of the interior of a set level, -1: not an interior.
+int InteriorIndex(_setlevels level)
+{
+	return IsNelfeInterior(level) ? static_cast<int>(level - SL_NELFE_FIRST_INTERIOR) : -1;
+}
+
+int InteriorIndex(std::string_view id)
+{
+	for (size_t i = 0; i < InteriorCount; i++)
+		if (id == InteriorDefs[i].id) return static_cast<int>(i);
+	return -1;
+}
 
 struct GhostLook {
 	std::unique_ptr<Player> model;
@@ -348,6 +502,26 @@ std::string TextOr(const JsonValue &object, const char *key)
 	return {};
 }
 
+// Where the hero stands: "town", an interior id, or empty (between two levels,
+// or a level that is not a haven place).
+const char *CurrentPlace()
+{
+	if (setlevel) {
+		const int index = InteriorIndex(setlvlnum);
+		return index >= 0 ? InteriorDefs[index].id : "";
+	}
+	return leveltype == DTYPE_TOWN ? "town" : "";
+}
+
+// Layout of the interior the hero is in (read and valid), nullptr elsewhere.
+const InteriorLayout *Here()
+{
+	if (!H.active || !setlevel) return nullptr;
+	const int index = InteriorIndex(setlvlnum);
+	if (index < 0 || !Interiors[index].ok) return nullptr;
+	return &Interiors[index];
+}
+
 int ClassFromText(const std::string &text)
 {
 	if (text == "warrior") return 0;
@@ -404,6 +578,16 @@ void PollGhosts(uint32_t now)
 		ghost.inGroup = group != nullptr && group->kind == JsonValue::Bool && group->boolean;
 		const int gfx = NumberOr(item, "gfx", -1);
 		ghost.gfx = gfx >= 0 && (gfx >> 4) <= 2 && (gfx & 0xF) <= 8 ? gfx : -1;
+		// Place (absent or unknown: town, the format before the interiors). A
+		// ghost that changed place appears at its new position, it never slides.
+		std::string place = TextOr(item, "place");
+		if (InteriorIndex(place) < 0) place = "town";
+		if (ghost.placed && ghost.place != place) ghost.placed = false;
+		ghost.place = std::move(place);
+		ghost.table = ghost.place != "town" ? TextOr(item, "table") : std::string();
+		ghost.seat = ghost.table.empty() ? 0 : NumberOr(item, "seat", 0);
+		const JsonValue *seated = item.Get("seated");
+		ghost.seated = !ghost.table.empty() && seated != nullptr && seated->kind == JsonValue::Bool && seated->boolean;
 		ghost.updated = now;
 		if (!ghost.placed) {
 			ghost.x = static_cast<float>(x);
@@ -475,7 +659,7 @@ int DefaultGfx(uint8_t heroClass)
 
 Player *LookFor(const Ghost &ghost)
 {
-	if (HeadlessMode || leveltype != DTYPE_TOWN) return nullptr;
+	if (HeadlessMode || *CurrentPlace() == '\0') return nullptr;
 	const int gfx = ghost.gfx >= 0 ? ghost.gfx : DefaultGfx(ghost.heroClass);
 	const int key = ghost.heroClass << 8 | gfx;
 	auto found = Looks.find(key);
@@ -506,6 +690,429 @@ void FreeLooks()
 		ResetPlayerGFX(*look.model);
 	Looks.clear();
 }
+
+// ---------------------------------------------------------------- tavern folk
+// Ogden, Gillian and Farnham inside the tavern: their own town sprites (the
+// game's files, loaded from the player's DIABDAT.MPQ), standing still, and
+// their native talk menus (StartStore). Positions come from the layout.
+struct TavernNpc {
+	std::string id;
+	Point tile;
+	TalkID talk = TalkID::None;
+	const char *cel = nullptr;
+	int frames = 1;
+	int delayMs = 150;
+	std::optional<OwnedClxSpriteList> sprites;
+};
+std::vector<TavernNpc> TavernFolk;
+
+bool NpcKind(const std::string &id, TavernNpc &npc)
+{
+	if (id == "ogden") {
+		npc.talk = TalkID::Tavern;
+		npc.cel = "towners\\twnf\\twnfn";
+		npc.frames = 16;
+		npc.delayMs = 150;
+	} else if (id == "gillian") {
+		npc.talk = TalkID::Barmaid;
+		npc.cel = "towners\\townwmn1\\wmnn";
+		npc.frames = 18;
+		npc.delayMs = 300;
+	} else if (id == "farnham") {
+		npc.talk = TalkID::Drunk;
+		npc.cel = "towners\\drunk\\twndrunk";
+		npc.frames = 18;
+		npc.delayMs = 150;
+	} else {
+		return false;
+	}
+	npc.id = id;
+	return true;
+}
+
+void FreeTavernFolk()
+{
+	TavernFolk.clear();
+}
+
+void LoadTavernFolk(const std::vector<std::pair<std::string, Point>> &folk)
+{
+	FreeTavernFolk();
+	if (HeadlessMode) return;
+	for (const auto &[id, tile] : folk) {
+		TavernNpc npc;
+		if (!NpcKind(id, npc)) continue;
+		npc.tile = tile;
+		try {
+			npc.sprites = LoadCel(npc.cel, 96);
+		} catch (const std::exception &e) {
+			RetroCoreLogInfo(std::string("Haven: tavern folk not loaded: ") + e.what());
+			continue;
+		}
+		TavernFolk.push_back(std::move(npc));
+	}
+}
+
+void DrawTavernFolk(const Surface &out, Point tilePosition, Point targetBufferPosition)
+{
+	const uint32_t now = SDL_GetTicks();
+	for (const TavernNpc &npc : TavernFolk) {
+		if (npc.tile != tilePosition || !npc.sprites) continue;
+		const ClxSpriteList list = *npc.sprites;
+		const uint32_t count = std::max<uint32_t>(1, std::min<uint32_t>(list.numSprites(), npc.frames));
+		// Back and forth through the idle frames, like the town animation.
+		const uint32_t step = (now / static_cast<uint32_t>(npc.delayMs)) % (2 * count);
+		const uint32_t frame = step < count ? step : 2 * count - 1 - step;
+		ClxDrawLight(out, targetBufferPosition + Displacement { -CalculateWidth2(96), 0 }, list[frame]);
+	}
+}
+
+const TavernNpc *NpcNear(Point hero, int range)
+{
+	const TavernNpc *nearest = nullptr;
+	int best = range + 1;
+	for (const TavernNpc &npc : TavernFolk) {
+		const int distance = std::max(std::abs(npc.tile.x - hero.x), std::abs(npc.tile.y - hero.y));
+		if (distance < best) {
+			best = distance;
+			nearest = &npc;
+		}
+	}
+	return nearest;
+}
+
+// ---------------------------------------------------------------- interiors
+bool PointFrom(const JsonValue *value, Point &out, size_t first = 0)
+{
+	if (value == nullptr || value->kind != JsonValue::Array || value->items.size() < first + 2) return false;
+	const JsonValue &x = value->items[first];
+	const JsonValue &y = value->items[first + 1];
+	if (x.kind != JsonValue::Number || y.kind != JsonValue::Number) return false;
+	out = { static_cast<int>(std::lround(x.number)), static_cast<int>(std::lround(y.number)) };
+	return out.x > 0 && out.y > 0 && out.x < MAXDUNX - 1 && out.y < MAXDUNY - 1;
+}
+
+TalkID TalkFromText(const std::string &text)
+{
+	if (text == "smith") return TalkID::Smith;
+	if (text == "healer") return TalkID::Healer;
+	if (text == "witch") return TalkID::Witch;
+	if (text == "barmaid") return TalkID::Barmaid;
+	return TalkID::None;
+}
+
+// The layout travels with the map in our assets. Read once; anything wrong
+// keeps the interior closed (its door does nothing).
+const InteriorLayout &ReadInterior(size_t index)
+{
+	InteriorLayout &layout = Interiors[index];
+	if (layout.read) return layout;
+	layout.read = true;
+	const char *asset = InteriorDefs[index].layout;
+	const std::string name = InteriorDefs[index].id;
+	try {
+		if (!FindAsset(asset).ok()) {
+			RetroCoreLogInfo("Haven: no " + name + " in the assets, its door stays closed.");
+			return layout;
+		}
+		size_t size = 0;
+		auto data = LoadFileInMem<char>(asset, &size);
+		const std::string text(data.get(), size);
+		JsonValue root;
+		if (!JsonReader(text).Parse(root) || root.kind != JsonValue::Object) throw std::runtime_error("unreadable layout");
+		layout.map = TextOr(root, "map");
+		if (layout.map.empty() || !FindAsset(layout.map).ok()) throw std::runtime_error("map missing");
+		if (const std::string parent = TextOr(root, "parent"); !parent.empty()) layout.parent = parent;
+		if (layout.parent != "town" && (InteriorIndex(layout.parent) < 0 || InteriorDefs[InteriorIndex(layout.parent)].id == name))
+			throw std::runtime_error("unknown parent " + layout.parent);
+		// The tavern says town_door/town_return; the other interiors door/return.
+		const bool door = PointFrom(root.Get("door"), layout.door) || PointFrom(root.Get("town_door"), layout.door);
+		const bool back = PointFrom(root.Get("return"), layout.back) || PointFrom(root.Get("town_return"), layout.back);
+		if (!PointFrom(root.Get("spawn"), layout.spawn) || !door || !back)
+			throw std::runtime_error("spawn or door missing");
+		layout.ambientLight = std::clamp(NumberOr(root, "ambient_light", 3), 0, 15);
+		layout.palette = TextOr(root, "palette");
+		if (!layout.palette.empty() && !FindAsset(layout.palette).ok()) layout.palette.clear();
+		layout.tilesPalette = TextOr(root, "tiles_palette");
+		if (!layout.tilesPalette.empty() && !FindAsset(layout.tilesPalette).ok()) {
+			RetroCoreLogInfo("Haven: " + name + " tiles palette missing (" + layout.tilesPalette + ").");
+			layout.tilesPalette.clear();
+		}
+		layout.talk = TalkFromText(TextOr(root, "talk"));
+		if (const JsonValue *exits = root.Get("exits"); exits != nullptr && exits->kind == JsonValue::Array) {
+			for (const auto &item : exits->items) {
+				Point exit;
+				if (layout.exits.size() < MAXTRIGGERS && PointFrom(&item, exit)) layout.exits.push_back(exit);
+			}
+		}
+		if (const JsonValue *tables = root.Get("tables"); tables != nullptr && tables->kind == JsonValue::Array) {
+			for (const auto &item : tables->items) {
+				if (item.kind != JsonValue::Object) continue;
+				InteriorTable table;
+				table.id = TextOr(item, "id");
+				PointFrom(item.Get("center"), table.center);
+				if (const JsonValue *seats = item.Get("seats"); seats != nullptr && seats->kind == JsonValue::Array) {
+					for (const auto &seat : seats->items) {
+						Point tile;
+						if (PointFrom(&seat, tile)) table.seats.push_back(tile);
+					}
+				}
+				if (!table.id.empty() && !table.seats.empty()) layout.tables.push_back(std::move(table));
+			}
+		}
+		if (const JsonValue *folk = root.Get("folk"); folk != nullptr && folk->kind == JsonValue::Array) {
+			for (const auto &item : folk->items) {
+				Point tile;
+				if (item.kind == JsonValue::Object && PointFrom(item.Get("at"), tile)) layout.folk.emplace_back(TextOr(item, "id"), tile);
+			}
+		}
+		layout.tiles = TextOr(root, "tiles");
+		if (const JsonValue *furniture = root.Get("furniture"); furniture != nullptr && furniture->kind == JsonValue::Array) {
+			for (const auto &item : furniture->items) {
+				if (item.kind != JsonValue::Object) continue;
+				InteriorFurniture f;
+				if (!PointFrom(item.Get("at"), f.at)) continue;
+				f.sprite = TextOr(item, "sprite");
+				f.width = std::clamp(NumberOr(item, "width", 96), 64, 256);
+				f.frames = std::clamp(NumberOr(item, "frames", 1), 1, 64);
+				f.delay = std::clamp(NumberOr(item, "delay", 1), 1, 100);
+				f.frame = std::clamp(NumberOr(item, "frame", 1), 1, f.frames);
+				f.solid = std::clamp(NumberOr(item, "solid", -1), -1, 1);
+				f.pre = NumberOr(item, "pre", 0) != 0;
+				f.lit = std::clamp(NumberOr(item, "lit", -1), -1, 1);
+				f.light = std::clamp(NumberOr(item, "light", 0), 0, 15);
+				f.floor = TextOr(item, "layer") == "floor";
+				if (const JsonValue *offset = item.Get("offset"); offset != nullptr && offset->kind == JsonValue::Array && offset->items.size() >= 2
+				    && offset->items[0].kind == JsonValue::Number && offset->items[1].kind == JsonValue::Number) {
+					f.offset = { std::clamp(static_cast<int>(std::lround(offset->items[0].number)), -96, 96),
+						std::clamp(static_cast<int>(std::lround(offset->items[1].number)), -96, 96) };
+				}
+				if (const JsonValue *blocks = item.Get("blocks"); blocks != nullptr && blocks->kind == JsonValue::Array) {
+					for (const auto &block : blocks->items) {
+						if (block.kind != JsonValue::Array || block.items.size() < 2 || block.items[0].kind != JsonValue::Number
+						    || block.items[1].kind != JsonValue::Number)
+							continue;
+						const Displacement d { static_cast<int>(std::lround(block.items[0].number)), static_cast<int>(std::lround(block.items[1].number)) };
+						if (std::abs(d.deltaX) <= 4 && std::abs(d.deltaY) <= 4 && (d.deltaX != 0 || d.deltaY != 0)) f.blocks.push_back(d);
+					}
+				}
+				layout.furniture.push_back(std::move(f));
+			}
+		}
+		if (const JsonValue *voids = root.Get("void"); voids != nullptr && voids->kind == JsonValue::Array) {
+			for (const auto &item : voids->items)
+				if (item.kind == JsonValue::Number && item.number >= 1 && item.number <= 65535) layout.voidMegatiles.push_back(static_cast<int>(item.number));
+		}
+		if (const JsonValue *view = root.Get("view"); view != nullptr && view->kind == JsonValue::Array) {
+			for (const auto &item : view->items) {
+				if (item.kind != JsonValue::Array || item.items.size() < 4) continue;
+				bool numbers = true;
+				for (size_t k = 0; k < 4; k++) numbers = numbers && item.items[k].kind == JsonValue::Number;
+				if (!numbers) continue;
+				const int x = static_cast<int>(item.items[0].number), y = static_cast<int>(item.items[1].number);
+				const int piece = static_cast<int>(item.items[2].number);
+				if (x < 0 || y < 0 || x >= MAXDUNX || y >= MAXDUNY || piece < 1 || piece >= MAXTILES) throw std::runtime_error("view piece out of range");
+				const bool lit = item.items.size() >= 5 && item.items[4].kind == JsonValue::Number;
+				const uint8_t light = lit ? static_cast<uint8_t>(std::clamp(static_cast<int>(item.items[4].number), 0, LightsMax - 1)) : 255;
+				layout.view.push_back({ Point { x, y }, static_cast<uint16_t>(piece), item.items[3].number != 0, light });
+			}
+			if (layout.view.empty() || layout.tiles.empty()) throw std::runtime_error("view without pieces or tiles");
+		}
+		if (const JsonValue *flames = root.Get("flames"); flames != nullptr && flames->kind == JsonValue::Array) {
+			for (const auto &item : flames->items) {
+				if (item.kind != JsonValue::Object) continue;
+				InteriorLayout::Flame flame;
+				if (!PointFrom(item.Get("at"), flame.at)) continue;
+				flame.fps = std::clamp(NumberOr(item, "fps", 8), 1, 30);
+				const JsonValue *glow = item.Get("glow");
+				flame.glow = glow != nullptr && glow->kind == JsonValue::Number ? static_cast<float>(std::clamp(glow->number, 0.0, 8.0)) : 2.0F;
+				if (const JsonValue *tiles = item.Get("tiles"); tiles != nullptr && tiles->kind == JsonValue::Array) {
+					for (const auto &t : tiles->items) {
+						Point tile;
+						if (!PointFrom(&t, tile) || tile.x < 0 || tile.y < 0 || tile.x >= MAXDUNX || tile.y >= MAXDUNY) throw std::runtime_error("flame tile out of range");
+						flame.tiles.push_back(tile);
+					}
+				}
+				if (const JsonValue *frames = item.Get("frames"); frames != nullptr && frames->kind == JsonValue::Array) {
+					for (const auto &f : frames->items) {
+						if (f.kind != JsonValue::Array || f.items.size() != flame.tiles.size()) throw std::runtime_error("flame frame of another size");
+						std::vector<uint16_t> pieces;
+						for (const auto &v : f.items) {
+							const int piece = v.kind == JsonValue::Number ? static_cast<int>(v.number) : 0;
+							if (piece < 1 || piece >= MAXTILES) throw std::runtime_error("flame piece out of range");
+							pieces.push_back(static_cast<uint16_t>(piece));
+						}
+						flame.frames.push_back(std::move(pieces));
+					}
+				}
+				if (!flame.frames.empty() && !flame.tiles.empty()) layout.flames.push_back(std::move(flame));
+			}
+		}
+		if (const JsonValue *edges = root.Get("edges"); edges != nullptr && edges->kind == JsonValue::Array) {
+			for (const auto &item : edges->items) {
+				if (item.kind != JsonValue::Array || item.items.size() < 3 || item.items[0].kind != JsonValue::Number
+				    || item.items[1].kind != JsonValue::Number || item.items[2].kind != JsonValue::String)
+					continue;
+				Point at { static_cast<int>(item.items[0].number), static_cast<int>(item.items[1].number) };
+				const std::string &side = item.items[2].text;
+				// West and north are the east and south lines of the neighbour.
+				if (side == "W") at.x--;
+				if (side == "N") at.y--;
+				const uint8_t bit = (side == "E" || side == "W") ? 1 : ((side == "S" || side == "N") ? 2 : 0);
+				if (bit == 0 || at.x < 0 || at.y < 0 || at.x >= MAXDUNX - 1 || at.y >= MAXDUNY - 1) throw std::runtime_error("edge out of range");
+				layout.edges.emplace_back(at, bit);
+			}
+		}
+		// The tavern keeps its former rule: tables are part of its layout (not
+		// yet those of a generated view).
+		if (layout.exits.empty() || (index == 0 && layout.tables.empty() && layout.view.empty())) throw std::runtime_error("no exit or no table");
+		layout.ok = true;
+	} catch (const std::exception &e) {
+		layout.ok = false;
+		RetroCoreLogInfo("Haven: " + name + " layout refused: " + e.what());
+	}
+	return layout;
+}
+
+// An interior can be entered when its layout is valid and its parent place too
+// (the upstairs rooms need the tavern).
+bool InteriorAvailable(size_t index)
+{
+	if (!H.active || gbIsMultiplayer) return false;
+	for (int depth = 0; depth < static_cast<int>(InteriorCount); depth++) {
+		const InteriorLayout &layout = ReadInterior(index);
+		if (!layout.ok) return false;
+		if (layout.parent == "town") return true;
+		index = static_cast<size_t>(InteriorIndex(layout.parent));
+	}
+	return false; // a loop of parents
+}
+
+// The town tile in front of the house that holds this interior (the tavern
+// for its upstairs rooms): where an exported hero stands.
+Point TownTileOf(size_t index)
+{
+	for (int depth = 0; depth < static_cast<int>(InteriorCount); depth++) {
+		const InteriorLayout &layout = ReadInterior(index);
+		if (!layout.ok) break;
+		if (layout.parent == "town") return layout.back;
+		index = static_cast<size_t>(InteriorIndex(layout.parent));
+	}
+	return { 55, 64 };
+}
+
+int TileDistance(Point a, Point b)
+{
+	return std::max(std::abs(a.x - b.x), std::abs(a.y - b.y));
+}
+
+Point GhostTile(const Ghost &ghost)
+{
+	return { static_cast<int>(std::lround(ghost.x)), static_cast<int>(std::lround(ghost.y)) };
+}
+
+// Seats are those of the interior the hero is in: a seat reserved there is
+// released as soon as the hero changes place (RetroHavenUpdate).
+bool SeatTaken(const InteriorLayout &room, int table, int seat)
+{
+	const InteriorTable &t = room.tables[table];
+	const Point tile = t.seats[seat - 1];
+	const char *place = CurrentPlace();
+	for (const Ghost &ghost : H.ghosts) {
+		if (ghost.place != place) continue;
+		if ((ghost.table == t.id && ghost.seat == seat) || GhostTile(ghost) == tile) return true;
+	}
+	for (const TavernNpc &npc : TavernFolk)
+		if (npc.tile == tile) return true;
+	return false;
+}
+
+void ReleaseSeat()
+{
+	const InteriorLayout *room = Here();
+	if (H.seatTable >= 0 && room != nullptr && H.seatTable < static_cast<int>(room->tables.size()))
+		RetroCoreLogInfo("Haven: seat released (" + room->tables[H.seatTable].id + " " + std::to_string(H.seatNumber) + ").");
+	else if (H.seatTable >= 0)
+		RetroCoreLogInfo("Haven: seat released.");
+	H.seatTable = -1;
+	H.seatNumber = 0;
+	H.seated = false;
+}
+
+std::string SeatName(const InteriorLayout &room, int table)
+{
+	const std::string &id = room.tables[table].id;
+	if (id == "bar") return "at the bar";
+	const size_t digits = id.find_first_of("123456789");
+	return "at table " + (digits == std::string::npos ? id : id.substr(digits));
+}
+
+// The reserved seat follows the hero: reached = seated, facing the table;
+// left = released; never reached in 8 s = released.
+void UpdateSeat(uint32_t now)
+{
+	const InteriorLayout *room = Here();
+	if (H.seatTable < 0 || MyPlayer == nullptr || room == nullptr) return;
+	Player &player = *MyPlayer;
+	const InteriorTable &table = room->tables[H.seatTable];
+	const Point tile = table.seats[H.seatNumber - 1];
+	if (!H.seated) {
+		if (player.position.tile == tile && player._pmode == PM_STAND) {
+			H.seated = true;
+			if (table.center.x >= 0) StartStand(player, GetDirection(tile, table.center));
+			InitDiabloMsg("You sit down " + SeatName(*room, H.seatTable) + ".");
+			RetroCoreLogInfo("Haven: seated (" + table.id + " " + std::to_string(H.seatNumber) + ").");
+		} else if (now - H.seatReservedAt > 8000 && player._pmode == PM_STAND) {
+			ReleaseSeat();
+		}
+	} else if (player.position.tile != tile) {
+		ReleaseSeat();
+	}
+}
+
+void Sit(const InteriorLayout &room, int table, int seat)
+{
+	H.seatTable = table;
+	H.seatNumber = seat;
+	H.seated = false;
+	H.seatReservedAt = SDL_GetTicks();
+	const Point tile = room.tables[table].seats[seat - 1];
+	if (MyPlayer->position.tile != tile) {
+		// The automatic walk of the gamepad: a plain walk command (CMD_WALKXY)
+		// is stopped as soon as the stick rests (WalkInDir), before any step.
+		MakePlrPath(*MyPlayer, tile, true);
+		MyPlayer->destAction = ACTION_WALK;
+	}
+	RetroCoreLogInfo("Haven: seat reserved (" + room.tables[table].id + " " + std::to_string(seat) + ").");
+}
+
+// The hero leaves an interior as if from the door of its house: exported heroes
+// are always in town (an interior is a haven place, never a dungeon level elsewhere).
+struct TownPose {
+	Player *player = nullptr;
+	uint8_t level = 0;
+	bool setLevel = false;
+	Point tile;
+	TownPose()
+	{
+		if (MyPlayer == nullptr || Here() == nullptr) return;
+		const Point street = TownTileOf(static_cast<size_t>(InteriorIndex(setlvlnum)));
+		player = MyPlayer;
+		level = player->plrlevel;
+		setLevel = player->plrIsOnSetLevel;
+		tile = player->position.tile;
+		player->plrlevel = 0;
+		player->plrIsOnSetLevel = false;
+		player->position.tile = street;
+	}
+	~TownPose()
+	{
+		if (player == nullptr) return;
+		player->plrlevel = level;
+		player->plrIsOnSetLevel = setLevel;
+		player->position.tile = tile;
+	}
+};
 
 // ---------------------------------------------------------------- hero export
 uint64_t HeroPrint(const Player &player)
@@ -543,7 +1150,10 @@ void ExportHero(const char *reason)
 {
 	if (MyPlayer == nullptr) return;
 	const auto staging = H.native / "export.sv";
-	pfile_libretro_export_multiplayer_hero(staging.string());
+	{
+		const TownPose pose;
+		pfile_libretro_export_multiplayer_hero(staging.string());
+	}
 	const Bytes bytes = checkpoint::ReadFile(staging, 4 * 1024 * 1024);
 	std::error_code error;
 	std::filesystem::remove(staging, error);
@@ -576,7 +1186,13 @@ void WriteMe(uint32_t now)
 	    + ",\"y\":" + std::to_string(player.position.tile.y) + ",\"dir\":" + std::to_string(static_cast<int>(player._pdir))
 	    + ",\"moving\":" + (player.isWalking() ? "true" : "false") + ",\"gfx\":" + std::to_string(player._pgfxnum)
 	    + ",\"level\":" + std::to_string(player.getCharacterLevel()) + ",\"class\":\""
-	    + party::ClassName(static_cast<uint8_t>(player._pClass)) + "\"}\n";
+	    + party::ClassName(static_cast<uint8_t>(player._pClass)) + "\",\"place\":\"" + CurrentPlace() + "\"";
+	// Interior: the seat reserved (walking to it) or taken (seated), for the
+	// proximity voice: same table = full volume.
+	if (const InteriorLayout *room = Here(); room != nullptr && H.seatTable >= 0)
+		json += ",\"table\":" + party::JsonText(room->tables[H.seatTable].id) + ",\"seat\":" + std::to_string(H.seatNumber)
+		    + ",\"seated\":" + (H.seated ? "true" : "false");
+	json += "}\n";
 	if (QuickAtomicWrite(H.root / "me.json", json)) H.lastMe = now;
 }
 
@@ -585,6 +1201,8 @@ void WriteMe(uint32_t now)
 void RetroHavenConfigure(const std::string &savePath, bool active)
 {
 	H = HavenState {};
+	for (InteriorLayout &layout : Interiors) layout = InteriorLayout {};
+	InteriorSpawn.reset();
 	H.active = active;
 	if (!active) return;
 	H.root = std::filesystem::u8path(savePath) / "haven";
@@ -636,10 +1254,25 @@ uint32_t RetroHavenInstallHero()
 	return 0;
 }
 
+namespace {
+void UpdateViewLight(uint32_t now);
+} // namespace
+
 void RetroHavenUpdate()
 {
-	if (!H.active || !gbRunGame || MyPlayer == nullptr || leveltype != DTYPE_TOWN) return;
+	if (!H.active || !gbRunGame || MyPlayer == nullptr || *CurrentPlace() == '\0') return;
 	const uint32_t now = SDL_GetTicks();
+	if (H.place != CurrentPlace()) {
+		H.place = CurrentPlace();
+		ReleaseSeat();
+		RetroCoreLogInfo("Haven: hero in " + H.place + ".");
+	}
+	if (Here() != nullptr) {
+		UpdateSeat(now);
+		UpdateViewLight(now);
+	}
+	// A door held by a talk opens again once the hero has stepped off it.
+	if (H.doorHold.x >= 0 && MyPlayer->position.tile != H.doorHold) H.doorHold = { -1, -1 };
 	if (!H.inGame) {
 		H.inGame = true;
 		WriteStatus("town");
@@ -681,6 +1314,7 @@ void RetroHavenGameEnded()
 	H.inGame = false;
 	H.ghosts.clear();
 	FreeLooks();
+	FreeTavernFolk();
 	// The haven is one game: leaving it ends the session.
 	gbRunGameResult = false;
 }
@@ -702,11 +1336,13 @@ void RetroHavenPublishAdventureHero(const std::string &directory, const std::str
 
 bool RetroHavenInteract(int townerDistance)
 {
-	if (!H.active || MyPlayer == nullptr || leveltype != DTYPE_TOWN || H.ghosts.empty()) return false;
+	const char *place = CurrentPlace();
+	if (!H.active || MyPlayer == nullptr || *place == '\0' || H.ghosts.empty()) return false;
 	const Point hero = MyPlayer->position.tile;
 	const Ghost *nearest = nullptr;
 	int best = 3;
 	for (const Ghost &ghost : H.ghosts) {
+		if (ghost.place != place) continue;
 		const int distance = std::max(std::abs(static_cast<int>(std::lround(ghost.x)) - hero.x), std::abs(static_cast<int>(std::lround(ghost.y)) - hero.y));
 		if (distance < best) {
 			best = distance;
@@ -761,9 +1397,12 @@ bool RetroHavenPortal(int dungeonLevel, Point stepBack)
 
 void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBufferPosition)
 {
-	if (!H.active || H.ghosts.empty() || leveltype != DTYPE_TOWN) return;
+	const char *place = CurrentPlace();
+	if (Here() != nullptr) DrawTavernFolk(out, tilePosition, targetBufferPosition);
+	if (!H.active || H.ghosts.empty() || *place == '\0') return;
 	const uint32_t now = SDL_GetTicks();
 	for (const Ghost &ghost : H.ghosts) {
+		if (ghost.place != place) continue;
 		const int tileX = static_cast<int>(std::lround(ghost.x));
 		const int tileY = static_cast<int>(std::lround(ghost.y));
 		if (tileX != tilePosition.x || tileY != tilePosition.y) continue;
@@ -807,6 +1446,695 @@ void RetroHavenDrawNames(const Surface &out, bool zoomed)
 			    { .flags = UiFlags::AlignCenter | UiFlags::ColorRed | UiFlags::Outlined });
 	}
 	H.labels.clear();
+}
+
+bool RetroHavenInInterior()
+{
+	return Here() != nullptr;
+}
+
+bool RetroHavenInTavern()
+{
+	return H.active && setlevel && setlvlnum == SL_NELFE_TAVERN;
+}
+
+bool RetroHavenPeaceful()
+{
+	return H.active && setlevel && IsNelfeInterior(setlvlnum);
+}
+
+bool RetroHavenTownLike()
+{
+	return H.active && (RetroHavenPeaceful() || (!setlevel && leveltype == DTYPE_TOWN));
+}
+
+namespace {
+
+// Enters an interior; spawn: where the hero appears (empty: the spawn of its
+// layout). Every visit rebuilds it from the map: nothing of a former visit is kept.
+void EnterInterior(size_t index, std::optional<Point> spawn)
+{
+	if (!InteriorAvailable(index) || MyPlayer == nullptr) return;
+	ReleaseSeat();
+	H.doorHold = { -1, -1 };
+	Player &player = *MyPlayer;
+	const _setlevels level = InteriorDefs[index].level;
+	player._pSLvlVisited[level] = false;
+	setlvltype = DTYPE_CATHEDRAL;
+	InteriorSpawn = spawn;
+	RetroCoreLogInfo(std::string("Haven: entering the ") + InteriorDefs[index].id + ".");
+	StartNewLvl(player, WM_DIABSETLVL, level);
+}
+
+} // namespace
+
+bool RetroHavenCheckDoors()
+{
+	if (!H.active || gbIsMultiplayer || MyPlayer == nullptr) return false;
+	const char *place = CurrentPlace();
+	if (*place == '\0') return false;
+	const Point tile = MyPlayer->position.tile;
+	for (size_t i = 0; i < InteriorCount; i++) {
+		if (!InteriorAvailable(i)) continue;
+		const InteriorLayout &layout = Interiors[i];
+		if (layout.parent != place || layout.door != tile) continue;
+		// The hero came to talk to the owner (store or quest text open while he
+		// stands on the door): the door waits until he steps off it.
+		if (stextflag != TalkID::None || qtextflag) {
+			if (H.doorHold != tile) RetroCoreLogInfo(std::string("Haven: door of the ") + InteriorDefs[i].id + " held (talk).");
+			H.doorHold = tile;
+			return true;
+		}
+		if (H.doorHold == tile) return true;
+		EnterInterior(i, std::nullopt);
+		return true;
+	}
+	return false;
+}
+
+void RetroHavenLeaveInterior()
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr || MyPlayer == nullptr) return;
+	ReleaseSeat();
+	if (room->parent == "town") {
+		RetroCoreLogInfo("Haven: back to Tristram.");
+		StartNewLvl(*MyPlayer, WM_DIABRTNLVL, 0);
+		return;
+	}
+	// Back to the parent interior, in front of the door of this one.
+	EnterInterior(static_cast<size_t>(InteriorIndex(room->parent)), room->back);
+}
+
+bool RetroHavenStoreDoor(int talk)
+{
+	if (!H.active || gbIsMultiplayer || setlevel || leveltype != DTYPE_TOWN || talk == static_cast<int>(TalkID::None)) return false;
+	for (size_t i = 0; i < InteriorCount; i++)
+		if (InteriorAvailable(i) && Interiors[i].parent == "town" && static_cast<int>(Interiors[i].talk) == talk) return true;
+	return false;
+}
+
+void RetroHavenEnterFromStore(int talk)
+{
+	if (!RetroHavenStoreDoor(talk)) return;
+	for (size_t i = 0; i < InteriorCount; i++) {
+		if (!InteriorAvailable(i) || Interiors[i].parent != "town" || static_cast<int>(Interiors[i].talk) != talk) continue;
+		RetroCoreLogInfo(std::string("Haven: store door of the ") + InteriorDefs[i].id + ".");
+		EnterInterior(i, std::nullopt);
+		return;
+	}
+}
+
+Point RetroHavenInteriorReturn()
+{
+	const int index = InteriorIndex(setlvlnum);
+	return index >= 0 ? TownTileOf(static_cast<size_t>(index)) : Point { 55, 64 };
+}
+
+namespace {
+
+// ---------------------------------------------------------------- tavern graphics
+// Sprites of the tavern furniture, kept until the next visit (objects point at them).
+std::vector<std::pair<std::string, OwnedClxSpriteList>> TavernSprites;
+// Our tiles were joined for the level being loaded (RetroHavenTavernTiles):
+// the tavern then takes the palette they are painted in.
+bool TavernOwnTiles = false;
+
+uint32_t ReadLe32(const std::byte *p)
+{
+	return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16)
+	    | (static_cast<uint32_t>(p[3]) << 24);
+}
+
+void WriteLe32(std::byte *p, uint32_t v)
+{
+	for (int i = 0; i < 4; i++) p[i] = static_cast<std::byte>((v >> (8 * i)) & 0xFF);
+}
+
+uint16_t ReadLe16(const std::byte *p)
+{
+	return static_cast<uint16_t>(static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8));
+}
+
+std::optional<ClxSpriteList> TavernSprite(const std::string &path, int width)
+{
+	const std::string key = path + "#" + std::to_string(width);
+	for (const auto &[name, list] : TavernSprites)
+		if (name == key) return ClxSpriteList(list);
+	if (!FindAsset(path + ".cel").ok()) {
+		RetroCoreLogInfo("Haven: tavern sprite missing: " + path + ".cel");
+		return std::nullopt;
+	}
+	try {
+		TavernSprites.emplace_back(key, LoadCel(path.c_str(), static_cast<uint16_t>(width)));
+	} catch (const std::exception &e) {
+		RetroCoreLogInfo(std::string("Haven: tavern sprite refused: ") + path + ": " + e.what());
+		return std::nullopt;
+	}
+	return ClxSpriteList(TavernSprites.back().second);
+}
+
+// Floor decor of the level (rugs): drawn by RetroHavenDrawFloorDecor.
+struct FloorDecor {
+	Point at;
+	ClxSpriteList sprites;
+	int width = 64;
+	int frames = 1;
+	int delay = 1;
+	bool lit = true;
+	Displacement offset { 0, 0 };
+};
+std::vector<FloorDecor> TavernFloorDecor;
+// Drawing offset of each object of the level (furniture "offset"), by object
+// index; reset with the floor decor at every level load.
+std::array<Displacement, MAXOBJECTS> TavernObjectOffset {};
+bool TavernOffsetsActive = false;
+// Void tiles of the level (outside the room): black, nothing drawn on them.
+bool TavernVoidActive = false;
+std::array<std::array<bool, MAXDUNY>, MAXDUNX> TavernVoid {};
+// The room shown is a generated view cut into pieces (layout "view"), set by
+// RetroHavenLoadInterior once its pieces are in place.
+bool ViewActive = false;
+// A view that lights its tiles (5th value of "view"): the hero carries no
+// light of his own there, he takes the light of the tile he stands on.
+bool ViewLit = false;
+// Frame shown by each flame of the room (-1: none yet).
+std::vector<int> FlameFrame;
+// Lines of the grid that block in the interior loaded (layout "edges"): bit 1
+// the line east of the tile, bit 2 the line south of it.
+bool EdgesActive = false;
+std::array<std::array<uint8_t, MAXDUNY>, MAXDUNX> EdgeLines {};
+
+bool EdgeLine(int x, int y, uint8_t bit)
+{
+	return x >= 0 && y >= 0 && x < MAXDUNX && y < MAXDUNY && (EdgeLines[x][y] & bit) != 0;
+}
+
+// The light tables of the game shade along the ramps of 16 colours of its
+// palettes (MakeLightTable); the first half of the palette of a view has no
+// such ramps (an object shaded by them turns black). In a view that lights
+// its tiles, each level takes the colour of the palette nearest to the
+// colour darkened; level 0 stays the identity (the view as painted).
+void ViewLightTables()
+{
+	if (HeadlessMode) return;
+	for (int level = 1; level < LightsMax; level++) {
+		const int keep = 15 - level; // out of 15
+		auto &table = LightTables[level];
+		table[0] = 0;
+		for (int c = 1; c < 256; c++) {
+			const int r = orig_palette[c].r * keep / 15, g = orig_palette[c].g * keep / 15, b = orig_palette[c].b * keep / 15;
+			int best = 0, bestDistance = 3 * 255 * 255 + 1;
+			for (int n = 0; n < 255; n++) { // 255 darkens at any light: never a target
+				const int dr = orig_palette[n].r - r, dg = orig_palette[n].g - g, db = orig_palette[n].b - b;
+				const int distance = 3 * dr * dr + 4 * dg * dg + 2 * db * db;
+				if (distance < bestDistance) {
+					bestDistance = distance;
+					best = n;
+				}
+			}
+			table[c] = static_cast<uint8_t>(best);
+		}
+	}
+}
+
+// Every game frame in an interior with a view: the flames play their loop
+// (the pieces of their tiles change), the light around each flame flickers
+// one level with it, and the hero takes the light of his tile.
+void UpdateViewLight(uint32_t now)
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr || !ViewActive) return;
+	if (ViewLit && MyPlayer->lightId != NO_LIGHT) {
+		AddUnLight(MyPlayer->lightId);
+		MyPlayer->lightId = NO_LIGHT;
+	}
+	if (FlameFrame.size() != room->flames.size()) return;
+	for (size_t i = 0; i < room->flames.size(); i++) {
+		const InteriorLayout::Flame &flame = room->flames[i];
+		// A phase per flame, so that two flames never beat together.
+		const int frame = static_cast<int>((now * static_cast<uint32_t>(flame.fps) / 1000 + i * 3) % flame.frames.size());
+		if (frame == FlameFrame[i]) continue;
+		FlameFrame[i] = frame;
+		for (size_t k = 0; k < flame.tiles.size(); k++)
+			dPiece[flame.tiles[k].x][flame.tiles[k].y] = flame.frames[frame][k];
+		if (!ViewLit || flame.glow <= 0) continue;
+		// Light of the tiles around: the light of the view, one level brighter
+		// or darker with the frame (a light breath, never a jump).
+		constexpr int8_t Breath[] = { 0, -1, 0, 1, -1, 0, -1, 1 };
+		const int r = static_cast<int>(std::ceil(flame.glow));
+		for (int x = flame.at.x - r; x <= flame.at.x + r; x++) {
+			for (int y = flame.at.y - r; y <= flame.at.y + r; y++) {
+				if (x < 0 || y < 0 || x >= MAXDUNX || y >= MAXDUNY) continue;
+				const float d = std::hypot(static_cast<float>(x - flame.at.x), static_cast<float>(y - flame.at.y));
+				if (d > flame.glow) continue;
+				dLight[x][y] = static_cast<uint8_t>(std::clamp(dPreLight[x][y] + Breath[(frame + x + y) & 7], 0, LightsMax - 2));
+			}
+		}
+	}
+}
+
+std::string TileText(Point tile)
+{
+	return std::to_string(tile.x) + "," + std::to_string(tile.y);
+}
+
+bool InsideMap(Point tile)
+{
+	return tile.x > 0 && tile.y > 0 && tile.x < MAXDUNX - 1 && tile.y < MAXDUNY - 1;
+}
+
+// A free object for a piece of furniture standing where the map has none: the
+// same slot bookkeeping as AddObject, but no native setup (no graphics of a
+// native type to load, no logic): OBJ_SKPILE is a type no code acts upon, and
+// every field the engine reads is set here.
+Object *AddFreeObject(Point tile)
+{
+	if (ActiveObjectCount >= MAXOBJECTS || dObject[tile.x][tile.y] != 0) return nullptr;
+	const int oi = AvailableObjects[0];
+	AvailableObjects[0] = AvailableObjects[MAXOBJECTS - 1 - ActiveObjectCount];
+	ActiveObjects[ActiveObjectCount] = oi;
+	ActiveObjectCount++;
+	dObject[tile.x][tile.y] = static_cast<int8_t>(oi + 1);
+	Object &object = Objects[oi];
+	object = Object {};
+	object._otype = OBJ_SKPILE;
+	object.position = tile;
+	object._oAnimFlag = false;
+	object._oAnimDelay = 1000;
+	object._oAnimLen = 1;
+	object._oAnimFrame = 1;
+	object._oAnimWidth = 96;
+	object._oSolidFlag = true;
+	object._oMissFlag = false;
+	object.applyLighting = true;
+	object._oDelFlag = false;
+	object._oBreak = 0;
+	object._oSelFlag = 0;
+	object._oPreFlag = false;
+	object._oTrapFlag = false;
+	object._oDoorFlag = false;
+	object._olid = NO_LIGHT;
+	object._oVar1 = -1; // no light managed by the object itself
+	return &object;
+}
+
+// The furniture of the layout: map objects dressed, free objects made, floor
+// decor listed, fixed lights baked into the room light (before
+// SavePreLighting, which LoadGameLevel calls after LoadSetMap).
+void PlaceTavernFurniture(const std::vector<InteriorFurniture> &list)
+{
+	TavernSprites.clear();
+	TavernSprites.reserve(list.size());
+	TavernFloorDecor.clear();
+	int dressed = 0, made = 0, decor = 0, lights = 0;
+	for (const InteriorFurniture &f : list) {
+		if (!InsideMap(f.at)) continue;
+		if (f.light > 0) {
+			DoLighting(f.at, static_cast<uint8_t>(f.light), {});
+			lights++;
+		}
+		std::optional<ClxSpriteList> sprites;
+		if (!f.sprite.empty() && !HeadlessMode) {
+			sprites = TavernSprite(f.sprite, f.width);
+			if (!sprites) continue;
+		}
+		if (f.floor) {
+			if (!sprites) continue;
+			TavernFloorDecor.push_back({ f.at, *sprites, f.width, std::min<int>(f.frames, static_cast<int>(sprites->numSprites())), f.delay, f.lit != 0, f.offset });
+			decor++;
+			continue;
+		}
+		const int id = dObject[f.at.x][f.at.y];
+		Object *carrier = nullptr;
+		if (id > 0 && Objects[id - 1].position == f.at) {
+			carrier = &Objects[id - 1];
+		} else if (id == 0 && (sprites || HeadlessMode)) {
+			// A free object needs its own sprite (a native type's look is not loaded).
+			carrier = AddFreeObject(f.at);
+			if (carrier != nullptr) made++;
+		}
+		if (carrier == nullptr) {
+			RetroCoreLogInfo("Haven: furniture refused at " + TileText(f.at) + " (tile taken, no sprite or too many objects).");
+			continue;
+		}
+		Object &object = *carrier;
+		const int objectId = dObject[f.at.x][f.at.y];
+		if (f.offset != Displacement { 0, 0 }) {
+			TavernObjectOffset[objectId - 1] = f.offset;
+			TavernOffsetsActive = true;
+		}
+		int frames = f.frames;
+		if (sprites) {
+			object._oAnimData.emplace(*sprites);
+			object._oAnimWidth = static_cast<uint16_t>(f.width);
+			frames = std::min<int>(frames, static_cast<int>(sprites->numSprites()));
+		}
+		frames = std::max(frames, 1);
+		object._oAnimLen = static_cast<uint32_t>(frames);
+		object._oAnimFlag = frames > 1 ? 1 : 0;
+		object._oAnimDelay = f.delay;
+		object._oAnimCnt = 0;
+		object._oAnimFrame = static_cast<uint32_t>(std::clamp(f.frame, 1, frames));
+		if (f.solid >= 0) object._oSolidFlag = f.solid != 0;
+		object._oPreFlag = f.pre;
+		if (f.lit >= 0) object.applyLighting = f.lit != 0;
+		for (const Displacement d : f.blocks) {
+			const Point tile = f.at + d;
+			if (!InsideMap(tile) || dObject[tile.x][tile.y] != 0) continue;
+			dObject[tile.x][tile.y] = static_cast<int8_t>(-objectId);
+		}
+		if (id != 0) dressed++;
+	}
+	if (!list.empty())
+		RetroCoreLogInfo("Haven: tavern furniture: " + std::to_string(dressed) + " dressed, " + std::to_string(made) + " free, " + std::to_string(decor)
+		    + " floor decor, " + std::to_string(lights) + " lights (" + std::to_string(list.size()) + " in the layout, " + std::to_string(ActiveObjectCount)
+		    + " objects).");
+}
+
+// Void tiles: the listed megatiles of the map, and every tile outside it.
+void MarkVoid(const std::vector<int> &megatiles)
+{
+	TavernVoidActive = !megatiles.empty();
+	for (auto &column : TavernVoid) column.fill(false);
+	if (!TavernVoidActive) return;
+	int count = 0;
+	for (int x = 0; x < MAXDUNX; x++) {
+		for (int y = 0; y < MAXDUNY; y++) {
+			const int mx = (x - 16) / 2, my = (y - 16) / 2;
+			const bool outside = x < 16 || y < 16 || mx >= DMAXX || my >= DMAXY;
+			if (outside || std::find(megatiles.begin(), megatiles.end(), static_cast<int>(dungeon[mx][my])) != megatiles.end()) {
+				TavernVoid[x][y] = true;
+				count++;
+			}
+		}
+	}
+	RetroCoreLogInfo("Haven: tavern void tiles: " + std::to_string(count) + ".");
+}
+
+} // namespace
+
+Displacement RetroHavenObjectOffset(const Object &object)
+{
+	if (!TavernOffsetsActive) return { 0, 0 };
+	const ptrdiff_t index = &object - &Objects[0];
+	if (index < 0 || index >= MAXOBJECTS) return { 0, 0 };
+	return TavernObjectOffset[static_cast<size_t>(index)];
+}
+
+bool RetroHavenVoidActive()
+{
+	return TavernVoidActive;
+}
+
+bool RetroHavenViewInterior()
+{
+	return ViewActive && Here() != nullptr;
+}
+
+bool RetroHavenViewLit()
+{
+	return ViewLit && RetroHavenViewInterior();
+}
+
+bool RetroHavenEdgeBlocks(Point from, Point to)
+{
+	if (!EdgesActive) return false;
+	const int dx = to.x - from.x, dy = to.y - from.y;
+	if (std::abs(dx) > 1 || std::abs(dy) > 1) return false;
+	// West and north tiles of the pair: the lines between them are theirs.
+	const int x = std::min(from.x, to.x), y = std::min(from.y, to.y);
+	if (dy == 0) return dx != 0 && EdgeLine(x, y, 1);
+	if (dx == 0) return EdgeLine(x, y, 2);
+	// A diagonal step cuts the corner of the four tiles: no line may touch it.
+	return EdgeLine(x, y, 1) || EdgeLine(x, y + 1, 1) || EdgeLine(x, y, 2) || EdgeLine(x + 1, y, 2);
+}
+
+bool RetroHavenVoidTile(Point tile)
+{
+	return TavernVoidActive && tile.x >= 0 && tile.y >= 0 && tile.x < MAXDUNX && tile.y < MAXDUNY && TavernVoid[tile.x][tile.y];
+}
+
+void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget)
+{
+	if (TavernFloorDecor.empty() || Here() == nullptr) return;
+	const uint32_t tick = SDL_GetTicks() / 50; // 20 steps a second, like the game ticks
+	for (const FloorDecor &decor : TavernFloorDecor) {
+		// Screen position of the tile from the first tile of the view: one
+		// step in x = (+32, +16), one step in y = (-32, +16).
+		const int dx = decor.at.x - firstTile.x, dy = decor.at.y - firstTile.y;
+		const Point target = firstTarget + Displacement { (dx - dy) * (TILE_WIDTH / 2), (dx + dy) * (TILE_HEIGHT / 2) };
+		const ClxSprite sprite = decor.sprites[decor.frames > 1 ? (tick / static_cast<uint32_t>(decor.delay)) % static_cast<uint32_t>(decor.frames) : 0];
+		const Point position = target + Displacement { -CalculateWidth2(decor.width), 0 } + decor.offset;
+		if (position.x + decor.width < 0 || position.x >= out.w() || position.y < 0 || position.y - static_cast<int>(sprite.height()) >= out.h()) continue;
+		const uint8_t light = dLight[decor.at.x][decor.at.y];
+		if (light >= LightsMax) continue;
+		if (decor.lit)
+			ClxDrawTRN(out, position, sprite, LightTables[light].data());
+		else
+			ClxDraw(out, position, sprite);
+	}
+}
+
+void RetroHavenInteriorTiles()
+{
+	TavernOwnTiles = false;
+	// Every level load: no decor and no void until an interior places its own.
+	TavernFloorDecor.clear();
+	TavernVoidActive = false;
+	ViewActive = false;
+	ViewLit = false;
+	FlameFrame.clear();
+	if (EdgesActive) {
+		for (auto &column : EdgeLines) column.fill(0);
+		EdgesActive = false;
+	}
+	TavernObjectOffset.fill(Displacement { 0, 0 });
+	TavernOffsetsActive = false;
+	const InteriorLayout *room = Here();
+	if (room == nullptr || leveltype != DTYPE_CATHEDRAL || pDungeonCels == nullptr) return;
+	const InteriorLayout &layout = *room;
+	if (layout.tiles.empty()) return;
+	const std::string celPath = layout.tiles + ".cel";
+	const std::string minPath = layout.tiles + ".min";
+	if (!FindAsset(celPath).ok() || !FindAsset(minPath).ok()) {
+		RetroCoreLogInfo("Haven: tavern tiles missing (" + layout.tiles + "), the cathedral's are kept.");
+		return;
+	}
+	try {
+		size_t ownSize = 0, patchSize = 0;
+		const std::unique_ptr<std::byte[]> own = LoadFileInMem<std::byte>(celPath.c_str(), &ownSize);
+		const std::unique_ptr<std::byte[]> patch = LoadFileInMem<std::byte>(minPath.c_str(), &patchSize);
+		if (own == nullptr || patch == nullptr || ownSize < 8 || patchSize < 10) throw std::runtime_error("short files");
+		// Patch: "NPTM", version 1, blocks per piece (10), count, then per piece
+		// its number and its blocks in the .MIN order. A frame number with bit
+		// 0x800 is ours (1-based in <tiles>.cel); below, the cathedral's.
+		if (std::memcmp(patch.get(), "NPTM", 4) != 0 || ReadLe16(patch.get() + 4) != 1) throw std::runtime_error("not a tile patch");
+		const size_t blocks = ReadLe16(patch.get() + 6);
+		const size_t count = ReadLe16(patch.get() + 8);
+		if (blocks != static_cast<size_t>(MicroTileLen) || patchSize != 10 + count * (blocks + 1) * 2) throw std::runtime_error("patch size");
+		// Joined frame table: the cathedral's frames, then ours.
+		const std::byte *base = pDungeonCels.get();
+		const uint32_t baseCount = ReadLe32(base);
+		const uint32_t baseEnd = ReadLe32(base + 4 * (baseCount + 1));
+		const uint32_t ownCount = ReadLe32(own.get());
+		if (ownCount == 0 || ownSize < 4 * (ownCount + 2)) throw std::runtime_error("empty tile file");
+		const uint32_t ownEnd = ReadLe32(own.get() + 4 * (ownCount + 1));
+		if (ownEnd > ownSize || baseCount + ownCount > 0x0FFF) throw std::runtime_error("too many frames");
+		const uint32_t baseHead = 4 * (baseCount + 2), ownHead = 4 * (ownCount + 2);
+		const uint32_t total = baseCount + ownCount, head = 4 * (total + 2);
+		const size_t size = head + (baseEnd - baseHead) + (ownEnd - ownHead);
+		std::unique_ptr<std::byte[]> joined { new std::byte[size] };
+		WriteLe32(joined.get(), total);
+		for (uint32_t i = 0; i <= baseCount; i++)
+			WriteLe32(joined.get() + 4 * (i + 1), ReadLe32(base + 4 * (i + 1)) - baseHead + head);
+		const uint32_t ownShift = head + (baseEnd - baseHead);
+		for (uint32_t i = 1; i <= ownCount; i++)
+			WriteLe32(joined.get() + 4 * (baseCount + 1 + i), ReadLe32(own.get() + 4 * (i + 1)) - ownHead + ownShift);
+		std::memcpy(joined.get() + head, base + baseHead, baseEnd - baseHead);
+		std::memcpy(joined.get() + ownShift, own.get() + ownHead, ownEnd - ownHead);
+		// Pieces redrawn: same numbering as the cathedral (map, solidity, automap unchanged).
+		std::vector<std::pair<uint16_t, MICROS>> pieces;
+		pieces.reserve(count);
+		const std::byte *entry = patch.get() + 10;
+		for (size_t n = 0; n < count; n++, entry += (blocks + 1) * 2) {
+			const uint16_t piece = ReadLe16(entry);
+			if (piece >= MAXTILES) throw std::runtime_error("piece out of range");
+			MICROS micros = DPieceMicros[piece];
+			for (size_t block = 0; block < blocks; block++) {
+				uint16_t value = ReadLe16(entry + 2 * (1 + blocks - 2 + (block & 1) - (block & 0xE)));
+				if ((value & 0x0800) != 0) {
+					const uint32_t frame = value & 0x07FF;
+					if (frame == 0 || frame > ownCount) throw std::runtime_error("frame out of range");
+					value = static_cast<uint16_t>((value & 0xF000) | (baseCount + frame));
+				} else if ((value & 0x0FFF) > baseCount) {
+					throw std::runtime_error("cathedral frame out of range");
+				}
+				micros.mt[block] = LevelCelBlock { value };
+			}
+			pieces.emplace_back(piece, micros);
+		}
+		// Every check passed: frames and pieces change together.
+		pDungeonCels = std::move(joined);
+		for (const auto &[piece, micros] : pieces) DPieceMicros[piece] = micros;
+		TavernOwnTiles = true;
+		RetroCoreLogInfo("Haven: tavern tiles loaded (" + std::to_string(ownCount) + " frames, " + std::to_string(pieces.size()) + " pieces).");
+	} catch (const std::exception &e) {
+		// Nothing is written before every check passed: a refused file leaves the cathedral's.
+		RetroCoreLogInfo(std::string("Haven: tavern tiles refused: ") + e.what());
+	}
+}
+
+void RetroHavenLoadInterior()
+{
+	const int index = InteriorIndex(setlvlnum);
+	if (index < 0 || !ReadInterior(static_cast<size_t>(index)).ok)
+		RetroCoreFatal("NelfePlay haven: the map of this interior is missing from the assets.");
+	const InteriorLayout &layout = Interiors[index];
+	const std::string name = InteriorDefs[index].id;
+	// Rebuilt at every visit. From one interior to another (tavern <-> upstairs),
+	// StartNewLvl has already set setlvlnum to the new one when the level being
+	// left is saved: that save is filed under the new number and marks it as
+	// visited, and LoadGameLevel would then load the objects of the room left.
+	if (MyPlayer != nullptr) MyPlayer->_pSLvlVisited[setlvlnum] = false;
+	setlvltype = DTYPE_CATHEDRAL;
+	// The hero appears at the spawn of the room, or in front of the door he
+	// came back through (the tavern stairs, from the upstairs rooms).
+	LoadL1Dungeon(layout.map.c_str(), InteriorSpawn.value_or(layout.spawn));
+	InteriorSpawn.reset();
+	// Our tiles are painted in their own palette; without them (missing or
+	// refused files) the cathedral's blocks keep the room's usual palette.
+	// Every entry (stairs, portal, return from a save) goes through here.
+	const std::string &palette = TavernOwnTiles && !layout.tilesPalette.empty() ? layout.tilesPalette : layout.palette;
+	if (palette.empty() || HeadlessMode)
+		LoadRndLvlPal(DTYPE_CATHEDRAL);
+	else
+		LoadPalette(palette.c_str());
+	if (!HeadlessMode) RetroCoreLogInfo("Haven: " + name + " palette: " + (palette.empty() ? std::string("random cathedral") : palette) + ".");
+	// The exits (vestibule, stairs) lead back to the parent place.
+	numtrigs = 0;
+	for (const Point exit : layout.exits) {
+		trigs[numtrigs].position = exit;
+		trigs[numtrigs]._tmsg = WM_DIABRTNLVL;
+		trigs[numtrigs]._tlvl = 0;
+		numtrigs++;
+	}
+	trigflag = false;
+	// A generated view: each tile of the room shows its own piece (the view cut
+	// by the lab), every other tile is void. Only with our tiles loaded (their
+	// pieces carry the view); without them the room stays black.
+	const bool view = !layout.view.empty() && TavernOwnTiles;
+	if (!layout.view.empty() && !view) RetroCoreLogInfo("Haven: " + name + " view without its tiles, the room stays empty.");
+	if (view) {
+		for (auto &column : TavernVoid) column.fill(true);
+		for (const InteriorLayout::ViewPiece &tile : layout.view) {
+			dPiece[tile.at.x][tile.at.y] = tile.piece;
+			SOLData[tile.piece] = tile.solid ? (TileProperties::Solid | TileProperties::BlockLight | TileProperties::BlockMissile) : TileProperties::None;
+			dSpecial[tile.at.x][tile.at.y] = 0;
+			TavernVoid[tile.at.x][tile.at.y] = false;
+		}
+		TavernVoidActive = true;
+		ViewActive = true;
+		// The pieces of a flame block like the tile they replace.
+		for (const InteriorLayout::Flame &flame : layout.flames)
+			for (const auto &frame : flame.frames)
+				for (size_t k = 0; k < frame.size(); k++)
+					SOLData[frame[k]] = SOLData[dPiece[flame.tiles[k].x][flame.tiles[k].y]];
+		FlameFrame.assign(layout.flames.size(), -1);
+	}
+	// Partitions and railings stand on the lines of the grid, between two
+	// walkable tiles: they block there (RetroHavenEdgeBlocks).
+	for (const auto &[tile, bit] : layout.edges)
+		EdgeLines[tile.x][tile.y] |= bit;
+	EdgesActive = !layout.edges.empty();
+	// Furniture is made of native objects: none can be selected, opened,
+	// broken or trapped here. In a view, the objects of the map are the
+	// dynamic ones of the plan (barrels, buckets): they stay breakable, never
+	// trapped, and hold nothing (no item, no skeleton: BreakBarrel).
+	for (int i = 0; i < ActiveObjectCount; i++) {
+		Object &object = Objects[ActiveObjects[i]];
+		object._oTrapFlag = false;
+		if (view && object._oBreak == 1) {
+			object._oVar2 = 5;
+			continue;
+		}
+		object._oSelFlag = 0;
+		if (object._oBreak == 1) object._oBreak = 0;
+	}
+	// A lit room: an even ambient light everywhere, like the town.
+	for (int x = 0; x < MAXDUNX; x++) {
+		for (int y = 0; y < MAXDUNY; y++) {
+			dLight[x][y] = static_cast<uint8_t>(layout.ambientLight);
+			dFlags[x][y] |= DungeonFlag::Lit;
+		}
+	}
+	// A view that lights its tiles: the light of each tile drawn from the
+	// view (heroes, folk and objects only; the view is drawn as painted).
+	if (view) {
+		for (const InteriorLayout::ViewPiece &tile : layout.view) {
+			if (tile.light == 255) continue;
+			dLight[tile.at.x][tile.at.y] = tile.light;
+			ViewLit = true;
+		}
+		if (ViewLit) ViewLightTables();
+	}
+	if (!view) MarkVoid(layout.voidMegatiles);
+	LoadTavernFolk(layout.folk);
+	PlaceTavernFurniture(layout.furniture);
+	RetroCoreLogInfo("Haven: " + name + " loaded (" + std::to_string(ActiveObjectCount) + " objects, " + std::to_string(numtrigs) + " exits, "
+	    + std::to_string(TavernFolk.size()) + " folk).");
+}
+
+bool RetroHavenInteriorAction()
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr || MyPlayer == nullptr) return false;
+	const Point hero = MyPlayer->position.tile;
+	if (H.seated) {
+		// From a seat, the action speaks to a nearby ghost, then to the tavern
+		// folk across the table or the counter, or stands up.
+		if (RetroHavenInteract(99)) return true;
+		if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
+			StartStore(npc->talk);
+			return true;
+		}
+		ReleaseSeat();
+		InitDiabloMsg("You stand up.");
+		return true;
+	}
+	int bestTable = -1, bestSeat = 0, bestDistance = 99;
+	bool takenNearby = false;
+	for (size_t t = 0; t < room->tables.size(); t++) {
+		for (size_t s = 0; s < room->tables[t].seats.size(); s++) {
+			const int distance = TileDistance(hero, room->tables[t].seats[s]);
+			if (distance > 2 || distance >= bestDistance) continue;
+			if (SeatTaken(*room, static_cast<int>(t), static_cast<int>(s) + 1)) {
+				takenNearby = true;
+				continue;
+			}
+			bestTable = static_cast<int>(t);
+			bestSeat = static_cast<int>(s) + 1;
+			bestDistance = distance;
+		}
+	}
+	// A seat at hand first, then the tavern folk next to the hero (their own
+	// talk menu), then a ghost within 2 tiles, then a seat 2 tiles away.
+	if (bestTable >= 0 && bestDistance <= 1) {
+		Sit(*room, bestTable, bestSeat);
+		return true;
+	}
+	if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
+		MyPlayer->_pdir = GetDirection(hero, npc->tile);
+		StartStore(npc->talk);
+		return true;
+	}
+	if (RetroHavenInteract(99)) return true;
+	if (bestTable >= 0) {
+		Sit(*room, bestTable, bestSeat);
+		return true;
+	}
+	if (takenNearby) InitDiabloMsg("This seat is taken.");
+	return true;
 }
 
 } // namespace devilution

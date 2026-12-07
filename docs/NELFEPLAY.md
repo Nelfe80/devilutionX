@@ -298,6 +298,235 @@ jamais en MULTIPLAYER ni en Hellfire) :
   du contenu persistant, puis `start_level`. Plan : un octet de plus,
   l'étage de départ (0 : la ville).
 
+### Taverne du Soleil Levant (havre, branche `feat/taverne`)
+
+Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
+(`setlevel` `SL_NELFE_TAVERN`, après `SL_LAST` qui ne change pas :
+`LoadL1Dungeon` sur un DUN de nos assets, tuiles de la cathédrale).
+
+- Assets : `nelfeplay/rising_sun_tavern.json` (disposition : `map`, `spawn`,
+  `exits`, `town_door`, `town_return`, `ambient_light`, `palette` (fixe ; vide = au
+  hasard comme la cathédrale), `tables` avec leurs
+  `seats`, `folk`) et la carte qu'il nomme (`nelfeplay/rising_sun_ground.dun`,
+  la salle commune). Sans ces fichiers, la porte reste fermée.
+- Entrée : la case devant la porte d'Ogden à Tristram (`town_door`), une porte
+  du havre (voir « Intérieurs du havre »). Sortie : le bas du vestibule
+  sud (`exits`), retour devant la porte (`town_return`).
+- Aucun monstre, objet au sol, quête ni combat : pas de monstre dans le DUN, ni
+  peuplement (niveau fixe) ; attaques refusées, sorts et parchemins selon les
+  règles de la ville, rien ne se pose au sol ; les meubles sont des objets
+  natifs rendus inertes (ni sélection, ni casse, ni piège). Le niveau est
+  reconstruit à chaque visite. Les héros y ont l'allure de la ville.
+- Places invisibles : le bouton d'action près d'une place libre (1 case, puis
+  2) y conduit le héros, qui s'assoit face à la table. `me.json` porte
+  `"place":"town"|"tavern"` et, place réservée ou prise, `"table"`, `"seat"`,
+  `"seated"`. Assis, l'action parle à un fantôme proche ou à un habitant, sinon
+  le héros se lève ; quitter la case libère la place.
+- Fantômes : champ facultatif `"place"` dans `ghosts.json` (absent = ville) ;
+  seuls ceux du lieu du héros sont dessinés. `table`, `seat`, `seated`
+  facultatifs : une place d'un fantôme est occupée.
+- Habitants (`folk` : `ogden`, `gillian`, `farnham`) : leurs sprites de la
+  ville, immobiles, et leur menu natif (`StartStore`), à 3 cases au plus.
+- Export du héros dans la taverne : `hero.out` le place en ville devant la
+  porte (jamais dans un niveau fixe).
+- Musique : celle de Tristram.
+- Graphismes propres à la taverne (facultatifs, jamais à la place de ceux de la
+  cathédrale, qui restent lus dans le `DIABDAT.MPQ` du joueur) :
+  - `"tiles": "nelfeplay\\tavern\\tiles"` : `tiles.cel` (blocs neufs, format des
+    CEL de niveau) et `tiles.min` (en-tête `NPTM`, version 1, blocs par pilier
+    (10), nombre de piliers ; puis par pilier son numéro et ses 10 blocs dans
+    l'ordre du `.MIN`, un numéro d'image avec le bit `0x800` désignant un bloc de
+    `tiles.cel`). Joints après `LoadLvlGFX` dans la taverne seulement
+    (`RetroHavenTavernTiles`) ; mêmes numéros de piliers (carte, solidité, carte
+    automatique inchangées) ; un fichier refusé ne change rien.
+  - `"tiles_palette": "nelfeplay\\tavern\\tavern.pal"` : palette dans laquelle
+    nos tuiles et nos meubles sont peints (768 octets RVB ; indices 0-127 propres
+    à la taverne, 128-255 identiques à ceux du jeu : héros, objets, interface,
+    habitants). Prise à chaque entrée dans la taverne (escalier, porte, retour
+    d'une sauvegarde) SEULEMENT si nos tuiles ont été jointes ; sinon `palette`
+    (les blocs de la cathédrale gardent la leur). La ville et les autres niveaux
+    ne la voient jamais.
+  - `"furniture": [{"at":[x,y], "sprite":"nelfeplay\\tavern\\objects\\<id>",
+    "width":96, "frames":1, "delay":1, "frame":1, "solid":-1|0|1, "pre":0|1,
+    "lit":-1|0|1, "blocks":[[dx,dy],...]}]` : habille l'objet natif posé sur la
+    case `at` par la carte (le porteur garde sa lumière) : notre sprite, notre
+    animation, notre solidité, dessiné sous le héros (`pre`), cases prises en
+    plus (`blocks`, derrière l'ancre).
+- Meubles posés librement et décor de sol (mécanisme générique d'un intérieur
+  décrit par une disposition, `PlaceTavernFurniture`) :
+  - une entrée de `furniture` dont la case `at` n'a pas d'objet de la carte
+    devient un OBJET LIBRE : même tenue des emplacements qu'`AddObject`, type
+    `OBJ_SKPILE` (aucun code n'agit sur lui), jamais sélectionné, ouvert,
+    cassé ni piégé ; tout son aspect et sa conduite viennent de l'entrée
+    (`sprite` obligatoire hors mode sans écran, `solid` 1 par défaut, `pre`,
+    `lit`, `blocks`, animation). Une case déjà prise (objet ou case en plus
+    d'un autre meuble) refuse le meuble (journal « furniture refused ») ; au
+    plus 127 objets dans le niveau (`MAXOBJECTS`).
+  - `"light": 1..15` : lumière fixe à la case (rayon du moteur), cuite avec la
+    lumière ambiante au chargement (`DoLighting` avant `SavePreLighting`) ; une
+    entrée sans `sprite` avec `"layer":"floor"` est une lumière seule.
+  - `"layer": "floor"` : DÉCOR DE SOL (tapis), sans objet ni case prise ; dessiné
+    après tout le sol et avant les murs, objets et héros
+    (`RetroHavenDrawFloorDecor`, appelé à la fin du passage du sol de
+    `scrollrt.cpp`) : les héros marchent toujours dessus. Lumière de sa case,
+    sauf `"lit":0`. Un tapis de plusieurs cases = une entrée par case, ou un
+    sprite plus large (`width`), ancré comme un objet.
+  - `"offset": [dx, dy]` : décalage en pixels (de -96 à 96) du DESSIN seulement
+    (objet ou décor de sol) ; la case, les cases prises en plus, la solidité
+    et la lumière ne bougent pas. Sert aux accroches murales : une lanterne,
+    des herbes ou une bannière se posent sur la CASE DE MUR (la case de sol
+    devant reste libre pour un meuble) et leur dessin est avancé d'une case
+    vers la pièce (`[-32, 16]` au mur nord, `[32, 16]` au mur ouest), puis
+    remonté à sa hauteur d'accroche. Tenu par objet (`TavernObjectOffset`,
+    remis à zéro à chaque chargement de niveau) et appliqué dans `DrawObject`
+    (`RetroHavenObjectOffset`) ; zéro hors des intérieurs.
+  - Murs de devant COUPÉS dans les intérieurs : le moteur dessine en
+    transparence tramée (`TransList`) les murs sud et est de la pièce où se
+    tient le héros ; ces murs sont dessinés APRÈS les objets de la rangée qui
+    les touche, et la trame cachait une moitié des meubles posés contre eux
+    (objets « coupés »). Dans un intérieur NelfePlay (`RetroHavenInInterior`),
+    `DrawCell` de `scrollrt.cpp` ne dessine plus d'un mur de DEVANT (mur
+    transparent dont une case de sol de la pièce active est au nord, à
+    l'ouest ou au nord-ouest, `RetroHavenFrontWall`) que sa base (le premier
+    étage de micro-tuiles, au ras du sol), et cette base est dessinée AVEC LE
+    SOL (passage `DrawFloor`), avant tout objet : le bas d'un meuble qui
+    déborde sur la case du mur n'est plus recouvert. Coupe de maison de
+    poupée, les meubles restent entiers.
+    Les murs du FOND y sont dessinés pleins, sans trame, et EUX AUSSI avec
+    le sol (`DrawCell` appelé dans le passage du sol, qui couvre alors les
+    `MicroTileLen` rangées sous la vue ; `DrawDungeon` ne redessine aucun
+    mur) : un meuble posé sur la case d'un mur du fond n'est jamais
+    recouvert par le pilier voisin dessiné après lui. Ville et donjons
+    inchangés.
+  - PIED DES MURS (mesuré au banc le 06/12) : le plan d'un mur du fond est
+    au bord ARRIÈRE de sa case (la case du mur montre du plancher devant le
+    mur). Un meuble adossé se pose donc sur la case du mur (la case de sol
+    devant reste libre), son dos au bord arrière de cette case ; posé sur la
+    première rangée de sol, il reste à une case du mur.
+  - `"void": [22]` : mégatuiles de la carte qui sont l'EXTÉRIEUR de la salle
+    (le remplissage autour) : dessinées en noir comme le dehors de la carte,
+    rien n'y est dessiné (`RetroHavenVoidTile`, crochets de `DrawFloor` et
+    `DrawDungeon`). Sans la clé : aucun changement.
+  - `"view": [[x, y, pilier, solide], ...]` (branche `feat/interieurs-vue`) :
+    salle à VUE GÉNÉRÉE, une image de la salle entière découpée par le labo en
+    un pilier par case (64 x 160, dix blocs), rangés dans `"tiles"` (patch NPTM
+    à numéros de piliers NEUFS, 1000 et plus, jamais ceux de la cathédrale).
+    Chaque case listée montre son pilier et bloque si `solide` vaut 1 ; toute
+    autre case est vide (noire). Une salle à vue est dessinée « sol et
+    feuillage » pour TOUTES ses cases, solides ou non : les deux blocs du bas
+    (losange entier de la case et pied de ce qui y pose) avec le sol, le reste
+    (feuillage du bas, blocs 2 à 9) juste avant les objets et les héros de la
+    case : un héros derrière un meuble haut est caché, devant lui il est
+    dessiné par-dessus. Les objets de la carte qui se cassent (tonneaux)
+    restent cassables, sans butin ni squelette ; on les casse en les
+    actionnant (pas d'attaque au havre). Sans les tuiles chargées, la salle
+    reste vide (journal « view without its tiles »). Le gabarit et l'outil de
+    découpe sont des outils de labo, hors de ce dépôt.
+  - `"edges": [[x, y, côté], ...]` (branche `feat/interieurs-vue`) : murs
+    posés sur les LIGNES de la grille (cloisons, balustrades, rampes, murs
+    intérieurs d'un plan), entre deux cases marchables ; `côté` = `"N"`,
+    `"E"`, `"S"` ou `"W"` de la case (x vers l'est, y vers le sud du plan ;
+    une ligne se donne une fois, par l'une ou l'autre de ses cases). Une
+    porte intérieure est une ligne absente. Le pas qui traverse la ligne est
+    refusé, et un pas en diagonale l'est dès qu'une de ces lignes touche le
+    coin qu'il coupe (`RetroHavenEdgeBlocks`) ; le demandent le pas du héros
+    (`PlrDirOK`), la manette (`IsPathBlocked` : jamais de contournement),
+    le calcul des chemins (`path_solid_pieces` et la case d'arrivée de
+    `GetPath` : clic, marche vers une place, un objet ou un déclencheur) et
+    les monstres (`IsRelativeMoveOK`). Table remise à zéro à chaque
+    chargement de niveau ; sans la clé, rien ne change. Le labo la tire du
+    plan revu (tous les segments de murs sauf les portes).
+  - Lumière d'une salle à vue (branche `feat/interieurs-vue`) : 5e valeur
+    facultative de `"view"`, `[x, y, pilier, solide, lumière]`, niveau 0
+    (clair) à 14 (sombre) tiré par le labo de la luminosité PEINTE de la case.
+    La vue reste dessinée telle que peinte (table de lumière 0 pour ses
+    blocs, `DrawCell` et `DrawFloor`) ; le héros (sans sa lumière propre ni
+    l'éclaircissement natif de 5 niveaux), les fantômes, les habitants et les
+    objets prennent la lumière de leur case. Les tables de lumière du jeu
+    suivent les rampes de 16 couleurs de ses palettes : dans une salle éclairée
+    par sa vue, elles sont refaites d'après la palette de la salle (couleur la
+    plus proche de la couleur assombrie ; sans cela un tonneau devenait noir).
+  - `"flames": [{"id", "fps", "glow", "at": [x, y], "tiles": [[x, y], ...],
+    "frames": [[pilier, ...], ...]}]` : boucle d'une flamme peinte dans la vue.
+    Chaque image donne le pilier de chaque case de `tiles` (la vue repeinte à
+    la fenêtre de la flamme, redécoupée par le labo : seules les cases dont un
+    pixel change ont des piliers neufs) ; le cœur les échange à `fps` images
+    par seconde (`UpdateViewLight`, à chaque image du jeu), donc dans l'ordre
+    de dessin de la case : un héros devant la cheminée la cache. Autour de
+    `at`, dans un rayon de `glow` cases, la lumière des cases respire d'un
+    niveau avec la boucle. Les piliers d'une flamme bloquent comme la case
+    qu'ils remplacent.
+  - Remis à zéro à chaque chargement de niveau (`RetroHavenTavernTiles`) :
+    la ville et les donjons ne voient jamais ni décor de sol ni vide.
+  - Hors périmètre : une sauvegarde native relue DANS la taverne rendrait aux
+    objets l'aspect de leur type (le niveau est reconstruit à chaque visite et
+    le havre n'a ni état RetroArch ni sauvegarde dans la taverne).
+
+### Intérieurs du havre : taverne, étage, maisons (branche `feat/maisons`)
+
+La taverne est devenue un cas d'une table d'intérieurs (`InteriorDefs` de
+`retro_haven.cpp`), un niveau fixe chacun, après `SL_NELFE_TAVERN` :
+`SL_NELFE_UPSTAIRS` (étage de la taverne), `SL_NELFE_FORGE` (forge de
+Griswold), `SL_NELFE_HEALER` (maison de Pepin), `SL_NELFE_WITCH` (cabane
+d'Adria), `SL_NELFE_GILLIAN` (maison de Gillian) ; `IsNelfeInterior()` les
+reconnaît tous (musique de Tristram, image de chargement de la ville, règles
+de la ville, allure de la ville, aucun combat).
+
+| id (`place`) | disposition | porte (dans le lieu parent) | retour |
+|---|---|---|---|
+| `tavern` | `nelfeplay/rising_sun_tavern.json` | ville 54,62 | 54,63 |
+| `upstairs` | `nelfeplay/rising_sun_upstairs.json` | taverne 48,20 (haut de l'escalier) | 49,23 |
+| `forge` | `nelfeplay/griswold_forge.json` | ville 64,64 | 65,65 |
+| `healer` | `nelfeplay/pepin_house.json` | ville 56,79 | 57,80 |
+| `witch` | `nelfeplay/adria_shack.json` | ville 80,18 | 81,19 |
+| `gillian` | `nelfeplay/gillian_house.json` | ville 43,65 | 44,66 |
+| `cellar` | `nelfeplay/rising_sun_cellar.json` | taverne (déclencheur de l'escalier de service) | case de la taverne devant lui |
+
+- Cellier (`SL_NELFE_CELLAR`, 15 dans `dungeon` de la télémétrie, branche
+  `feat/interieurs-vue`) : troisième niveau de la taverne, ajouté APRÈS
+  Gillian (les numéros d'avant ne changent pas). Taverne à vue générée en trois
+  niveaux : la salle (`tavern`, parent la ville), l'étage (`upstairs`) et le
+  cellier (`cellar`), tous deux de parent `tavern` ; la `door` de chacun est le
+  déclencheur de son escalier DANS la salle, son `return` la case d'arrivée
+  dans la salle, son `spawn` la case d'arrivée chez lui, et ses `exits` le
+  déclencheur de son propre escalier (cases du plan revu : salle H4 -> étage
+  H2, étage H3 -> salle G4, salle B7 -> cellier D7, cellier C7 -> salle A7,
+  porte G6 de la salle -> ville). Avec une `view`, les `tables` de la taverne
+  ne sont plus obligatoires (places à refaire d'après le plan).
+- Disposition : les clés de la taverne, plus `parent` (`"town"` par défaut, ou
+  l'id d'un autre intérieur : l'étage a pour parent la taverne), `door` et
+  `return` (cases du lieu parent ; la taverne garde `town_door` et
+  `town_return`), `talk` (menu de magasin qui propose d'entrer : `smith`,
+  `healer`, `witch`, `barmaid`). Les `tables` ne sont obligatoires que pour la
+  taverne. Meubles, `light`, `layer`, `void` : le mécanisme de la taverne
+  ci-dessus vaut pour tout intérieur (décor de sol et vide remis à zéro à
+  chaque niveau). Les maisons et l'étage n'ont aucun porteur dans leur carte :
+  tous leurs meubles sont des objets libres, leurs tapis des décors de sol
+  (un morceau par case) et la mégatuile 22 leur vide.
+- Portes : ce ne sont plus des déclencheurs du niveau (la ville en a déjà
+  jusqu'à 6 sur 7) : `RetroHavenCheckDoors`, appelé en tête de `CheckTriggers`
+  en havre, fait entrer le héros debout sur la porte d'un intérieur du lieu où
+  il est. Un menu de magasin ou un texte de quête ouvert pendant qu'il s'y tient
+  (il est venu parler au personnage voisin) retient la porte jusqu'à ce qu'il
+  en sorte.
+- Sorties (`exits`, déclencheurs du niveau) : retour au lieu parent devant la
+  porte ; d'un intérieur à un autre (étage vers taverne), le héros apparaît sur
+  le `return` de l'intérieur quitté au lieu du `spawn` du parent.
+- Menus des personnages : en ville seulement, et si la maison est ouverte, une
+  ligne « Enter the forge » (Griswold), « Enter the house » (Pepin), « Enter
+  the shack » (Adria), « Enter her house » (Gillian) ; le menu se ferme et le
+  héros entre ; le personnage reste dehors et son commerce ne change pas. Textes
+  en anglais, à traduire.
+- Export du héros dans un intérieur : en ville devant la porte de la maison qui
+  le contient (pour l'étage, celle de la taverne).
+- Maisons (07/12) : plan d'origine de Tristram (forme, cloisons, porte, meubles
+  clés), réduit de moitié sur chaque axe à la demande du user. Plancher en
+  cases (une salle de cathédrale a toujours un nombre impair de cases par
+  axe) : forge 9 x 5 et cour 4 x 2 au sud (porte au fond de la cour), Pepin
+  5 x 5 (porte à l'est en bas), Gillian 7 x 5 (porte à l'est en haut), Adria
+  cabane 5 x 5 ouverte à l'est sur une cour sans mur de 2 x 8 (entrée au bas
+  de la cour). Les portes en ville et les retours ne changent pas.
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les

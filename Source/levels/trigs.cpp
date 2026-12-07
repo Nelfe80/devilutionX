@@ -879,9 +879,18 @@ void CheckTriggers()
 	// NelfePlay haven: every way down is a closed portal. The launcher reads
 	// portal.json and may send the hero's group there; the hero stays in town.
 	if (RetroHavenActive()) {
+		// The doors of the interiors (tavern, its upstairs, the houses) are
+		// real ways, not portals; they are not triggers of the level.
+		if (RetroHavenCheckDoors())
+			return;
 		for (int i = 0; i < numtrigs; i++) {
 			if (myPlayer.position.tile != trigs[i].position)
 				continue;
+			// The exits of an interior lead back to where its door is.
+			if (trigs[i]._tmsg == WM_DIABRTNLVL && RetroHavenInInterior()) {
+				RetroHavenLeaveInterior();
+				return;
+			}
 			Point back = myPlayer.position.tile;
 			int level = 1;
 			if (trigs[i]._tmsg == WM_DIABTOWNWARP) {

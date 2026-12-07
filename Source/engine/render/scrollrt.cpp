@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 #include "DiabloUI/ui_flags.hpp"
 #include "automap.h"
@@ -392,6 +393,15 @@ void DrawPlayer(const Surface &out, const Player &player, Point tilePosition, Po
 	if (&player == PlayerUnderCursor)
 		ClxDrawOutlineSkipColorZero(out, 165, spriteBufferPosition, sprite);
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay generated view that lights its tiles: the hero takes the
+	// light of his tile, as painted in the view (never brightened).
+	if (&player == MyPlayer && RetroHavenViewLit()) {
+		ClxDrawLight(out, spriteBufferPosition, sprite);
+		DrawPlayerIcons(out, player, targetBufferPosition, false);
+		return;
+	}
+#endif
 	if (&player == MyPlayer && IsNoneOf(leveltype, DTYPE_NEST, DTYPE_CRYPT)) {
 		ClxDraw(out, spriteBufferPosition, sprite);
 		DrawPlayerIcons(out, player, targetBufferPosition, false);
@@ -447,7 +457,7 @@ void DrawObject(const Surface &out, const Object &objectToDraw, Point tilePositi
 {
 	const ClxSprite sprite = objectToDraw.currentSprite();
 
-	const Point screenPosition = targetBufferPosition + objectToDraw.getRenderingOffset(sprite, tilePosition);
+	const Point screenPosition = targetBufferPosition + objectToDraw.getRenderingOffset(sprite, tilePosition) + RetroHavenObjectOffset(objectToDraw);
 
 	if (&objectToDraw == ObjectUnderCursor) {
 		ClxDrawOutlineSkipColorZero(out, 194, screenPosition, sprite);
@@ -458,6 +468,28 @@ void DrawObject(const Surface &out, const Object &objectToDraw, Point tilePositi
 		ClxDraw(out, screenPosition, sprite);
 	}
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+/**
+ * NelfePlay interiors: a FRONT wall of the room the hero is in, a see-through
+ * wall whose floor lies north, west or north-west of it (the south and east
+ * sides as the camera sees them). It is cut away down to its base, drawn with
+ * the floor before any object, so the furniture standing against it (and the
+ * bottom of a sprite that overhangs the wall case) is never hidden.
+ */
+static bool RetroHavenFrontWall(Point tilePosition)
+{
+	const uint16_t levelPieceId = dPiece[tilePosition.x][tilePosition.y];
+	if (!TileHasAny(levelPieceId, TileProperties::Transparent) || !TransList[dTransVal[tilePosition.x][tilePosition.y]])
+		return false;
+	const auto openFloor = [](int x, int y) {
+		if (x < 0 || y < 0 || x >= MAXDUNX || y >= MAXDUNY) return false;
+		return !TileHasAny(dPiece[x][y], TileProperties::Solid) && TransList[dTransVal[x][y]];
+	};
+	return openFloor(tilePosition.x, tilePosition.y - 1) || openFloor(tilePosition.x - 1, tilePosition.y)
+	    || openFloor(tilePosition.x - 1, tilePosition.y - 1);
+}
+#endif
 
 static void DrawDungeon(const Surface & /*out*/, Point /*tilePosition*/, Point /*targetBufferPosition*/);
 
@@ -472,7 +504,13 @@ void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition
 	const uint16_t levelPieceId = dPiece[tilePosition.x][tilePosition.y];
 	const MICROS *pMap = &DPieceMicros[levelPieceId];
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay generated view: drawn as painted, its light is in the picture
+	// (the light of the tile is for the heroes and objects on it).
+	const uint8_t *tbl = LightTables[RetroHavenViewInterior() ? 0 : LightTableIndex].data();
+#else
 	const uint8_t *tbl = LightTables[LightTableIndex].data();
+#endif
 #ifdef _DEBUG
 	if (DebugPath && MyPlayer->IsPositionInPath(tilePosition))
 		tbl = GetPauseTRN();
@@ -483,7 +521,22 @@ void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition
 	if ((SDL_GetModState() & KMOD_ALT) != 0)
 		transparency = false;
 #endif
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay generated view: every tile is floor and foliage, solid or not.
+	const bool foliage = RetroHavenViewInterior() || !TileHasAny(levelPieceId, TileProperties::Solid);
+#else
 	const bool foliage = !TileHasAny(levelPieceId, TileProperties::Solid);
+#endif
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors: a front wall is not drawn here (its base was drawn
+	// with the floor, see RetroHavenFrontWall), and the back walls are drawn
+	// solid (no dithering): the hero never stands behind them, and the
+	// furniture hung on them stays readable.
+	if (RetroHavenInInterior()) {
+		if (RetroHavenFrontWall(tilePosition)) return;
+		transparency = false;
+	}
+#endif
 
 	const auto getFirstTileMaskLeft = [=](TileType tile) -> MaskType {
 		if (transparency) {
@@ -584,7 +637,12 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 {
 	LightTableIndex = dLight[tilePosition.x][tilePosition.y];
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay generated view: drawn as painted (see DrawCell).
+	const uint8_t *tbl = LightTables[RetroHavenViewInterior() ? 0 : LightTableIndex].data();
+#else
 	const uint8_t *tbl = LightTables[LightTableIndex].data();
+#endif
 #ifdef _DEBUG
 	if (DebugPath && MyPlayer->IsPositionInPath(tilePosition))
 		tbl = GetPauseTRN();
@@ -708,9 +766,19 @@ void DrawPlayerHelper(const Surface &out, const Player &player, Point tilePositi
 void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosition)
 {
 	assert(InDungeonBounds(tilePosition));
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors: nothing stands on the outside of the room.
+	if (RetroHavenVoidTile(tilePosition))
+		return;
+#endif
 	LightTableIndex = dLight[tilePosition.x][tilePosition.y];
 
-	DrawCell(out, tilePosition, targetBufferPosition);
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors: the walls were drawn with the floor (DrawFloor);
+	// a generated view draws the foliage of every tile here.
+	if (!RetroHavenInInterior() || RetroHavenViewInterior() || !TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid))
+#endif
+		DrawCell(out, tilePosition, targetBufferPosition);
 
 	const int8_t bDead = dCorpse[tilePosition.x][tilePosition.y];
 	const int8_t bMap = dTransVal[tilePosition.x][tilePosition.y];
@@ -807,11 +875,47 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
  */
 void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPosition, int rows, int columns)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	const Point firstTile = tilePosition;
+	const Point firstTarget = targetBufferPosition;
+	// NelfePlay interiors: the walls are drawn here, so the pass also covers the
+	// rows below the view whose pillars rise into it (as DrawTileContent does).
+	const bool interior = RetroHavenInInterior();
+	const bool view = RetroHavenViewInterior();
+	const int floorRows = rows;
+	if (interior)
+		rows += MicroTileLen;
+#endif
 	for (int i = 0; i < rows; i++) {
 		for (int j = 0; j < columns; j++) {
+#ifdef DEVILUTIONX_LIBRETRO
+			// NelfePlay interiors: the outside of the room is black, like the outside of the map.
+			if (InDungeonBounds(tilePosition) && !RetroHavenVoidTile(tilePosition)) {
+#else
 			if (InDungeonBounds(tilePosition)) {
+#endif
+#ifdef DEVILUTIONX_LIBRETRO
+				// NelfePlay interiors: every wall is drawn with the floor, before any
+				// object: the base of a cut-away front wall, and the whole of a back
+				// wall (furniture set against it, or on the wall's own case, is never
+				// covered by a wall drawn after it).
+				// A generated view: the two bottom blocks of every tile (the floor,
+				// and the foot of what stands on it) go with the floor.
+				if (view || !TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid)) {
+					if (i < floorRows)
+						DrawFloor(out, tilePosition, targetBufferPosition);
+				} else if (interior) {
+					if (RetroHavenFrontWall(tilePosition)) {
+						DrawFloor(out, tilePosition, targetBufferPosition);
+					} else {
+						LightTableIndex = dLight[tilePosition.x][tilePosition.y];
+						DrawCell(out, tilePosition, targetBufferPosition);
+					}
+				}
+#else
 				if (!TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid))
 					DrawFloor(out, tilePosition, targetBufferPosition);
+#endif
 			} else {
 				world_draw_black_tile(out, targetBufferPosition.x, targetBufferPosition.y);
 			}
@@ -834,6 +938,11 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 			targetBufferPosition.x -= TILE_WIDTH / 2;
 		}
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors: rugs and other floor decor, over the whole floor
+	// and under everything else.
+	RetroHavenDrawFloorDecor(out, firstTile, firstTarget);
+#endif
 }
 
 [[nodiscard]] DVL_ALWAYS_INLINE bool IsWall(Point position)
@@ -1058,6 +1167,15 @@ void DrawGame(const Surface &fullOut, Point position, Displacement offset)
 	DunRenderStats.clear();
 #endif
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay interiors with void tiles: nothing is drawn above the black
+	// floor of a void tile, so the view starts black (else the pixels of the
+	// previous frame, or of the loading screen, stay there).
+	if (RetroHavenVoidActive()) {
+		for (int y = 0; y < out.h(); y++)
+			std::memset(out.at(0, y), 0, static_cast<size_t>(out.w()));
+	}
+#endif
 	DrawFloor(out, position, Point {} + offset, rows, columns);
 	DrawTileContent(out, position, Point {} + offset, rows, columns);
 

@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <string>
 
+#include "engine/displacement.hpp"
 #include "engine/point.hpp"
 
 namespace devilution {
@@ -48,5 +49,66 @@ bool RetroHavenInteract(int townerDistance);
 // Renderer: ghosts standing on this tile, then their names over the view.
 void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBufferPosition);
 void RetroHavenDrawNames(const Surface &out, bool zoomed);
+
+// Interiors of the haven: the Rising Sun Tavern, its upstairs rooms and the
+// houses of Tristram (forge, healer, witch, Gillian). Each is a set level
+// (SL_NELFE_TAVERN .. SL_NELFE_LAST_INTERIOR) built from our assets: a layout
+// (nelfeplay/<name>.json) and its map (.dun), in the cathedral tileset with,
+// optionally, its own tiles, palette and furniture. Its door stands in its
+// parent place (the town, or another interior: the tavern stairs lead to the
+// upstairs), its exits lead back in front of that door. No monster, item,
+// quest or combat; ghosts whose place is the interior's id are drawn there;
+// invisible seats (A near one = sit down), exported in me.json.
+bool RetroHavenInInterior();  // the hero is in an interior of the haven
+bool RetroHavenInTavern();    // the hero is in the tavern (ground floor)
+bool RetroHavenPeaceful();    // interior: no attack, town rules for spells
+bool RetroHavenTownLike();    // town or interior: town looks of the heroes
+// CheckTriggers: the hero stands on the door of an interior of the place he
+// is in (town or interior) and is not talking: he enters. True when handled.
+bool RetroHavenCheckDoors();
+// An exit of the current interior: back to its parent place, in front of its door.
+void RetroHavenLeaveInterior();
+// Shops of Tristram: the "Enter" line of a store menu (TalkID as an int:
+// Smith, Healer, Witch, Barmaid). Shown in town when the house is open;
+// choosing it closes the menu and enters the house (the owner stays outside).
+bool RetroHavenStoreDoor(int talk);
+void RetroHavenEnterFromStore(int talk);
+// LoadSetMap of an interior: loads the map, its exits, its light, and makes
+// every object of it inert (no selection, no breaking, no trap); then places
+// the furniture of the layout (dressed map objects, free objects, floor decor).
+void RetroHavenLoadInterior();
+// LoadGameLevel, after LoadLvlGFX: in an interior, the layout's own tiles
+// (<tiles>.cel + <tiles>.min, our assets) are joined to the cathedral's and
+// redraw its pieces; nothing changes anywhere else.
+void RetroHavenInteriorTiles();
+Point RetroHavenInteriorReturn(); // town tile in front of the door (house of an interior)
+// Gamepad action in an interior: seat, folk or ghost. Always consumes the action.
+bool RetroHavenInteriorAction();
+// Renderer, interior decor of the layout (generic: any interior level built
+// from a layout). A void tile (megatile listed in "void", or outside the map)
+// is drawn black and holds nothing: the outside of the room never shows. The
+// floor decor (furniture with "layer": "floor": rugs) is drawn once the whole
+// floor is down and before any wall, object or hero: always under the heroes.
+bool RetroHavenVoidTile(Point tile);
+bool RetroHavenVoidActive(); // the level being drawn has void tiles
+// The interior shown is a generated view cut into one piece per tile (layout
+// "view"): every tile is drawn like floor and foliage (its two bottom blocks
+// with the floor, the rest just before the objects and heroes of the tile), so
+// a hero behind a tall piece of furniture is hidden and one before it is not.
+bool RetroHavenViewInterior();
+// The view lights its tiles (5th value of "view"): the hero, the folk, the
+// ghosts and the objects take the light of their tile, the view is drawn as
+// painted, and the flames of the view ("flames") play their loop.
+bool RetroHavenViewLit();
+// Walls on the lines of the grid (layout "edges": partitions, railings, inner
+// walls): true when the step from a tile to an adjacent one crosses such a
+// line, or, for a diagonal step, when one of them touches the corner it cuts.
+// Steps, paths and monsters all ask it; false outside such an interior.
+bool RetroHavenEdgeBlocks(Point from, Point to);
+void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget);
+// Drawing offset in pixels of an object of an interior (furniture "offset"):
+// zero everywhere else. Only where the sprite is drawn moves.
+struct Object;
+Displacement RetroHavenObjectOffset(const Object &object);
 
 } // namespace devilution
