@@ -91,6 +91,11 @@ bool RetroHavenInteriorAction();
 // floor is down and before any wall, object or hero: always under the heroes.
 bool RetroHavenVoidTile(Point tile);
 bool RetroHavenVoidActive(); // the level being drawn has void tiles
+// The interior shown is a generated view cut into one piece per tile (layout
+// "view"): every tile is drawn like floor and foliage (its two bottom blocks
+// with the floor, the rest just before the objects and heroes of the tile), so
+// a hero behind a tall piece of furniture is hidden and one before it is not.
+bool RetroHavenViewInterior();
 void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget);
 // Drawing offset in pixels of an object of an interior (furniture "offset"):
 // zero everywhere else. Only where the sprite is drawn moves.

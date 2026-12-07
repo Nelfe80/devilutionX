@@ -1342,7 +1342,10 @@ void CheckNewPath(Player &player, bool pmWillBeCalled)
 			break;
 		case ACTION_OPERATE:
 			if (IsPlayerAdjacentToObject(player, *object)) {
-				if (object->_oBreak == 1) {
+				if (object->_oBreak == 1 && RefusesCombat(player)) {
+					// NelfePlay haven: no attack there, a barrel is broken by a kick.
+					BreakObject(player, *object);
+				} else if (object->_oBreak == 1) {
 					d = GetDirection(player.position.tile, object->position);
 					StartAttack(player, d, pmWillBeCalled);
 				} else {

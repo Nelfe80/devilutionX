@@ -152,6 +152,16 @@ struct InteriorLayout {
 	// Megatiles of the map that are the outside of the room (the fill around
 	// it): drawn black, like the tiles outside the map. Empty: none.
 	std::vector<int> voidMegatiles;
+	// Generated view of the room (one picture cut into one piece per tile by
+	// the lab): the piece each tile shows (its own, numbered past the
+	// cathedral's, drawn from <tiles>) and whether it blocks. With a view, every
+	// tile outside it is void, and the room is drawn as floor and foliage.
+	struct ViewPiece {
+		Point at;
+		uint16_t piece;
+		bool solid;
+	};
+	std::vector<ViewPiece> view;
 	// Store menu that offers to enter (talk id of the owner standing outside:
 	// Smith, Healer, Witch, Barmaid), TalkID::None: none.
 	TalkID talk = TalkID::None;
@@ -876,6 +886,19 @@ const InteriorLayout &ReadInterior(size_t index)
 			for (const auto &item : voids->items)
 				if (item.kind == JsonValue::Number && item.number >= 1 && item.number <= 65535) layout.voidMegatiles.push_back(static_cast<int>(item.number));
 		}
+		if (const JsonValue *view = root.Get("view"); view != nullptr && view->kind == JsonValue::Array) {
+			for (const auto &item : view->items) {
+				if (item.kind != JsonValue::Array || item.items.size() < 4) continue;
+				bool numbers = true;
+				for (size_t k = 0; k < 4; k++) numbers = numbers && item.items[k].kind == JsonValue::Number;
+				if (!numbers) continue;
+				const int x = static_cast<int>(item.items[0].number), y = static_cast<int>(item.items[1].number);
+				const int piece = static_cast<int>(item.items[2].number);
+				if (x < 0 || y < 0 || x >= MAXDUNX || y >= MAXDUNY || piece < 1 || piece >= MAXTILES) throw std::runtime_error("view piece out of range");
+				layout.view.push_back({ Point { x, y }, static_cast<uint16_t>(piece), item.items[3].number != 0 });
+			}
+			if (layout.view.empty() || layout.tiles.empty()) throw std::runtime_error("view without pieces or tiles");
+		}
 		// The tavern keeps its former rule: tables are part of its layout.
 		if (layout.exits.empty() || (index == 0 && layout.tables.empty())) throw std::runtime_error("no exit or no table");
 		layout.ok = true;
@@ -1513,6 +1536,9 @@ bool TavernOffsetsActive = false;
 // Void tiles of the level (outside the room): black, nothing drawn on them.
 bool TavernVoidActive = false;
 std::array<std::array<bool, MAXDUNY>, MAXDUNX> TavernVoid {};
+// The room shown is a generated view cut into pieces (layout "view"), set by
+// RetroHavenLoadInterior once its pieces are in place.
+bool ViewActive = false;
 
 std::string TileText(Point tile)
 {
@@ -1667,6 +1693,11 @@ bool RetroHavenVoidActive()
 	return TavernVoidActive;
 }
 
+bool RetroHavenViewInterior()
+{
+	return ViewActive && Here() != nullptr;
+}
+
 bool RetroHavenVoidTile(Point tile)
 {
 	return TavernVoidActive && tile.x >= 0 && tile.y >= 0 && tile.x < MAXDUNX && tile.y < MAXDUNY && TavernVoid[tile.x][tile.y];
@@ -1699,6 +1730,7 @@ void RetroHavenInteriorTiles()
 	// Every level load: no decor and no void until an interior places its own.
 	TavernFloorDecor.clear();
 	TavernVoidActive = false;
+	ViewActive = false;
 	TavernObjectOffset.fill(Displacement { 0, 0 });
 	TavernOffsetsActive = false;
 	const InteriorLayout *room = Here();
@@ -1810,13 +1842,35 @@ void RetroHavenLoadInterior()
 		numtrigs++;
 	}
 	trigflag = false;
+	// A generated view: each tile of the room shows its own piece (the view cut
+	// by the lab), every other tile is void. Only with our tiles loaded (their
+	// pieces carry the view); without them the room stays black.
+	const bool view = !layout.view.empty() && TavernOwnTiles;
+	if (!layout.view.empty() && !view) RetroCoreLogInfo("Haven: " + name + " view without its tiles, the room stays empty.");
+	if (view) {
+		for (auto &column : TavernVoid) column.fill(true);
+		for (const InteriorLayout::ViewPiece &tile : layout.view) {
+			dPiece[tile.at.x][tile.at.y] = tile.piece;
+			SOLData[tile.piece] = tile.solid ? (TileProperties::Solid | TileProperties::BlockLight | TileProperties::BlockMissile) : TileProperties::None;
+			dSpecial[tile.at.x][tile.at.y] = 0;
+			TavernVoid[tile.at.x][tile.at.y] = false;
+		}
+		TavernVoidActive = true;
+		ViewActive = true;
+	}
 	// Furniture is made of native objects: none can be selected, opened,
-	// broken or trapped here.
+	// broken or trapped here. In a view, the objects of the map are the
+	// dynamic ones of the plan (barrels, buckets): they stay breakable, never
+	// trapped, and hold nothing (no item, no skeleton: BreakBarrel).
 	for (int i = 0; i < ActiveObjectCount; i++) {
 		Object &object = Objects[ActiveObjects[i]];
+		object._oTrapFlag = false;
+		if (view && object._oBreak == 1) {
+			object._oVar2 = 5;
+			continue;
+		}
 		object._oSelFlag = 0;
 		if (object._oBreak == 1) object._oBreak = 0;
-		object._oTrapFlag = false;
 	}
 	// A lit room: an even ambient light everywhere, like the town.
 	for (int x = 0; x < MAXDUNX; x++) {
@@ -1825,7 +1879,7 @@ void RetroHavenLoadInterior()
 			dFlags[x][y] |= DungeonFlag::Lit;
 		}
 	}
-	MarkVoid(layout.voidMegatiles);
+	if (!view) MarkVoid(layout.voidMegatiles);
 	LoadTavernFolk(layout.folk);
 	PlaceTavernFurniture(layout.furniture);
 	RetroCoreLogInfo("Haven: " + name + " loaded (" + std::to_string(ActiveObjectCount) + " objects, " + std::to_string(numtrigs) + " exits, "

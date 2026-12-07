@@ -506,7 +506,12 @@ void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition
 	if ((SDL_GetModState() & KMOD_ALT) != 0)
 		transparency = false;
 #endif
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay generated view: every tile is floor and foliage, solid or not.
+	const bool foliage = RetroHavenViewInterior() || !TileHasAny(levelPieceId, TileProperties::Solid);
+#else
 	const bool foliage = !TileHasAny(levelPieceId, TileProperties::Solid);
+#endif
 #ifdef DEVILUTIONX_LIBRETRO
 	// NelfePlay interiors: a front wall is not drawn here (its base was drawn
 	// with the floor, see RetroHavenFrontWall), and the back walls are drawn
@@ -749,8 +754,9 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
 	LightTableIndex = dLight[tilePosition.x][tilePosition.y];
 
 #ifdef DEVILUTIONX_LIBRETRO
-	// NelfePlay interiors: the walls were drawn with the floor (DrawFloor).
-	if (!RetroHavenInInterior() || !TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid))
+	// NelfePlay interiors: the walls were drawn with the floor (DrawFloor);
+	// a generated view draws the foliage of every tile here.
+	if (!RetroHavenInInterior() || RetroHavenViewInterior() || !TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid))
 #endif
 		DrawCell(out, tilePosition, targetBufferPosition);
 
@@ -855,6 +861,7 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 	// NelfePlay interiors: the walls are drawn here, so the pass also covers the
 	// rows below the view whose pillars rise into it (as DrawTileContent does).
 	const bool interior = RetroHavenInInterior();
+	const bool view = RetroHavenViewInterior();
 	const int floorRows = rows;
 	if (interior)
 		rows += MicroTileLen;
@@ -872,7 +879,9 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 				// object: the base of a cut-away front wall, and the whole of a back
 				// wall (furniture set against it, or on the wall's own case, is never
 				// covered by a wall drawn after it).
-				if (!TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid)) {
+				// A generated view: the two bottom blocks of every tile (the floor,
+				// and the foot of what stands on it) go with the floor.
+				if (view || !TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid)) {
 					if (i < floorRows)
 						DrawFloor(out, tilePosition, targetBufferPosition);
 				} else if (interior) {
