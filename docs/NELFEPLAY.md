@@ -327,6 +327,9 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
   facultatifs : une place d'un fantôme est occupée.
 - Habitants (`folk` : `ogden`, `gillian`, `farnham`) : leurs sprites de la
   ville, immobiles, et leur menu natif (`StartStore`), à 3 cases au plus.
+  `offset` [dx, dy] facultatif : décalage à l'écran en pixels (borné à 32 x 16),
+  dessiné à sa case ; Ogden [10, 5] se tient contre son comptoir au lieu du
+  centre de la case (il paraissait flotter, 08/12).
 - Export du héros dans la taverne : `hero.out` le place en ville devant la
   porte (jamais dans un niveau fixe).
 - Musique : celle de Tristram.
