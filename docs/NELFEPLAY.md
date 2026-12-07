@@ -426,6 +426,13 @@ de la ville, allure de la ville, aucun combat).
   en anglais, à traduire.
 - Export du héros dans un intérieur : en ville devant la porte de la maison qui
   le contient (pour l'étage, celle de la taverne).
+- Maisons (07/12) : plan d'origine de Tristram (forme, cloisons, porte, meubles
+  clés), réduit de moitié sur chaque axe à la demande du user. Plancher en
+  cases (une salle de cathédrale a toujours un nombre impair de cases par
+  axe) : forge 9 x 5 et cour 4 x 2 au sud (porte au fond de la cour), Pepin
+  5 x 5 (porte à l'est en bas), Gillian 7 x 5 (porte à l'est en haut), Adria
+  cabane 5 x 5 ouverte à l'est sur une cour sans mur de 2 x 8 (entrée au bas
+  de la cour). Les portes en ville et les retours ne changent pas.
 
 ## Une partie à quatre
 
