@@ -375,6 +375,21 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     (le remplissage autour) : dessinées en noir comme le dehors de la carte,
     rien n'y est dessiné (`RetroHavenVoidTile`, crochets de `DrawFloor` et
     `DrawDungeon`). Sans la clé : aucun changement.
+  - `"view": [[x, y, pilier, solide], ...]` (branche `feat/interieurs-vue`) :
+    salle à VUE GÉNÉRÉE, une image de la salle entière découpée par le labo en
+    un pilier par case (64 x 160, dix blocs), rangés dans `"tiles"` (patch NPTM
+    à numéros de piliers NEUFS, 1000 et plus, jamais ceux de la cathédrale).
+    Chaque case listée montre son pilier et bloque si `solide` vaut 1 ; toute
+    autre case est vide (noire). Une salle à vue est dessinée « sol et
+    feuillage » pour TOUTES ses cases, solides ou non : les deux blocs du bas
+    (losange entier de la case et pied de ce qui y pose) avec le sol, le reste
+    (feuillage du bas, blocs 2 à 9) juste avant les objets et les héros de la
+    case : un héros derrière un meuble haut est caché, devant lui il est
+    dessiné par-dessus. Les objets de la carte qui se cassent (tonneaux)
+    restent cassables, sans butin ni squelette ; on les casse en les
+    actionnant (pas d'attaque au havre). Sans les tuiles chargées, la salle
+    reste vide (journal « view without its tiles »). Le gabarit et l'outil de
+    découpe sont des outils de labo, hors de ce dépôt.
   - Remis à zéro à chaque chargement de niveau (`RetroHavenTavernTiles`) :
     la ville et les donjons ne voient jamais ni décor de sol ni vide.
   - Hors périmètre : une sauvegarde native relue DANS la taverne rendrait aux
