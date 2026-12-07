@@ -456,6 +456,17 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     `at`, dans un rayon de `glow` cases, la lumière des cases respire d'un
     niveau avec la boucle. Les piliers d'une flamme bloquent comme la case
     qu'ils remplacent.
+  - `"things": [{"at": [x, y], "type", "sprite", "width"}]` : objets du JEU
+    d'une salle à vue (jamais peints dans la vue) : l'objet de la carte posé
+    sur la case (tonneau `OBJ_BARREL`, DUN 118, pour un tonneau, un seau ou
+    le pot d'Adria ; petit coffre `OBJ_CHEST1`, DUN 77, pour un sac) garde
+    son type et son comportement, et prend notre sprite (`sprite` + `.cel`,
+    peint dans la palette de la salle, `width` 96) : il faut autant d'images
+    que l'objet natif (tonneau : intact puis 8 images d'éclatement ; coffre :
+    1 fermé, 2-3 ouvert, 4 fermé, 5-6 ouvert, l'ouverture ajoute 2). Le bas
+    du sprite est le bas de la case. Dans une salle à vue, un coffre de la
+    carte reste ouvrable (le sac s'ouvre et laisse tomber un objet comme un
+    petit coffre) ; un tonneau reste cassable (sans objet ni squelette).
   - Remis à zéro à chaque chargement de niveau (`RetroHavenTavernTiles`) :
     la ville et les donjons ne voient jamais ni décor de sol ni vide.
   - Hors périmètre : une sauvegarde native relue DANS la taverne rendrait aux

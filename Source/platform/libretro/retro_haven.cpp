@@ -174,6 +174,16 @@ struct InteriorLayout {
 		std::vector<std::vector<uint16_t>> frames;
 	};
 	std::vector<Flame> flames;
+	// Objects of the game in a view (barrels, buckets, pots, sacks): never
+	// painted, the object of the map keeps its type and behaviour (a barrel
+	// breaks, a sack opens like a small chest) and takes our sprite, drawn
+	// in the palette of the room with the frames of the native one.
+	struct Thing {
+		Point at;
+		std::string sprite;
+		int width;
+	};
+	std::vector<Thing> things;
 	// Lines of the grid that block (partitions, railings, inner walls; an
 	// inner door is a line left out): [x, y, side] with side N, E, S or W of
 	// the tile, kept as the line east (bit 1) or south (bit 2) of a tile.
@@ -917,6 +927,15 @@ const InteriorLayout &ReadInterior(size_t index)
 				layout.view.push_back({ Point { x, y }, static_cast<uint16_t>(piece), item.items[3].number != 0, light });
 			}
 			if (layout.view.empty() || layout.tiles.empty()) throw std::runtime_error("view without pieces or tiles");
+		}
+		if (const JsonValue *things = root.Get("things"); things != nullptr && things->kind == JsonValue::Array) {
+			for (const auto &item : things->items) {
+				InteriorLayout::Thing thing;
+				if (item.kind != JsonValue::Object || !PointFrom(item.Get("at"), thing.at)) continue;
+				thing.sprite = TextOr(item, "sprite");
+				thing.width = std::clamp(NumberOr(item, "width", 96), 64, 256);
+				if (!thing.sprite.empty()) layout.things.push_back(std::move(thing));
+			}
 		}
 		if (const JsonValue *flames = root.Get("flames"); flames != nullptr && flames->kind == JsonValue::Array) {
 			for (const auto &item : flames->items) {
@@ -1812,6 +1831,33 @@ void PlaceTavernFurniture(const std::vector<InteriorFurniture> &list)
 		    + " objects).");
 }
 
+// Objects of the game in a view: our sprite on the object of the map, which
+// keeps its type, its frames and its behaviour (needs as many frames).
+void DressThings(const std::vector<InteriorLayout::Thing> &things)
+{
+	int dressed = 0;
+	for (const InteriorLayout::Thing &thing : things) {
+		if (!InsideMap(thing.at) || HeadlessMode) continue;
+		const int id = dObject[thing.at.x][thing.at.y];
+		if (id <= 0 || Objects[id - 1].position != thing.at) {
+			RetroCoreLogInfo("Haven: no object of the map at " + TileText(thing.at) + " for " + thing.sprite + ".");
+			continue;
+		}
+		Object &object = Objects[id - 1];
+		const std::optional<ClxSpriteList> sprites = TavernSprite(thing.sprite, thing.width);
+		const uint32_t needed = std::max<uint32_t>(object._oAnimLen, object._oAnimFrame + (object.IsChest() ? 2 : 0));
+		if (!sprites || sprites->numSprites() < needed) {
+			RetroCoreLogInfo("Haven: sprite refused for the object at " + TileText(thing.at) + " (" + std::to_string(needed) + " frames needed).");
+			continue;
+		}
+		object._oAnimData.emplace(*sprites);
+		object._oAnimWidth = static_cast<uint16_t>(thing.width);
+		dressed++;
+	}
+	if (!things.empty())
+		RetroCoreLogInfo("Haven: objects of the game dressed: " + std::to_string(dressed) + " of " + std::to_string(things.size()) + ".");
+}
+
 // Void tiles: the listed megatiles of the map, and every tile outside it.
 void MarkVoid(const std::vector<int> &megatiles)
 {
@@ -2058,6 +2104,8 @@ void RetroHavenLoadInterior()
 			object._oVar2 = 5;
 			continue;
 		}
+		// A sack of the cellar is a small chest of the map: it opens.
+		if (view && object.IsChest()) continue;
 		object._oSelFlag = 0;
 		if (object._oBreak == 1) object._oBreak = 0;
 	}
@@ -2081,6 +2129,7 @@ void RetroHavenLoadInterior()
 	if (!view) MarkVoid(layout.voidMegatiles);
 	LoadTavernFolk(layout.folk);
 	PlaceTavernFurniture(layout.furniture);
+	DressThings(layout.things);
 	RetroCoreLogInfo("Haven: " + name + " loaded (" + std::to_string(ActiveObjectCount) + " objects, " + std::to_string(numtrigs) + " exits, "
 	    + std::to_string(TavernFolk.size()) + " folk).");
 }
