@@ -414,6 +414,14 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     suivent les rampes de 16 couleurs de ses palettes : dans une salle éclairée
     par sa vue, elles sont refaites d'après la palette de la salle (couleur la
     plus proche de la couleur assombrie ; sans cela un tonneau devenait noir).
+  - `"light_floor"` (0 à 14, 4 par défaut) et `"hero_light"` (0 à 15, 2 par
+    défaut) d'une salle à vue éclairée (décision du user du 08/12) : héros,
+    habitants, fantômes et objets prennent la plus forte de la lumière peinte
+    de leur case et de la lumière dynamique du jeu (halo du héros de rayon
+    `hero_light`, 0 = aucun ; sorts ; flammes de la vue devenues lumières du
+    jeu, rayon = lueur moins une case, qui respire avec la boucle), et ne sont
+    jamais plus sombres que `light_floor` (plancher appliqué dans
+    `DrawDungeon`). La salle reste dessinée telle que peinte.
   - `"flames": [{"id", "fps", "glow", "at": [x, y], "tiles": [[x, y], ...],
     "frames": [[pilier, ...], ...]}]` : boucle d'une flamme peinte dans la vue.
     Chaque image donne le pilier de chaque case de `tiles` (la vue repeinte à
