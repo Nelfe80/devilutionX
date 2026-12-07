@@ -50,14 +50,17 @@ enum _setlevels : int8_t {
 	// format checks (msg.cpp) and must not change.
 	SL_NELFE_TAVERN = SL_LAST + 1,
 	// The other haven interiors, after the tavern: its upstairs rooms and the
-	// houses of Tristram (one fixed level each, see retro_haven.cpp).
+	// houses of Tristram, then its cellar (one fixed level each, see retro_haven.cpp).
 	SL_NELFE_UPSTAIRS,
 	SL_NELFE_FORGE,
 	SL_NELFE_HEALER,
 	SL_NELFE_WITCH,
 	SL_NELFE_GILLIAN,
+	// The tavern cellar, under the common room (added last: the numbers above
+	// are those of the telemetry).
+	SL_NELFE_CELLAR,
 	SL_NELFE_FIRST_INTERIOR = SL_NELFE_TAVERN,
-	SL_NELFE_LAST_INTERIOR = SL_NELFE_GILLIAN,
+	SL_NELFE_LAST_INTERIOR = SL_NELFE_CELLAR,
 };
 
 /** NelfePlay haven: an interior of Tristram (tavern, its upstairs, a house). */

@@ -184,6 +184,7 @@ constexpr InteriorDef InteriorDefs[] = {
 	{ SL_NELFE_HEALER, "healer", "nelfeplay\\pepin_house.json" },
 	{ SL_NELFE_WITCH, "witch", "nelfeplay\\adria_shack.json" },
 	{ SL_NELFE_GILLIAN, "gillian", "nelfeplay\\gillian_house.json" },
+	{ SL_NELFE_CELLAR, "cellar", "nelfeplay\\rising_sun_cellar.json" },
 };
 constexpr size_t InteriorCount = std::size(InteriorDefs);
 static_assert(InteriorCount == SL_NELFE_LAST_INTERIOR - SL_NELFE_FIRST_INTERIOR + 1, "one layout per interior level");
@@ -918,8 +919,9 @@ const InteriorLayout &ReadInterior(size_t index)
 				layout.edges.emplace_back(at, bit);
 			}
 		}
-		// The tavern keeps its former rule: tables are part of its layout.
-		if (layout.exits.empty() || (index == 0 && layout.tables.empty())) throw std::runtime_error("no exit or no table");
+		// The tavern keeps its former rule: tables are part of its layout (not
+		// yet those of a generated view).
+		if (layout.exits.empty() || (index == 0 && layout.tables.empty() && layout.view.empty())) throw std::runtime_error("no exit or no table");
 		layout.ok = true;
 	} catch (const std::exception &e) {
 		layout.ok = false;

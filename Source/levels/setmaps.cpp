@@ -175,6 +175,7 @@ void LoadSetMap()
 	case SL_NELFE_HEALER:
 	case SL_NELFE_WITCH:
 	case SL_NELFE_GILLIAN:
+	case SL_NELFE_CELLAR:
 #ifdef DEVILUTIONX_LIBRETRO
 		RetroHavenLoadInterior();
 #endif

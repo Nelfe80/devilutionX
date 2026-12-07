@@ -428,6 +428,19 @@ de la ville, allure de la ville, aucun combat).
 | `healer` | `nelfeplay/pepin_house.json` | ville 56,79 | 57,80 |
 | `witch` | `nelfeplay/adria_shack.json` | ville 80,18 | 81,19 |
 | `gillian` | `nelfeplay/gillian_house.json` | ville 43,65 | 44,66 |
+| `cellar` | `nelfeplay/rising_sun_cellar.json` | taverne (déclencheur de l'escalier de service) | case de la taverne devant lui |
+
+- Cellier (`SL_NELFE_CELLAR`, 15 dans `dungeon` de la télémétrie, branche
+  `feat/interieurs-vue`) : troisième niveau de la taverne, ajouté APRÈS
+  Gillian (les numéros d'avant ne changent pas). Taverne à vue générée en trois
+  niveaux : la salle (`tavern`, parent la ville), l'étage (`upstairs`) et le
+  cellier (`cellar`), tous deux de parent `tavern` ; la `door` de chacun est le
+  déclencheur de son escalier DANS la salle, son `return` la case d'arrivée
+  dans la salle, son `spawn` la case d'arrivée chez lui, et ses `exits` le
+  déclencheur de son propre escalier (cases du plan revu : salle H4 -> étage
+  H2, étage H3 -> salle G4, salle B7 -> cellier D7, cellier C7 -> salle A7,
+  porte G6 de la salle -> ville). Avec une `view`, les `tables` de la taverne
+  ne sont plus obligatoires (places à refaire d'après le plan).
 - Disposition : les clés de la taverne, plus `parent` (`"town"` par défaut, ou
   l'id d'un autre intérieur : l'étage a pour parent la taverne), `door` et
   `return` (cases du lieu parent ; la taverne garde `town_door` et
