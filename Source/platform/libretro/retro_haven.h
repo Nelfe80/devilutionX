@@ -96,6 +96,10 @@ bool RetroHavenVoidActive(); // the level being drawn has void tiles
 // with the floor, the rest just before the objects and heroes of the tile), so
 // a hero behind a tall piece of furniture is hidden and one before it is not.
 bool RetroHavenViewInterior();
+// The view lights its tiles (5th value of "view"): the hero, the folk, the
+// ghosts and the objects take the light of their tile, the view is drawn as
+// painted, and the flames of the view ("flames") play their loop.
+bool RetroHavenViewLit();
 // Walls on the lines of the grid (layout "edges": partitions, railings, inner
 // walls): true when the step from a tile to an adjacent one crosses such a
 // line, or, for a diagonal step, when one of them touches the corner it cuts.

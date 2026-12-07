@@ -404,6 +404,26 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     les monstres (`IsRelativeMoveOK`). Table remise à zéro à chaque
     chargement de niveau ; sans la clé, rien ne change. Le labo la tire du
     plan revu (tous les segments de murs sauf les portes).
+  - Lumière d'une salle à vue (branche `feat/interieurs-vue`) : 5e valeur
+    facultative de `"view"`, `[x, y, pilier, solide, lumière]`, niveau 0
+    (clair) à 14 (sombre) tiré par le labo de la luminosité PEINTE de la case.
+    La vue reste dessinée telle que peinte (table de lumière 0 pour ses
+    blocs, `DrawCell` et `DrawFloor`) ; le héros (sans sa lumière propre ni
+    l'éclaircissement natif de 5 niveaux), les fantômes, les habitants et les
+    objets prennent la lumière de leur case. Les tables de lumière du jeu
+    suivent les rampes de 16 couleurs de ses palettes : dans une salle éclairée
+    par sa vue, elles sont refaites d'après la palette de la salle (couleur la
+    plus proche de la couleur assombrie ; sans cela un tonneau devenait noir).
+  - `"flames": [{"id", "fps", "glow", "at": [x, y], "tiles": [[x, y], ...],
+    "frames": [[pilier, ...], ...]}]` : boucle d'une flamme peinte dans la vue.
+    Chaque image donne le pilier de chaque case de `tiles` (la vue repeinte à
+    la fenêtre de la flamme, redécoupée par le labo : seules les cases dont un
+    pixel change ont des piliers neufs) ; le cœur les échange à `fps` images
+    par seconde (`UpdateViewLight`, à chaque image du jeu), donc dans l'ordre
+    de dessin de la case : un héros devant la cheminée la cache. Autour de
+    `at`, dans un rayon de `glow` cases, la lumière des cases respire d'un
+    niveau avec la boucle. Les piliers d'une flamme bloquent comme la case
+    qu'ils remplacent.
   - Remis à zéro à chaque chargement de niveau (`RetroHavenTavernTiles`) :
     la ville et les donjons ne voient jamais ni décor de sol ni vide.
   - Hors périmètre : une sauvegarde native relue DANS la taverne rendrait aux

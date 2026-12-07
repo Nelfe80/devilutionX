@@ -393,6 +393,15 @@ void DrawPlayer(const Surface &out, const Player &player, Point tilePosition, Po
 	if (&player == PlayerUnderCursor)
 		ClxDrawOutlineSkipColorZero(out, 165, spriteBufferPosition, sprite);
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay generated view that lights its tiles: the hero takes the
+	// light of his tile, as painted in the view (never brightened).
+	if (&player == MyPlayer && RetroHavenViewLit()) {
+		ClxDrawLight(out, spriteBufferPosition, sprite);
+		DrawPlayerIcons(out, player, targetBufferPosition, false);
+		return;
+	}
+#endif
 	if (&player == MyPlayer && IsNoneOf(leveltype, DTYPE_NEST, DTYPE_CRYPT)) {
 		ClxDraw(out, spriteBufferPosition, sprite);
 		DrawPlayerIcons(out, player, targetBufferPosition, false);
@@ -495,7 +504,13 @@ void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition
 	const uint16_t levelPieceId = dPiece[tilePosition.x][tilePosition.y];
 	const MICROS *pMap = &DPieceMicros[levelPieceId];
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay generated view: drawn as painted, its light is in the picture
+	// (the light of the tile is for the heroes and objects on it).
+	const uint8_t *tbl = LightTables[RetroHavenViewInterior() ? 0 : LightTableIndex].data();
+#else
 	const uint8_t *tbl = LightTables[LightTableIndex].data();
+#endif
 #ifdef _DEBUG
 	if (DebugPath && MyPlayer->IsPositionInPath(tilePosition))
 		tbl = GetPauseTRN();
@@ -622,7 +637,12 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 {
 	LightTableIndex = dLight[tilePosition.x][tilePosition.y];
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay generated view: drawn as painted (see DrawCell).
+	const uint8_t *tbl = LightTables[RetroHavenViewInterior() ? 0 : LightTableIndex].data();
+#else
 	const uint8_t *tbl = LightTables[LightTableIndex].data();
+#endif
 #ifdef _DEBUG
 	if (DebugPath && MyPlayer->IsPositionInPath(tilePosition))
 		tbl = GetPauseTRN();
