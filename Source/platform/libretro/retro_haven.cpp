@@ -144,7 +144,12 @@ struct InteriorLayout {
 	// tiles loaded, else "palette" (the cathedral's blocks need the cathedral's).
 	std::string tilesPalette;
 	std::vector<InteriorTable> tables;
-	std::vector<std::pair<std::string, Point>> folk; // interior folk: id ("ogden", "gillian", "farnham") and tile
+	struct Folk {
+		std::string id;
+		Point tile;
+		Displacement offset { 0, 0 }; // "offset" [dx, dy] : screen pixels from the tile (a barman pressed to his counter)
+	};
+	std::vector<Folk> folk; // interior folk: id ("ogden", "gillian", "farnham"), tile and offset
 	// Own tiles of the room: <tiles>.cel (new blocks) + <tiles>.min (pieces of
 	// the cathedral redrawn with them). Empty or missing: the cathedral's.
 	std::string tiles;
@@ -712,6 +717,7 @@ void FreeLooks()
 struct TavernNpc {
 	std::string id;
 	Point tile;
+	Displacement offset { 0, 0 };
 	TalkID talk = TalkID::None;
 	const char *cel = nullptr;
 	int frames = 1;
@@ -749,14 +755,16 @@ void FreeTavernFolk()
 	TavernFolk.clear();
 }
 
-void LoadTavernFolk(const std::vector<std::pair<std::string, Point>> &folk)
+template <typename FolkList>
+void LoadTavernFolk(const FolkList &folk)
 {
 	FreeTavernFolk();
 	if (HeadlessMode) return;
-	for (const auto &[id, tile] : folk) {
+	for (const auto &f : folk) {
 		TavernNpc npc;
-		if (!NpcKind(id, npc)) continue;
-		npc.tile = tile;
+		if (!NpcKind(f.id, npc)) continue;
+		npc.tile = f.tile;
+		npc.offset = f.offset;
 		try {
 			npc.sprites = LoadCel(npc.cel, 96);
 		} catch (const std::exception &e) {
@@ -777,7 +785,7 @@ void DrawTavernFolk(const Surface &out, Point tilePosition, Point targetBufferPo
 		// Back and forth through the idle frames, like the town animation.
 		const uint32_t step = (now / static_cast<uint32_t>(npc.delayMs)) % (2 * count);
 		const uint32_t frame = step < count ? step : 2 * count - 1 - step;
-		ClxDrawLight(out, targetBufferPosition + Displacement { -CalculateWidth2(96), 0 }, list[frame]);
+		ClxDrawLight(out, targetBufferPosition + Displacement { -CalculateWidth2(96), 0 } + npc.offset, list[frame]);
 	}
 }
 
@@ -877,7 +885,14 @@ const InteriorLayout &ReadInterior(size_t index)
 		if (const JsonValue *folk = root.Get("folk"); folk != nullptr && folk->kind == JsonValue::Array) {
 			for (const auto &item : folk->items) {
 				Point tile;
-				if (item.kind == JsonValue::Object && PointFrom(item.Get("at"), tile)) layout.folk.emplace_back(TextOr(item, "id"), tile);
+				if (item.kind != JsonValue::Object || !PointFrom(item.Get("at"), tile)) continue;
+				Displacement offset { 0, 0 };
+				if (const JsonValue *o = item.Get("offset"); o != nullptr && o->kind == JsonValue::Array && o->items.size() >= 2
+				    && o->items[0].kind == JsonValue::Number && o->items[1].kind == JsonValue::Number) {
+					offset = { std::clamp(static_cast<int>(std::lround(o->items[0].number)), -32, 32),
+						std::clamp(static_cast<int>(std::lround(o->items[1].number)), -16, 16) };
+				}
+				layout.folk.push_back({ TextOr(item, "id"), tile, offset });
 			}
 		}
 		layout.tiles = TextOr(root, "tiles");
