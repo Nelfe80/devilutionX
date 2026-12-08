@@ -12534,3 +12534,6 @@ msgstr "Cabana de Adria"
 
 msgid "Gillian's house"
 msgstr "Casa de Gillian"
+
+msgid "The gate is closed."
+msgstr "A grade está fechada."

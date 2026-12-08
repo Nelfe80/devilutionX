@@ -9227,3 +9227,6 @@ msgstr ""
 
 msgid "Gillian's house"
 msgstr ""
+
+msgid "The gate is closed."
+msgstr ""

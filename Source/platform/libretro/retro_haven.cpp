@@ -200,6 +200,9 @@ struct InteriorLayout {
 	int lightFloor = 4;
 	// Fixed lights of a view (windows, 08/12): "lights" [{"at": [x, y], "radius": r}], baked in the room light.
 	std::vector<std::pair<Point, int>> lights;
+	// Closed gates of a view ("gates" [{"at": [x, y]}], 08/12) : the action next to one says it is closed (the key and
+	// the way to the level behind come with the quest).
+	std::vector<Point> gates;
 	int heroLight = 2;
 	// Objects of the game in a view (barrels, buckets, pots, sacks): never
 	// painted, the object of the map keeps its type and behaviour (a barrel
@@ -967,6 +970,12 @@ const InteriorLayout &ReadInterior(size_t index)
 			if (layout.view.empty() || layout.tiles.empty()) throw std::runtime_error("view without pieces or tiles");
 		}
 		layout.lightFloor = std::clamp(NumberOr(root, "light_floor", 4), 0, LightsMax - 1);
+		if (const JsonValue *gates = root.Get("gates"); gates != nullptr && gates->kind == JsonValue::Array) {
+			for (const auto &item : gates->items) {
+				Point at;
+				if (item.kind == JsonValue::Object && PointFrom(item.Get("at"), at)) layout.gates.push_back(at);
+			}
+		}
 		if (const JsonValue *lights = root.Get("lights"); lights != nullptr && lights->kind == JsonValue::Array) {
 			for (const auto &item : lights->items) {
 				Point at;
@@ -2333,6 +2342,14 @@ bool RetroHavenInteriorAction()
 	// An item on the floor chosen by the gamepad: the ordinary action picks it up (08/12).
 	if (pcursitem != -1)
 		return false;
+	// A closed gate within reach.
+	for (const Point &gate : room->gates) {
+		if (TileDistance(hero, gate) <= 1) {
+			MyPlayer->_pdir = GetDirection(hero, gate);
+			InitDiabloMsg(_("The gate is closed."));
+			return true;
+		}
+	}
 	if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
 		MyPlayer->_pdir = GetDirection(hero, npc->tile);
 		StartStore(npc->talk);
