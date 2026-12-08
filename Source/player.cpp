@@ -2124,6 +2124,11 @@ void Player::occupyTile(Point position, bool isMoving) const
 
 bool Player::isLevelOwnedByLocalClient() const
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the hero is alone in his game (the other heroes are ghosts drawn by the haven) ; the level
+	// is his, its items are picked up (an inactive or stale entry of Players took the ownership, 08/12).
+	if (RetroHavenActive()) return true;
+#endif
 	for (const Player &other : Players) {
 		if (!other.plractive)
 			continue;
