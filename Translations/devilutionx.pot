@@ -9160,3 +9160,70 @@ msgstr ""
 #: Source/trigs.cpp:712 Source/trigs.cpp:726 Source/trigs.cpp:740
 msgid "Back to Level {:d}"
 msgstr ""
+
+#. NelfePlay haven (libretro core): interiors, seats, folk, ghosts
+msgid "Enter the forge"
+msgstr ""
+
+msgid "Enter the shack"
+msgstr ""
+
+msgid "Enter the house"
+msgstr ""
+
+msgid "Enter her house"
+msgstr ""
+
+msgid "You sit down at the bar."
+msgstr ""
+
+msgid "You sit down at table {:s}."
+msgstr ""
+
+msgid "You stand up."
+msgstr ""
+
+msgid "This seat is taken."
+msgstr ""
+
+msgid "{:s} is in your group."
+msgstr ""
+
+msgid "this hero"
+msgstr ""
+
+msgid "You accepted the invitation of {:s}."
+msgstr ""
+
+msgid "Invitation sent to {:s}."
+msgstr ""
+
+msgid "The dungeon is closed here. Waiting for your group..."
+msgstr ""
+
+msgid "! Invites you !"
+msgstr ""
+
+msgid "The stash is closed in the haven."
+msgstr ""
+
+msgid "Rising Sun Tavern"
+msgstr ""
+
+msgid "Rising Sun Tavern, upstairs"
+msgstr ""
+
+msgid "Rising Sun Tavern, cellar"
+msgstr ""
+
+msgid "Griswold's forge"
+msgstr ""
+
+msgid "Pepin's house"
+msgstr ""
+
+msgid "Adria's shack"
+msgstr ""
+
+msgid "Gillian's house"
+msgstr ""

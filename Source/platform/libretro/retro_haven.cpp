@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <SDL.h>
+#include <fmt/format.h>
 
 #include "DiabloUI/ui_flags.hpp"
 #include "cursor.h"
@@ -45,6 +46,7 @@
 #include "pfile.h"
 #include "player.h"
 #include "stores.h"
+#include "utils/language.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -1119,12 +1121,13 @@ void ReleaseSeat()
 	H.seated = false;
 }
 
-std::string SeatName(const InteriorLayout &room, int table)
+// The message of a seat taken, in the language of the game.
+std::string SeatMessage(const InteriorLayout &room, int table)
 {
 	const std::string &id = room.tables[table].id;
-	if (id == "bar") return "at the bar";
+	if (id == "bar") return std::string(_("You sit down at the bar."));
 	const size_t digits = id.find_first_of("123456789");
-	return "at table " + (digits == std::string::npos ? id : id.substr(digits));
+	return fmt::format(fmt::runtime(_("You sit down at table {:s}.")), digits == std::string::npos ? id : id.substr(digits));
 }
 
 // The reserved seat follows the hero: reached = seated, facing the table;
@@ -1140,7 +1143,7 @@ void UpdateSeat(uint32_t now)
 		if (player.position.tile == tile && player._pmode == PM_STAND) {
 			H.seated = true;
 			if (table.center.x >= 0) StartStand(player, GetDirection(tile, table.center));
-			InitDiabloMsg("You sit down " + SeatName(*room, H.seatTable) + ".");
+			InitDiabloMsg(SeatMessage(*room, H.seatTable));
 			RetroCoreLogInfo("Haven: seated (" + table.id + " " + std::to_string(H.seatNumber) + ").");
 		} else if (now - H.seatReservedAt > 8000 && player._pmode == PM_STAND) {
 			ReleaseSeat();
@@ -1431,16 +1434,16 @@ bool RetroHavenInteract(int townerDistance)
 	}
 	// A town character nearer than every ghost keeps the action (talk, trade).
 	if (nearest == nullptr || best > townerDistance) return false;
-	const std::string name = nearest->name.empty() ? std::string("this hero") : nearest->name;
+	const std::string name = nearest->name.empty() ? std::string(_("this hero")) : nearest->name;
 	if (nearest->inGroup) {
-		InitDiabloMsg(name + " is in your group.");
+		InitDiabloMsg(fmt::format(fmt::runtime(_("{:s} is in your group.")), name));
 		return true;
 	}
 	const char *action = nearest->invitesYou ? "accept" : "invite";
 	const std::string json = "{\"t\":" + std::to_string(EpochMs()) + ",\"action\":\"" + action + "\",\"hero_id\":"
 	    + party::JsonText(nearest->id) + "}\n";
 	QuickAtomicWrite(H.root / "interact.json", json);
-	InitDiabloMsg(nearest->invitesYou ? "You accepted " + name + "'s invitation." : "Invitation sent to " + name + ".");
+	InitDiabloMsg(fmt::format(fmt::runtime(nearest->invitesYou ? _("You accepted the invitation of {:s}.") : _("Invitation sent to {:s}.")), name));
 	RetroCoreLogInfo(std::string("Haven: ") + action + " " + nearest->id + ".");
 	return true;
 }
@@ -1466,7 +1469,7 @@ bool RetroHavenPortal(int dungeonLevel, Point stepBack)
 	if (H.lastPortal != first || now - H.lastPortalAt > 2000) {
 		const std::string json = "{\"t\":" + std::to_string(EpochMs()) + ",\"portal\":\"" + portal + "\",\"level\":" + std::to_string(first) + "}\n";
 		QuickAtomicWrite(H.root / "portal.json", json);
-		InitDiabloMsg("The dungeon is closed here. Waiting for your group...");
+		InitDiabloMsg(_("The dungeon is closed here. Waiting for your group..."));
 		RetroCoreLogInfo(std::string("Haven: portal ") + portal + ".");
 	}
 	H.lastPortal = first;
@@ -1522,7 +1525,7 @@ void RetroHavenDrawNames(const Surface &out, bool zoomed)
 		DrawString(out, label.name, Rectangle { position + Displacement { -80, 0 }, Size { 160, 12 } },
 		    { .flags = UiFlags::AlignCenter | color | UiFlags::Outlined });
 		if (label.invitesYou && position.y >= 14)
-			DrawString(out, "! Invites you !", Rectangle { position + Displacement { -80, -14 }, Size { 160, 12 } },
+			DrawString(out, _("! Invites you !"), Rectangle { position + Displacement { -80, -14 }, Size { 160, 12 } },
 			    { .flags = UiFlags::AlignCenter | UiFlags::ColorRed | UiFlags::Outlined });
 	}
 	H.labels.clear();
@@ -2281,7 +2284,7 @@ bool RetroHavenInteriorAction()
 			return true;
 		}
 		ReleaseSeat();
-		InitDiabloMsg("You stand up.");
+		InitDiabloMsg(_("You stand up."));
 		return true;
 	}
 	int bestTable = -1, bestSeat = 0, bestDistance = 99;
@@ -2321,7 +2324,7 @@ bool RetroHavenInteriorAction()
 		return true;
 	}
 	if (takenNearby) {
-		InitDiabloMsg("This seat is taken.");
+		InitDiabloMsg(_("This seat is taken."));
 		return true;
 	}
 	return false;

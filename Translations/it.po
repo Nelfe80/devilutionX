@@ -11939,3 +11939,70 @@ msgstr "Cittadino Morto"
 #: Source/utils/format_int.cpp:26
 msgid ","
 msgstr "."
+
+#. NelfePlay haven (libretro core): interiors, seats, folk, ghosts
+msgid "Enter the forge"
+msgstr "Entra nella fucina"
+
+msgid "Enter the shack"
+msgstr "Entra nella baracca"
+
+msgid "Enter the house"
+msgstr "Entra in casa"
+
+msgid "Enter her house"
+msgstr "Entra in casa sua"
+
+msgid "You sit down at the bar."
+msgstr "Ti siedi al bancone."
+
+msgid "You sit down at table {:s}."
+msgstr "Ti siedi al tavolo {:s}."
+
+msgid "You stand up."
+msgstr "Ti alzi."
+
+msgid "This seat is taken."
+msgstr "Questo posto è occupato."
+
+msgid "{:s} is in your group."
+msgstr "{:s} è nel tuo gruppo."
+
+msgid "this hero"
+msgstr "questo eroe"
+
+msgid "You accepted the invitation of {:s}."
+msgstr "Hai accettato l'invito di {:s}."
+
+msgid "Invitation sent to {:s}."
+msgstr "Invito inviato a {:s}."
+
+msgid "The dungeon is closed here. Waiting for your group..."
+msgstr "Il sotterraneo è chiuso qui. In attesa del tuo gruppo..."
+
+msgid "! Invites you !"
+msgstr "! Ti invita !"
+
+msgid "The stash is closed in the haven."
+msgstr "Il forziere è chiuso nel rifugio."
+
+msgid "Rising Sun Tavern"
+msgstr "Taverna del Sol Levante"
+
+msgid "Rising Sun Tavern, upstairs"
+msgstr "Taverna del Sol Levante, piano di sopra"
+
+msgid "Rising Sun Tavern, cellar"
+msgstr "Taverna del Sol Levante, cantina"
+
+msgid "Griswold's forge"
+msgstr "Fucina di Griswold"
+
+msgid "Pepin's house"
+msgstr "Casa di Pepin"
+
+msgid "Adria's shack"
+msgstr "Baracca di Adria"
+
+msgid "Gillian's house"
+msgstr "Casa di Gillian"

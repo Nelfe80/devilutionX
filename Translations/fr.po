@@ -11730,3 +11730,70 @@ msgstr "Descendre vers Diablo"
 #: Source/trigs.cpp:712 Source/trigs.cpp:726 Source/trigs.cpp:740
 msgid "Back to Level {:d}"
 msgstr "Retourner au Niveau {:d}"
+
+#. NelfePlay haven (libretro core): interiors, seats, folk, ghosts
+msgid "Enter the forge"
+msgstr "Entrer dans la forge"
+
+msgid "Enter the shack"
+msgstr "Entrer dans la cabane"
+
+msgid "Enter the house"
+msgstr "Entrer dans la maison"
+
+msgid "Enter her house"
+msgstr "Entrer chez elle"
+
+msgid "You sit down at the bar."
+msgstr "Vous vous asseyez au comptoir."
+
+msgid "You sit down at table {:s}."
+msgstr "Vous vous asseyez à la table {:s}."
+
+msgid "You stand up."
+msgstr "Vous vous levez."
+
+msgid "This seat is taken."
+msgstr "Cette place est prise."
+
+msgid "{:s} is in your group."
+msgstr "{:s} est dans votre groupe."
+
+msgid "this hero"
+msgstr "ce héros"
+
+msgid "You accepted the invitation of {:s}."
+msgstr "Vous avez accepté l'invitation de {:s}."
+
+msgid "Invitation sent to {:s}."
+msgstr "Invitation envoyée à {:s}."
+
+msgid "The dungeon is closed here. Waiting for your group..."
+msgstr "Le donjon est fermé ici. En attente de votre groupe..."
+
+msgid "! Invites you !"
+msgstr "! Vous invite !"
+
+msgid "The stash is closed in the haven."
+msgstr "Le coffre est fermé dans le havre."
+
+msgid "Rising Sun Tavern"
+msgstr "Taverne du Soleil Levant"
+
+msgid "Rising Sun Tavern, upstairs"
+msgstr "Taverne du Soleil Levant, étage"
+
+msgid "Rising Sun Tavern, cellar"
+msgstr "Taverne du Soleil Levant, cellier"
+
+msgid "Griswold's forge"
+msgstr "Forge de Griswold"
+
+msgid "Pepin's house"
+msgstr "Maison de Pepin"
+
+msgid "Adria's shack"
+msgstr "Cabane d'Adria"
+
+msgid "Gillian's house"
+msgstr "Maison de Gillian"

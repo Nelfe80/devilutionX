@@ -41,6 +41,7 @@ const char *const QuestLevelNames[] = {
 	N_("Pepin's house"),
 	N_("Adria's shack"),
 	N_("Gillian's house"),
+	N_("Rising Sun Tavern, cellar"),
 };
 
 namespace {
