@@ -526,6 +526,13 @@ de la ville, allure de la ville, aucun combat).
   comme un coffre). Seul le cellier de la taverne l'a. Dans tout intérieur :
   portail de ville refusé, rien de posé au sol par le héros (une visite refait
   la salle).
+- `screens` (08/12) : cloisons vues en trame. `[{"tiles": [[x, y], ...],
+  "pieces": [p, ...], "when": [[x, y], ...]}]` : tant que le héros local se tient
+  sur une case `when` (ou y arrive), les cases `tiles` montrent les piliers
+  `pieces` (la cloison en damier sur ce qu'elle cache, préparés à la découpe
+  depuis une vue à cloisons hautes et une vue à cloisons basses) ; sinon leurs
+  piliers ordinaires. Une flamme attend sur une case tenue par une cloison en
+  trame. Les piliers de rechange bloquent comme ceux qu'ils remplacent.
 
 ## Une partie à quatre
 
