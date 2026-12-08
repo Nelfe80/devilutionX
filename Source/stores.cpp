@@ -2070,7 +2070,7 @@ void BarmaidEnter()
 #ifdef DEVILUTIONX_LIBRETRO
 		// NelfePlay haven: the stash stays on this machine, the hero travels.
 		if (RetroHavenActive()) {
-			InitDiabloMsg("The stash is closed in the haven.");
+			InitDiabloMsg(_("The stash is closed in the haven."));
 			break;
 		}
 #endif

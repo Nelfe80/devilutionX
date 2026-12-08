@@ -12350,3 +12350,70 @@ msgstr ","
 
 #~ msgid "Unable to write to save file archive"
 #~ msgstr "No se puede escribir para guardar el archivo"
+
+#. NelfePlay haven (libretro core): interiors, seats, folk, ghosts
+msgid "Enter the forge"
+msgstr "Entrar en la forja"
+
+msgid "Enter the shack"
+msgstr "Entrar en la choza"
+
+msgid "Enter the house"
+msgstr "Entrar en la casa"
+
+msgid "Enter her house"
+msgstr "Entrar en su casa"
+
+msgid "You sit down at the bar."
+msgstr "Te sientas en la barra."
+
+msgid "You sit down at table {:s}."
+msgstr "Te sientas en la mesa {:s}."
+
+msgid "You stand up."
+msgstr "Te levantas."
+
+msgid "This seat is taken."
+msgstr "Este sitio está ocupado."
+
+msgid "{:s} is in your group."
+msgstr "{:s} está en tu grupo."
+
+msgid "this hero"
+msgstr "este héroe"
+
+msgid "You accepted the invitation of {:s}."
+msgstr "Has aceptado la invitación de {:s}."
+
+msgid "Invitation sent to {:s}."
+msgstr "Invitación enviada a {:s}."
+
+msgid "The dungeon is closed here. Waiting for your group..."
+msgstr "La mazmorra está cerrada aquí. Esperando a tu grupo..."
+
+msgid "! Invites you !"
+msgstr "! Te invita !"
+
+msgid "The stash is closed in the haven."
+msgstr "El baúl está cerrado en el refugio."
+
+msgid "Rising Sun Tavern"
+msgstr "Taberna del Sol Naciente"
+
+msgid "Rising Sun Tavern, upstairs"
+msgstr "Taberna del Sol Naciente, planta alta"
+
+msgid "Rising Sun Tavern, cellar"
+msgstr "Taberna del Sol Naciente, bodega"
+
+msgid "Griswold's forge"
+msgstr "Forja de Griswold"
+
+msgid "Pepin's house"
+msgstr "Casa de Pepin"
+
+msgid "Adria's shack"
+msgstr "Choza de Adria"
+
+msgid "Gillian's house"
+msgstr "Casa de Gillian"
