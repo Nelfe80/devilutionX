@@ -198,6 +198,8 @@ struct InteriorLayout {
 	// Light of the heroes, folk and objects of a lit view: never darker than
 	// light_floor (0 bright .. 14), and the hero's own halo (radius, 0: none).
 	int lightFloor = 4;
+	// Fixed lights of a view (windows, 08/12): "lights" [{"at": [x, y], "radius": r}], baked in the room light.
+	std::vector<std::pair<Point, int>> lights;
 	int heroLight = 2;
 	// Objects of the game in a view (barrels, buckets, pots, sacks): never
 	// painted, the object of the map keeps its type and behaviour (a barrel
@@ -965,6 +967,13 @@ const InteriorLayout &ReadInterior(size_t index)
 			if (layout.view.empty() || layout.tiles.empty()) throw std::runtime_error("view without pieces or tiles");
 		}
 		layout.lightFloor = std::clamp(NumberOr(root, "light_floor", 4), 0, LightsMax - 1);
+		if (const JsonValue *lights = root.Get("lights"); lights != nullptr && lights->kind == JsonValue::Array) {
+			for (const auto &item : lights->items) {
+				Point at;
+				if (item.kind == JsonValue::Object && PointFrom(item.Get("at"), at))
+					layout.lights.emplace_back(at, std::clamp(NumberOr(item, "radius", 6), 1, 14));
+			}
+		}
 		layout.heroLight = std::clamp(NumberOr(root, "hero_light", 2), 0, 15);
 		if (const JsonValue *things = root.Get("things"); things != nullptr && things->kind == JsonValue::Array) {
 			for (const auto &item : things->items) {
@@ -1546,6 +1555,11 @@ bool RetroHavenPeaceful()
 	if (!H.active || !setlevel || !IsNelfeInterior(setlvlnum)) return false;
 	const InteriorLayout *room = Here();
 	return room == nullptr || !room->combat;
+}
+
+bool RetroHavenItemLevel(int level)
+{
+	return H.active && level >= NUMLEVELS + SL_NELFE_FIRST_INTERIOR && level <= NUMLEVELS + SL_NELFE_LAST_INTERIOR;
 }
 
 bool RetroHavenRefusesSpell(int spellId)
@@ -2244,14 +2258,17 @@ void RetroHavenLoadInterior()
 			dFlags[x][y] |= DungeonFlag::Lit;
 		}
 	}
-	// A view that lights its tiles: the light of each tile drawn from the
-	// view (heroes, folk and objects only; the view is drawn as painted).
+	// A view (08/12): the room in full light, shaded like the dungeons of Diablo: the ambient light of the room
+	// (its dimness, "ambient_light") everywhere, a painted light per tile if the layout gives one, the fixed
+	// lights (windows) baked, then the lights of the game (flames, the hero's halo, spells).
 	if (view) {
+		ViewLit = true;
 		for (const InteriorLayout::ViewPiece &tile : layout.view) {
 			if (tile.light == 255) continue;
-			dLight[tile.at.x][tile.at.y] = tile.light;
-			ViewLit = true;
+			dLight[tile.at.x][tile.at.y] = std::min(dLight[tile.at.x][tile.at.y], tile.light);
 		}
+		for (const auto &[at, radius] : layout.lights)
+			if (InsideMap(at)) DoLighting(at, static_cast<uint8_t>(radius), {});
 		if (ViewLit) {
 			ViewLightTables();
 			ViewLightFloor = layout.lightFloor;
@@ -2312,6 +2329,9 @@ bool RetroHavenInteriorAction()
 		return true;
 	}
 	if (ObjectUnderCursor != nullptr && ObjectUnderCursor->_oSelFlag != 0 && TileDistance(hero, ObjectUnderCursor->position) <= 1)
+		return false;
+	// An item on the floor chosen by the gamepad: the ordinary action picks it up (08/12).
+	if (pcursitem != -1)
 		return false;
 	if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
 		MyPlayer->_pdir = GetDirection(hero, npc->tile);

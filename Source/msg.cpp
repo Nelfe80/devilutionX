@@ -50,6 +50,9 @@
 #include "towners.h"
 #include "utils/language.h"
 #include "utils/log.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 #include "utils/str_cat.hpp"
 #include "utils/utf8.hpp"
 
@@ -1028,7 +1031,12 @@ bool IsGItemValid(const TCmdGItem &message)
 		return false;
 	if (message.bCursitem >= MAXITEMS + 1)
 		return false;
-	if (!IsValidLevelForMultiplayer(message.bLevel))
+	if (!IsValidLevelForMultiplayer(message.bLevel)
+#ifdef DEVILUTIONX_LIBRETRO
+	    // NelfePlay haven: an interior is a set level beyond SL_LAST (its items are picked up there too)
+	    && !RetroHavenItemLevel(message.bLevel)
+#endif
+	)
 		return false;
 
 	if (!InDungeonBounds({ message.x, message.y }))

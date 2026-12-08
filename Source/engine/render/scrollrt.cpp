@@ -505,9 +505,9 @@ void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition
 	const MICROS *pMap = &DPieceMicros[levelPieceId];
 
 #ifdef DEVILUTIONX_LIBRETRO
-	// NelfePlay generated view: drawn as painted, its light is in the picture
-	// (the light of the tile is for the heroes and objects on it).
-	const uint8_t *tbl = LightTables[RetroHavenViewInterior() ? 0 : LightTableIndex].data();
+	// NelfePlay generated view (08/12): shaded by the light of its tile like the dungeons of Diablo (the view is the
+	// room in full light), the same light as the heroes and objects on it.
+	const uint8_t *tbl = LightTables[LightTableIndex].data();
 #else
 	const uint8_t *tbl = LightTables[LightTableIndex].data();
 #endif
@@ -638,8 +638,10 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 	LightTableIndex = dLight[tilePosition.x][tilePosition.y];
 
 #ifdef DEVILUTIONX_LIBRETRO
-	// NelfePlay generated view: drawn as painted (see DrawCell).
-	const uint8_t *tbl = LightTables[RetroHavenViewInterior() ? 0 : LightTableIndex].data();
+	// NelfePlay generated view (08/12): the view is the room in full light; each tile is shaded by its light like the
+	// dungeons of Diablo, never darker than the floor of the room (the same light as its heroes and objects).
+	LightTableIndex = std::min(LightTableIndex, RetroHavenLightFloor());
+	const uint8_t *tbl = LightTables[LightTableIndex].data();
 #else
 	const uint8_t *tbl = LightTables[LightTableIndex].data();
 #endif
