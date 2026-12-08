@@ -519,6 +519,13 @@ void Interact()
 	if (RetroHavenInteriorAction())
 		return;
 #endif
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the action button picks up an item on the floor, in town and in the interiors (08/12).
+	if (RetroHavenActive() && pcursitem != -1) {
+		NetSendCmdLocParam1(true, CMD_GOTOAGETITEM, cursPosition, pcursitem);
+		return;
+	}
+#endif
 	if (leveltype == DTYPE_TOWN && pcursmonst != -1) {
 		NetSendCmdLocParam1(true, CMD_TALKXY, Towners[pcursmonst].position, pcursmonst);
 		return;
