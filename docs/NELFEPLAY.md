@@ -555,7 +555,8 @@ de la ville, allure de la ville, aucun combat).
   case voisine solide (coin coupé) : le plan de la nef est deux fois plus fin
   que les cases ; le labo n'en pose que si le segment entre les deux centres
   est libre (meubles, grille de navigation). Demandé par `path_solid_pieces`,
-  `PlrDirOK` et `IsPathBlocked`, après les bords.
+  `PlrDirOK` et `IsPathBlocked`, AVANT les bords (le coin d'un bord, au bout
+  d'un pilier, ne l'arrête pas).
 - Habitant `tremain` (`folk`) : sprite `towners\priest\priest8` du
   `DIABDAT.MPQ` du joueur (jamais livré), 33 images ; nommé (son nom au-dessus
   de lui quand le héros est à 3 cases) ; l'action lui fait dire une phrase
