@@ -11797,3 +11797,6 @@ msgstr "Cabane d'Adria"
 
 msgid "Gillian's house"
 msgstr "Maison de Gillian"
+
+msgid "The gate is closed."
+msgstr "La grille est fermée."

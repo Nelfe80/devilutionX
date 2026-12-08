@@ -12204,3 +12204,6 @@ msgstr "Adrias Hütte"
 
 msgid "Gillian's house"
 msgstr "Gillians Haus"
+
+msgid "The gate is closed."
+msgstr "Das Gitter ist verschlossen."
