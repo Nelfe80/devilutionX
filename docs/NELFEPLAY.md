@@ -548,6 +548,16 @@ de la ville, allure de la ville, aucun combat).
   5 x 5 (porte à l'est en bas), Gillian 7 x 5 (porte à l'est en haut), Adria
   cabane 5 x 5 ouverte à l'est sur une cour sans mur de 2 x 8 (entrée au bas
   de la cour). Les portes en ville et les retours ne changent pas.
+- Action principale de la manette dans un intérieur (08/12) : place assise à
+  portée, puis objet du jeu voisin (tonneau, seau, pot, sac : l'action
+  ordinaire le casse ou l'ouvre), puis habitant à 3 cases (son menu), fantôme,
+  place à deux cases, sinon l'action ordinaire. L'action secondaire reste celle
+  du jeu (objet, objet au sol, déclencheur d'escalier).
+- `combat` (booléen, défaut faux) : règles du donjon dans cet intérieur
+  (attaques, sorts, tonneau cassé d'un coup ; un sac s'ouvre par l'action,
+  comme un coffre). Seul le cellier de la taverne l'a. Dans tout intérieur :
+  portail de ville refusé, rien de posé au sol par le héros (une visite refait
+  la salle).
 
 ## Une partie à quatre
 
