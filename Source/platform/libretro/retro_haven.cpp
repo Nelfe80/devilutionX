@@ -2515,23 +2515,23 @@ bool RetroHavenInteriorAction()
 	{
 		static std::string lastExamined;
 		static uint32_t lastExaminedAt = 0;
-		std::vector<const InteriorLayout::Examine *> near;
+		std::vector<const InteriorLayout::Examine *> reach;
 		for (const InteriorLayout::Examine &point : room->examine)
-			if (TileDistance(hero, point.at) <= 1) near.push_back(&point);
-		if (!near.empty()) {
-			std::stable_sort(near.begin(), near.end(), [&](const auto *a, const auto *b) {
+			if (TileDistance(hero, point.at) <= 1) reach.push_back(&point);
+		if (!reach.empty()) {
+			std::stable_sort(reach.begin(), reach.end(), [&](const auto *a, const auto *b) {
 				return TileDistance(hero, a->at) < TileDistance(hero, b->at);
 			});
 			size_t next = 0;
 			if (SDL_GetTicks() - lastExaminedAt < 8000) {
-				for (size_t k = 0; k < near.size(); k++)
-					if (near[k]->text == lastExamined) next = (k + 1) % near.size();
+				for (size_t k = 0; k < reach.size(); k++)
+					if (reach[k]->text == lastExamined) next = (k + 1) % reach.size();
 			}
-			lastExamined = near[next]->text;
+			lastExamined = reach[next]->text;
 			lastExaminedAt = SDL_GetTicks();
-			MyPlayer->_pdir = GetDirection(hero, near[next]->at == hero ? hero + Direction::North : near[next]->at);
-			InitDiabloMsg(std::string(_(near[next]->text.c_str())));
-			RetroCoreLogInfo("Haven: examined " + near[next]->text);
+			MyPlayer->_pdir = GetDirection(hero, reach[next]->at == hero ? hero + Direction::North : reach[next]->at);
+			InitDiabloMsg(std::string(_(reach[next]->text.c_str())));
+			RetroCoreLogInfo("Haven: examined " + reach[next]->text);
 			return true;
 		}
 	}
