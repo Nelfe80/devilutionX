@@ -1720,8 +1720,9 @@ bool CanPut(Point position)
 		return false;
 	}
 #ifdef DEVILUTIONX_LIBRETRO
-	// NelfePlay haven tavern: nothing lies on its floor.
-	if (RetroHavenPeaceful())
+	// NelfePlay haven interiors (the combat cellar too): nothing the hero drops lies on their floor, a visit
+	// rebuilds the room.
+	if (RetroHavenInInterior())
 		return false;
 #endif
 
@@ -1930,7 +1931,7 @@ bool CanUseScroll(Player &player, SpellID spell)
 	if (leveltype == DTYPE_TOWN && !GetSpellData(spell).isAllowedInTown())
 		return false;
 #ifdef DEVILUTIONX_LIBRETRO
-	if (RetroHavenPeaceful() && !GetSpellData(spell).isAllowedInTown())
+	if (RetroHavenRefusesSpell(static_cast<int>(spell)))
 		return false;
 #endif
 
