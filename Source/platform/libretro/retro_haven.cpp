@@ -183,6 +183,16 @@ struct InteriorLayout {
 		std::vector<std::vector<uint16_t>> frames;
 	};
 	std::vector<Flame> flames;
+	// Partitions of the view seen through (layout "screens", 08/12): when the
+	// local hero stands on one of the "when" tiles (behind the partition), its
+	// "tiles" show their "pieces" (the partition dithered over what it hides),
+	// like the see-through walls of Diablo.
+	struct Screen {
+		std::vector<Point> tiles;
+		std::vector<uint16_t> pieces;
+		std::vector<Point> when;
+	};
+	std::vector<Screen> screens;
 	// Light of the heroes, folk and objects of a lit view: never darker than
 	// light_floor (0 bright .. 14), and the hero's own halo (radius, 0: none).
 	int lightFloor = 4;
@@ -993,6 +1003,31 @@ const InteriorLayout &ReadInterior(size_t index)
 				if (!flame.frames.empty() && !flame.tiles.empty()) layout.flames.push_back(std::move(flame));
 			}
 		}
+		if (const JsonValue *screens = root.Get("screens"); screens != nullptr && screens->kind == JsonValue::Array) {
+			for (const auto &item : screens->items) {
+				if (item.kind != JsonValue::Object) continue;
+				InteriorLayout::Screen screen;
+				auto points = [](const JsonValue *list, std::vector<Point> &out) {
+					if (list == nullptr || list->kind != JsonValue::Array) return;
+					for (const auto &t : list->items) {
+						Point tile;
+						if (!PointFrom(&t, tile)) throw std::runtime_error("screen tile out of range");
+						out.push_back(tile);
+					}
+				};
+				points(item.Get("tiles"), screen.tiles);
+				points(item.Get("when"), screen.when);
+				if (const JsonValue *pieces = item.Get("pieces"); pieces != nullptr && pieces->kind == JsonValue::Array) {
+					for (const auto &v : pieces->items) {
+						const int piece = v.kind == JsonValue::Number ? static_cast<int>(v.number) : 0;
+						if (piece < 1 || piece >= MAXTILES) throw std::runtime_error("screen piece out of range");
+						screen.pieces.push_back(static_cast<uint16_t>(piece));
+					}
+				}
+				if (screen.pieces.size() != screen.tiles.size()) throw std::runtime_error("screen pieces and tiles differ");
+				if (!screen.tiles.empty() && !screen.when.empty()) layout.screens.push_back(std::move(screen));
+			}
+		}
 		if (const JsonValue *edges = root.Get("edges"); edges != nullptr && edges->kind == JsonValue::Array) {
 			for (const auto &item : edges->items) {
 				if (item.kind != JsonValue::Array || item.items.size() < 3 || item.items[0].kind != JsonValue::Number
@@ -1680,6 +1715,9 @@ int ViewLightFloor = LightsMax - 1;
 int ViewHeroLight = 0;
 // Frame shown by each flame of the room (-1: none yet), and its light.
 std::vector<int> FlameFrame;
+// Screens of the view: the pieces their tiles show when off (read at entry), and whether each one is on.
+std::vector<std::vector<uint16_t>> ScreenBase;
+std::vector<bool> ScreenOn;
 std::vector<int> FlameLights;
 // Lines of the grid that block in the interior loaded (layout "edges"): bit 1
 // the line east of the tile, bit 2 the line south of it.
@@ -1741,6 +1779,20 @@ void UpdateViewLight(uint32_t now)
 			MyPlayer->lightId = NO_LIGHT;
 		} else if (Lights[MyPlayer->lightId].radius != ViewHeroLight) {
 			ChangeLightRadius(MyPlayer->lightId, static_cast<uint8_t>(ViewHeroLight));
+		}
+	}
+	// Partitions seen through while the hero stands behind them.
+	if (ScreenOn.size() == room->screens.size() && MyPlayer != nullptr) {
+		const Point here = MyPlayer->position.tile;
+		const Point next = MyPlayer->position.future;
+		for (size_t i = 0; i < room->screens.size(); i++) {
+			const InteriorLayout::Screen &screen = room->screens[i];
+			const bool on = std::find(screen.when.begin(), screen.when.end(), here) != screen.when.end()
+			    || std::find(screen.when.begin(), screen.when.end(), next) != screen.when.end();
+			if (on == ScreenOn[i]) continue;
+			ScreenOn[i] = on;
+			for (size_t k = 0; k < screen.tiles.size(); k++)
+				dPiece[screen.tiles[k].x][screen.tiles[k].y] = on ? screen.pieces[k] : ScreenBase[i][k];
 		}
 	}
 	if (FlameFrame.size() != room->flames.size()) return;
@@ -2006,6 +2058,8 @@ void RetroHavenInteriorTiles()
 	ViewLightFloor = LightsMax - 1;
 	FlameFrame.clear();
 	FlameLights.clear();
+	ScreenBase.clear();
+	ScreenOn.clear();
 	if (EdgesActive) {
 		for (auto &column : EdgeLines) column.fill(0);
 		EdgesActive = false;
@@ -2142,6 +2196,17 @@ void RetroHavenLoadInterior()
 				for (size_t k = 0; k < frame.size(); k++)
 					SOLData[frame[k]] = SOLData[dPiece[flame.tiles[k].x][flame.tiles[k].y]];
 		FlameFrame.assign(layout.flames.size(), -1);
+		// The see-through pieces of a partition block like the tile they replace.
+		ScreenBase.clear();
+		for (const InteriorLayout::Screen &screen : layout.screens) {
+			std::vector<uint16_t> base;
+			for (size_t k = 0; k < screen.tiles.size(); k++) {
+				base.push_back(static_cast<uint16_t>(dPiece[screen.tiles[k].x][screen.tiles[k].y]));
+				SOLData[screen.pieces[k]] = SOLData[base.back()];
+			}
+			ScreenBase.push_back(std::move(base));
+		}
+		ScreenOn.assign(layout.screens.size(), false);
 	}
 	// Partitions and railings stand on the lines of the grid, between two
 	// walkable tiles: they block there (RetroHavenEdgeBlocks).
