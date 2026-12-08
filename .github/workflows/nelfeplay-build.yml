@@ -47,6 +47,8 @@ jobs:
           python3 test/nelfeplay/run_storage_test.py
           g++ -std=c++20 -Wall -Wextra -Werror -pedantic -ISource Source/platform/libretro/retro_checkpoint_store.cpp Source/platform/libretro/retro_party_codec.cpp test/nelfeplay/retro_party_codec_test.cpp -lz -o build/retro_party_codec_test
           build/retro_party_codec_test
+          g++ -std=c++20 -Wall -Wextra -Werror -pedantic -ISource Source/platform/libretro/retro_village_core.cpp test/nelfeplay/retro_village_test.cpp -o build/retro_village_test
+          build/retro_village_test
           python3 test/nelfeplay/run_delta_test.py --build-dir build
           python3 test/nelfeplay/run_item_test.py --build-dir build
       - name: Assemble artifact

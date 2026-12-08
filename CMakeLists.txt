@@ -345,6 +345,7 @@ if(DEVILUTIONX_LIBRETRO)
     Source/platform/libretro/retro_checkpoint.cpp
     Source/platform/libretro/retro_party_codec.cpp
     Source/platform/libretro/retro_party.cpp
+    Source/platform/libretro/retro_village_core.cpp
     Source/platform/libretro/retro_haven.cpp)
   target_link_libraries(${BIN_TARGET} PRIVATE ZLIB::ZLIB)
   set_target_properties(${BIN_TARGET} PROPERTIES PREFIX ""
