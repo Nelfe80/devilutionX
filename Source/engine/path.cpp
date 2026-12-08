@@ -434,6 +434,11 @@ bool path_solid_pieces(Point startPosition, Point destinationPosition)
 	// both tiles are expected to be adjacent this doesn't matter beyond being a bit confusing
 	if (CrossesEdge(startPosition, destinationPosition))
 		return false;
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a diagonal way of the room past a solid side tile.
+	if (RetroHavenDiagonalPass(startPosition, destinationPosition))
+		return true;
+#endif
 	bool rv = true;
 	switch (GetPathDirection(startPosition, destinationPosition)) {
 	case 5: // Stepping north

@@ -9227,3 +9227,15 @@ msgstr ""
 
 msgid "Gillian's house"
 msgstr ""
+
+msgid "Tristram Cathedral"
+msgstr ""
+
+msgid "Tremain"
+msgstr ""
+
+msgid "Peace be with you, traveller. The stairs lead down to the labyrinth; may the Light keep you."
+msgstr ""
+
+msgid "{:s}: \"{:s}\""
+msgstr ""

@@ -534,6 +534,35 @@ de la ville, allure de la ville, aucun combat).
   piliers ordinaires. Une flamme attend sur une case tenue par une cloison en
   trame. Les piliers de rechange bloquent comme ceux qu'ils remplacent.
 
+#### Cathédrale (branche `feat/cathedrale`, 08/12)
+
+- `SL_NELFE_CATHEDRAL` (16 dans `dungeon` de la télémétrie), id `cathedral`,
+  disposition `nelfeplay/tristram_cathedral.json`, parent la ville : sa `door`
+  est la case de l'entrée de l'église (25,29), son `return` 25,30. La porte de
+  l'église fait donc ENTRER dans la nef (plus de demande d'Aventure) ; sans la
+  disposition ou ses tuiles, elle reste le portail fermé d'avant. Vue générée
+  d'après le pack v10 du user (piliers neufs à partir de 460 : `l1.min` en a
+  453 ; le haut de la nef, jusqu'à 360 px, porté par des cases hors salle
+  derrière les murs nord et ouest, solides).
+- `portals` : `[{"id": "west", "level": 1, "tiles": [[x, y], ...], "back":
+  [x, y]}]`. Le héros debout sur une case `tiles` déclenche la demande de
+  départ du havre (`portal.json`, même contenu que l'ancienne porte de
+  l'église : `"portal":"cathedral","level":1`) et repart vers `back`. Les deux
+  escaliers de la nef (ouest et est) en sont ; aucune distinction de palier
+  dans `portal.json` pour l'instant. Décision du user (08/12) : pas de descente
+  visible ni de hauteur sous les pieds.
+- `passes` : `[[x0, y0, x1, y1], ...]`, pas en diagonale permis malgré une
+  case voisine solide (coin coupé) : le plan de la nef est deux fois plus fin
+  que les cases ; le labo n'en pose que si le segment entre les deux centres
+  est libre (meubles, grille de navigation). Demandé par `path_solid_pieces`,
+  `PlrDirOK` et `IsPathBlocked`, après les bords.
+- Habitant `tremain` (`folk`) : sprite `towners\priest\priest8` du
+  `DIABDAT.MPQ` du joueur (jamais livré), 33 images ; nommé (son nom au-dessus
+  de lui quand le héros est à 3 cases) ; l'action lui fait dire une phrase
+  (aucun magasin). Sa case est solide.
+- Le blessé (`TOWN_DEADGUY`) n'est plus sur le parvis dans le havre ; le mode
+  campagne le garde.
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les

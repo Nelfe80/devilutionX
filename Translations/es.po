@@ -12417,3 +12417,15 @@ msgstr "Choza de Adria"
 
 msgid "Gillian's house"
 msgstr "Casa de Gillian"
+
+msgid "Tristram Cathedral"
+msgstr "Catedral de Tristram"
+
+msgid "Tremain"
+msgstr "Tremain"
+
+msgid "Peace be with you, traveller. The stairs lead down to the labyrinth; may the Light keep you."
+msgstr "La paz sea contigo, viajero. Las escaleras bajan al laberinto; que la Luz te proteja."
+
+msgid "{:s}: \"{:s}\""
+msgstr "{:s}: \"{:s}\""

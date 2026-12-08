@@ -134,6 +134,9 @@ bool PlrDirOK(const Player &player, Direction dir)
 	// NelfePlay haven: a partition on the line between the two tiles.
 	if (RetroHavenEdgeBlocks(position, futurePosition))
 		return false;
+	// NelfePlay haven: a diagonal way of the room past a solid side tile.
+	if (RetroHavenDiagonalPass(position, futurePosition))
+		return true;
 #endif
 
 	if (dir == Direction::East) {
