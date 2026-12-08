@@ -1802,8 +1802,13 @@ void UpdateViewLight(uint32_t now)
 		const int frame = static_cast<int>((now * static_cast<uint32_t>(flame.fps) / 1000 + i * 3) % flame.frames.size());
 		if (frame == FlameFrame[i]) continue;
 		FlameFrame[i] = frame;
-		for (size_t k = 0; k < flame.tiles.size(); k++)
-			dPiece[flame.tiles[k].x][flame.tiles[k].y] = flame.frames[frame][k];
+		for (size_t k = 0; k < flame.tiles.size(); k++) {
+			// A partition seen through holds the tile: the flame waits there.
+			bool screened = false;
+			for (size_t i2 = 0; i2 < room->screens.size() && i2 < ScreenOn.size() && !screened; i2++)
+				screened = ScreenOn[i2] && std::find(room->screens[i2].tiles.begin(), room->screens[i2].tiles.end(), flame.tiles[k]) != room->screens[i2].tiles.end();
+			if (!screened) dPiece[flame.tiles[k].x][flame.tiles[k].y] = flame.frames[frame][k];
+		}
 		// The light of the flame breathes with its loop (radius one tile larger
 		// on some frames): a light of the game, added to the painted light.
 		if (i < FlameLights.size() && FlameLights[i] != NO_LIGHT) {
