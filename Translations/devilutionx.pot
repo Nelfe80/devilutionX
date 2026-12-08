@@ -9239,3 +9239,45 @@ msgstr ""
 
 msgid "{:s}: \"{:s}\""
 msgstr ""
+
+msgid "Adria's cellar"
+msgstr ""
+
+msgid "The steps vanish into shadow."
+msgstr ""
+
+msgid "The gate is locked."
+msgstr ""
+
+msgid "The lock is intact."
+msgstr ""
+
+msgid "The brew simmers."
+msgstr ""
+
+msgid "The hearth is cold."
+msgstr ""
+
+msgid "These books are well worn."
+msgstr ""
+
+msgid "Someone searched the desk."
+msgstr ""
+
+msgid "The same mark, in the margin."
+msgstr ""
+
+msgid "The mark is still there, in the margin."
+msgstr ""
+
+msgid "Three red strokes on the label."
+msgstr ""
+
+msgid "One of these skulls has horns."
+msgstr ""
+
+msgid "The same mark is cut into the stone."
+msgstr ""
+
+msgid "The streak leads to the gate."
+msgstr ""

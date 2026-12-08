@@ -12018,3 +12018,45 @@ msgstr "La pace sia con te, viaggiatore. Le scale scendono nel labirinto; che la
 
 msgid "{:s}: \"{:s}\""
 msgstr "{:s}: \"{:s}\""
+
+msgid "Adria's cellar"
+msgstr "Cantina di Adria"
+
+msgid "The steps vanish into shadow."
+msgstr "I gradini si perdono nell'ombra."
+
+msgid "The gate is locked."
+msgstr "La grata è chiusa a chiave."
+
+msgid "The lock is intact."
+msgstr "La serratura è intatta."
+
+msgid "The brew simmers."
+msgstr "La pozione sobbolle."
+
+msgid "The hearth is cold."
+msgstr "Il focolare è freddo."
+
+msgid "These books are well worn."
+msgstr "Questi libri sono molto consumati."
+
+msgid "Someone searched the desk."
+msgstr "Qualcuno ha frugato nello scrittoio."
+
+msgid "The same mark, in the margin."
+msgstr "Lo stesso segno, a margine."
+
+msgid "The mark is still there, in the margin."
+msgstr "Il segno è ancora lì, a margine."
+
+msgid "Three red strokes on the label."
+msgstr "Tre tratti rossi sull'etichetta."
+
+msgid "One of these skulls has horns."
+msgstr "Uno di questi teschi ha le corna."
+
+msgid "The same mark is cut into the stone."
+msgstr "Lo stesso segno è inciso nella pietra."
+
+msgid "The streak leads to the gate."
+msgstr "La traccia porta alla grata."
