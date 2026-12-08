@@ -313,6 +313,10 @@ void StartSpell(Player &player, Direction d, WorldTileCoord cx, WorldTileCoord c
 
 	if (RefusesCombat(player) && !GetSpellData(player.queuedSpell.spellId).isAllowedInTown())
 		return;
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenRefusesSpell(static_cast<int>(player.queuedSpell.spellId)))
+		return;
+#endif
 
 	// Checks conditions for spell again, cause initial check was done when spell was queued and the parameters could be changed meanwhile
 	bool isValid = true;
@@ -3226,6 +3230,12 @@ void CheckPlrSpell(bool isShiftHeld, SpellID spellID, SpellType spellType)
 		myPlayer.Say(HeroSpeech::ICantCastThatHere);
 		return;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenRefusesSpell(static_cast<int>(spellID))) {
+		myPlayer.Say(HeroSpeech::ICantCastThatHere);
+		return;
+	}
+#endif
 
 	SpellCheckResult spellcheck = SpellCheckResult::Success;
 	switch (spellType) {

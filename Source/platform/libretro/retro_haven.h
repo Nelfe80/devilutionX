@@ -62,6 +62,7 @@ void RetroHavenDrawNames(const Surface &out, bool zoomed);
 bool RetroHavenInInterior();  // the hero is in an interior of the haven
 bool RetroHavenInTavern();    // the hero is in the tavern (ground floor)
 bool RetroHavenPeaceful();    // interior: no attack, town rules for spells
+bool RetroHavenRefusesSpell(int spell); // interior: town portal never, other spells as the room's rules say
 bool RetroHavenTownLike();    // town or interior: town looks of the heroes
 // CheckTriggers: the hero stands on the door of an interior of the place he
 // is in (town or interior) and is not talking: he enters. True when handled.

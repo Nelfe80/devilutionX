@@ -21,6 +21,7 @@
 #include <SDL.h>
 
 #include "DiabloUI/ui_flags.hpp"
+#include "cursor.h"
 #include "diablo.h"
 #include "diablo_msg.hpp"
 #include "engine.h"
@@ -138,6 +139,9 @@ struct InteriorLayout {
 	Point back;
 	std::vector<Point> exits;
 	int ambientLight = 3;
+	// "combat": true : dungeon rules in this interior (attacks, spells, barrels broken by a blow); the other
+	// interiors keep town rules (the tavern cellar only, decision of 08/12)
+	bool combat = false;
 	std::string palette; // fixed palette of the room (empty: the random one of the tileset)
 	// Palette our own tiles and furniture are painted in (its indices 0-127
 	// differ from the cathedral's, 128-255 stay the game's): used only when our
@@ -853,6 +857,7 @@ const InteriorLayout &ReadInterior(size_t index)
 		if (!PointFrom(root.Get("spawn"), layout.spawn) || !door || !back)
 			throw std::runtime_error("spawn or door missing");
 		layout.ambientLight = std::clamp(NumberOr(root, "ambient_light", 3), 0, 15);
+		if (const JsonValue *c = root.Get("combat"); c != nullptr && c->kind == JsonValue::Bool) layout.combat = c->boolean;
 		layout.palette = TextOr(root, "palette");
 		if (!layout.palette.empty() && !FindAsset(layout.palette).ok()) layout.palette.clear();
 		layout.tilesPalette = TextOr(root, "tiles_palette");
@@ -1500,7 +1505,18 @@ bool RetroHavenInTavern()
 
 bool RetroHavenPeaceful()
 {
-	return H.active && setlevel && IsNelfeInterior(setlvlnum);
+	if (!H.active || !setlevel || !IsNelfeInterior(setlvlnum)) return false;
+	const InteriorLayout *room = Here();
+	return room == nullptr || !room->combat;
+}
+
+bool RetroHavenRefusesSpell(int spellId)
+{
+	const auto spell = static_cast<SpellID>(spellId);
+	// An interior is a set level of the haven: a town portal opened there would lead nowhere sensible.
+	if (!H.active || !setlevel || !IsNelfeInterior(setlvlnum)) return false;
+	if (spell == SpellID::TownPortal) return true;
+	return RetroHavenPeaceful() && !GetSpellData(spell).isAllowedInTown();
 }
 
 bool RetroHavenTownLike()
@@ -2213,12 +2229,17 @@ bool RetroHavenInteriorAction()
 			bestDistance = distance;
 		}
 	}
-	// A seat at hand first, then the tavern folk next to the hero (their own
-	// talk menu), then a ghost within 2 tiles, then a seat 2 tiles away.
+	// A seat at hand first, then an object of the game right next to the hero
+	// (barrel, bucket, pot, sack : the ordinary action breaks or opens it), then
+	// the tavern folk next to the hero (their own talk menu), then a ghost
+	// within 2 tiles, then a seat 2 tiles away ; else the ordinary action
+	// (an object further away, an attack in a combat room).
 	if (bestTable >= 0 && bestDistance <= 1) {
 		Sit(*room, bestTable, bestSeat);
 		return true;
 	}
+	if (ObjectUnderCursor != nullptr && ObjectUnderCursor->_oSelFlag != 0 && TileDistance(hero, ObjectUnderCursor->position) <= 1)
+		return false;
 	if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
 		MyPlayer->_pdir = GetDirection(hero, npc->tile);
 		StartStore(npc->talk);
@@ -2229,8 +2250,11 @@ bool RetroHavenInteriorAction()
 		Sit(*room, bestTable, bestSeat);
 		return true;
 	}
-	if (takenNearby) InitDiabloMsg("This seat is taken.");
-	return true;
+	if (takenNearby) {
+		InitDiabloMsg("This seat is taken.");
+		return true;
+	}
+	return false;
 }
 
 } // namespace devilution
