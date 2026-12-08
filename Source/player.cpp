@@ -131,12 +131,13 @@ bool PlrDirOK(const Player &player, Direction dir)
 		return false;
 	}
 #ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a diagonal way of the room, checked clear by the lab
+	// (past a solid side tile, or the end of a line that blocks).
+	if (RetroHavenDiagonalPass(position, futurePosition))
+		return true;
 	// NelfePlay haven: a partition on the line between the two tiles.
 	if (RetroHavenEdgeBlocks(position, futurePosition))
 		return false;
-	// NelfePlay haven: a diagonal way of the room past a solid side tile.
-	if (RetroHavenDiagonalPass(position, futurePosition))
-		return true;
 #endif
 
 	if (dir == Direction::East) {
