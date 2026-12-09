@@ -681,11 +681,14 @@ bool VillageOccupies(const char *place, Point tile)
 bool VillageTalkInInterior(const char *place, Point hero, int range)
 {
 	if (!V.ok) return false;
+	// The nearest in tiles, then in straight line (behind a counter, two people
+	// two tiles away: the one in front of the hero).
+	auto weight = [&hero](Point p) { return TileDistance(hero, p) * 1000 + (p.x - hero.x) * (p.x - hero.x) + (p.y - hero.y) * (p.y - hero.y); };
 	Live *nearest = nullptr;
-	int best = range + 1;
+	int best = (range + 1) * 1000;
 	for (Live &live : V.live) {
 		if (live.pose.place != place) continue;
-		const int distance = TileDistance(hero, P(live.pose.tile));
+		const int distance = weight(P(live.pose.tile));
 		if (distance < best) {
 			best = distance;
 			nearest = &live;
@@ -694,7 +697,7 @@ bool VillageTalkInInterior(const char *place, Point hero, int range)
 	const SwapLive *nearSwap = nullptr;
 	for (const SwapLive &s : V.swaps) {
 		if (s.shown < 0 || s.swap->spots[s.shown].place != place) continue;
-		const int distance = TileDistance(hero, P(s.swap->spots[s.shown].tile));
+		const int distance = weight(P(s.swap->spots[s.shown].tile));
 		if (distance < best) {
 			best = distance;
 			nearSwap = &s;
