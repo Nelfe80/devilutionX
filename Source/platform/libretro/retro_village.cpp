@@ -791,7 +791,10 @@ bool VillageCanTalk(Point hero, Point folk)
 {
 	const int dx = folk.x - hero.x, dy = folk.y - hero.y;
 	if (std::max(std::abs(dx), std::abs(dy)) <= 1) return true;
-	if ((std::abs(dx) == 2 && dy == 0) || (dx == 0 && std::abs(dy) == 2)) return IsTileSolid(hero + Displacement { dx / 2, dy / 2 });
+	if ((std::abs(dx) == 2 && dy == 0) || (dx == 0 && std::abs(dy) == 2)) {
+		const Point counter = hero + Displacement { dx / 2, dy / 2 };
+		return IsTileSolid(counter) || !IsTileWalkable(counter);
+	}
 	return false;
 }
 
