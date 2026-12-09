@@ -110,32 +110,30 @@ int64_t MsSinceAnchor(const Clock &clock, int msOfSecond, int anchorS)
 	return s * 1000 + msOfSecond;
 }
 
-GameTime GameTimeAt(const Clock &clock, int msOfSecond, int anchorS, int scale)
+GameTime GameTimeAt(int64_t unixMs, int anchorS, int scale)
 {
 	GameTime out;
 	if (scale <= 1) {
+		// The day of Paris itself.
+		const Clock clock = ParisClock(unixMs / 1000 - (unixMs % 1000 < 0 ? 1 : 0));
+		const int msOfSecond = static_cast<int>(((unixMs % 1000) + 1000) % 1000);
 		out.day = AnchorDate(clock, anchorS);
 		out.msSinceAnchor = MsSinceAnchor(clock, msOfSecond, anchorS);
 		out.secondsOfDay = clock.secondsOfDay;
 		out.gameMsOfDay = clock.secondsOfDay * 1000LL + msOfSecond;
 		return out;
 	}
-	const int64_t parisMs = clock.secondsOfDay * 1000LL + msOfSecond;
-	out.gameMsOfDay = parisMs * scale % DayMs;
+	// A fixed anchor in UTC (user, 09/12): no jump at the changes of summer time.
+	// Offset 0: noon of the game falls at 11:00 UTC (noon of Paris in winter), and
+	// at every odd hour of UTC.
+	const int64_t game = unixMs * scale; // game ms since 1970-01-01 00:00 UTC
+	out.gameMsOfDay = ((game % DayMs) + DayMs) % DayMs;
 	out.secondsOfDay = static_cast<int>(out.gameMsOfDay / 1000);
-	const int64_t cycleMs = DayMs / scale;
-	int64_t rel = parisMs - anchorS * 1000LL / scale;
-	int64_t days = clock.days;
-	if (rel < 0) {
-		rel += DayMs;
-		--days;
-	}
-	int y, m, d;
-	CivilFromDays(days, y, m, d);
-	char text[32];
-	std::snprintf(text, sizeof(text), "%04d-%02d-%02d/%d", y, m, d, static_cast<int>(rel / cycleMs));
-	out.day = text;
-	out.msSinceAnchor = rel % cycleMs;
+	const int64_t sinceAnchor = game - anchorS * 1000LL;
+	int64_t n = sinceAnchor / DayMs;
+	if (sinceAnchor % DayMs < 0) --n;
+	out.day = "g" + std::to_string(n); // the number of the game day (seed of the +-20 %)
+	out.msSinceAnchor = (sinceAnchor - n * DayMs) / scale;
 	return out;
 }
 

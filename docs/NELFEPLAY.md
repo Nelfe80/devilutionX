@@ -590,13 +590,13 @@ Les habitants qui marchent (Gillian, Ogden, Garda, Griswold) vivent une journée
 calcule seule où est chacun à cet instant (`retro_village_core.cpp`, pur, test
 `test/nelfeplay/retro_village_test.cpp`).
 
-- Heure de Paris tirée de l'heure UTC du système : UTC+2 du dernier dimanche de
-  mars 01:00 UTC au dernier dimanche d'octobre 01:00 UTC, UTC+1 sinon.
-- Heure du jeu = heure de Paris x `scale` (12 : une journée de jeu dure 2 h
-  réelles) depuis minuit de Paris (`GameTimeAt`) ; la journée de jeu commence à
-  l'ancre (04:00 du jeu = 00:20, 02:20... de Paris) et porte la clé
-  `AAAA-MM-JJ/n` (n = cycle du jour). Au changement d'heure d'été, l'heure du jeu
-  saute de 12 h (une fois par an dans chaque sens, la nuit).
+- Heure du jeu (`GameTimeAt`, `scale` > 1) = (ms UTC depuis 1970 x `scale`)
+  modulo 24 h, ancre UTC FIXE : aucun saut au changement d'heure d'été ; à x12,
+  une journée de jeu dure 2 h réelles et midi du jeu tombe à 11:00 UTC (midi de
+  Paris l'hiver) et à chaque heure impaire d'UTC. La journée de jeu commence à
+  l'ancre (04:00 du jeu) et porte la clé `g<n>` (n = numéro de la journée de jeu,
+  graine du ±20 %). Avec `scale` 1 : l'heure de Paris (UTC+2 du dernier dimanche
+  de mars 01:00 UTC au dernier dimanche d'octobre 01:00 UTC, UTC+1 sinon).
 - Données : `assets/nelfeplay/village.json` (`nelfeplay.village/1`), compilé par
   le labo depuis une source lisible : `scale`, pour chaque habitant ses `spans`
   (plages en heures du jeu et routine), ses `routines` (arrêts `[lieu, x, y,

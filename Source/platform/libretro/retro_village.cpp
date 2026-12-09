@@ -103,10 +103,17 @@ int64_t VillageUnixMs()
 		if (const char *text = std::getenv("NELFEPLAY_VILLAGE_HEURE"); text != nullptr && *text != '\0') {
 			int h = 0, m = 0, s = 0;
 			if (std::sscanf(text, "%d:%d:%d", &h, &m, &s) >= 2 && h >= 0 && h < 24 && m >= 0 && m < 60) {
-				// The hour of the GAME: with a faster game clock, Paris is set in the first cycle of the day.
-				const village::Clock now = village::ParisClock(V.realStart / 1000);
-				const int64_t delta = static_cast<int64_t>(h * 3600 + m * 60 + s) * 1000 / std::max(1, V.data.scale) - now.secondsOfDay * 1000LL;
-				V.virtualStart = V.realStart - V.realStart % 1000 + delta;
+				// The hour of the GAME, reached by going back at most one game day.
+				const int64_t want = static_cast<int64_t>(h * 3600 + m * 60 + s) * 1000;
+				const int scale = std::max(1, V.data.scale);
+				if (scale > 1) {
+					const int64_t now = village::GameTimeAt(V.realStart, V.data.anchorS, scale).gameMsOfDay;
+					const int64_t back = ((now - want) % (86400LL * 1000) + 86400LL * 1000) % (86400LL * 1000);
+					V.virtualStart = V.realStart - (back + scale - 1) / scale;
+				} else {
+					const village::Clock now = village::ParisClock(V.realStart / 1000);
+					V.virtualStart = V.realStart - V.realStart % 1000 + want - now.secondsOfDay * 1000LL;
+				}
 				RetroCoreLogInfo(std::string("Village: clock forced to ") + text + " (game hour).");
 			}
 		}
@@ -501,8 +508,7 @@ void LayDayLight(int level, bool show)
 
 village::GameTime GameNow()
 {
-	const int64_t unixMs = VillageUnixMs();
-	return village::GameTimeAt(village::ParisClock(unixMs / 1000), static_cast<int>(unixMs % 1000), V.data.anchorS, V.data.scale);
+	return village::GameTimeAt(VillageUnixMs(), V.data.anchorS, V.data.scale);
 }
 
 int SecondsOfDayNow()
