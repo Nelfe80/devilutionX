@@ -110,6 +110,9 @@ int RetroHavenLightFloor();
 // line, or, for a diagonal step, when one of them touches the corner it cuts.
 // Steps, paths and monsters all ask it; false outside such an interior.
 bool RetroHavenEdgeBlocks(Point from, Point to);
+// A diagonal step of the room allowed although a side tile is solid (layout
+// "passes": the plan is finer than the tiles); false elsewhere.
+bool RetroHavenDiagonalPass(Point from, Point to);
 void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTarget);
 // Drawing offset in pixels of an object of an interior (furniture "offset"):
 // zero everywhere else. Only where the sprite is drawn moves.

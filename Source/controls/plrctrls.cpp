@@ -1289,7 +1289,11 @@ void SpellBookMove(AxisDirection dir)
 bool IsPathBlocked(Point position, Direction dir)
 {
 #ifdef DEVILUTIONX_LIBRETRO
-	// NelfePlay haven: a partition on the line, never walked around.
+	// NelfePlay haven: a diagonal way of the room, checked clear by the lab
+	// (past a solid side tile, or the end of a line that blocks).
+	if (RetroHavenDiagonalPass(position, position + dir))
+		return false;
+	// A partition on the line, never walked around.
 	if (RetroHavenEdgeBlocks(position, position + dir))
 		return true;
 #endif

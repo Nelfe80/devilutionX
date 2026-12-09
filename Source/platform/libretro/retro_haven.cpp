@@ -218,6 +218,36 @@ struct InteriorLayout {
 	// inner door is a line left out): [x, y, side] with side N, E, S or W of
 	// the tile, kept as the line east (bit 1) or south (bit 2) of a tile.
 	std::vector<std::pair<Point, uint8_t>> edges;
+	// Ways down from an interior (layout "portals", the two stairs of the
+	// cathedral): stepping on one of its tiles asks for the dungeon like the
+	// church door of the haven did (portal.json, first level "level"), and the
+	// hero walks back to "back".
+	struct Portal {
+		std::string id;
+		// 0: a way down not yet linked to a level of the dungeon: "message" is
+		// shown, nothing is asked, the hero walks back.
+		int level = 1;
+		std::string message;
+		std::vector<Point> tiles;
+		Point back;
+	};
+	std::vector<Portal> portals;
+	// Diagonal steps allowed although a side tile is solid (layout "passes"
+	// [[x0, y0, x1, y1]]): the plan of the room is finer than the tiles (a
+	// gap between a stall and a brazier); the lab checks the way is clear.
+	std::vector<std::pair<Point, Point>> passes;
+	// Points to examine (layout "examine" [{"at": [x, y], "text": "..."}]): the
+	// action within one tile shows the text (English, translated by the
+	// catalogue of the game); several in reach take turns.
+	struct Examine {
+		Point at;
+		std::string text;
+	};
+	std::vector<Examine> examine;
+	// Other states of the same room (layout "states" {"name": "<asset of its
+	// layout>"}, the default one has none): chosen when the hero enters, from
+	// player.ini "state.<id>=<name>", kept for the visit.
+	std::vector<std::pair<std::string, std::string>> states;
 	// Store menu that offers to enter (talk id of the owner standing outside:
 	// Smith, Healer, Witch, Barmaid), TalkID::None: none.
 	TalkID talk = TalkID::None;
@@ -237,6 +267,8 @@ constexpr InteriorDef InteriorDefs[] = {
 	{ SL_NELFE_WITCH, "witch", "nelfeplay\\adria_shack.json" },
 	{ SL_NELFE_GILLIAN, "gillian", "nelfeplay\\gillian_house.json" },
 	{ SL_NELFE_CELLAR, "cellar", "nelfeplay\\rising_sun_cellar.json" },
+	{ SL_NELFE_CATHEDRAL, "cathedral", "nelfeplay\\tristram_cathedral.json" },
+	{ SL_NELFE_ADRIA_CELLAR, "adria_cellar", "nelfeplay\\adria_cellar.json" },
 };
 constexpr size_t InteriorCount = std::size(InteriorDefs);
 static_assert(InteriorCount == SL_NELFE_LAST_INTERIOR - SL_NELFE_FIRST_INTERIOR + 1, "one layout per interior level");
@@ -283,6 +315,11 @@ struct HavenState {
 
 HavenState H;
 InteriorLayout Interiors[InteriorCount];
+// Other states of the interiors (layout "states"), read when first chosen, by
+// asset; and the state of each interior for the current visit (nullptr: its
+// default layout).
+std::map<std::string, InteriorLayout> InteriorStates;
+std::array<const InteriorLayout *, InteriorCount> InteriorState {};
 // Tile where the hero appears in the interior being loaded, instead of its
 // spawn: going down the tavern stairs from the upstairs rooms.
 std::optional<Point> InteriorSpawn;
@@ -559,6 +596,7 @@ const InteriorLayout *Here()
 	if (!H.active || !setlevel) return nullptr;
 	const int index = InteriorIndex(setlvlnum);
 	if (index < 0 || !Interiors[index].ok) return nullptr;
+	if (InteriorState[index] != nullptr) return InteriorState[index];
 	return &Interiors[index];
 }
 
@@ -741,6 +779,8 @@ struct TavernNpc {
 	Displacement offset { 0, 0 };
 	TalkID talk = TalkID::None;
 	const char *cel = nullptr;
+	const char *name = nullptr; // shown above him when the hero is near (translated when drawn)
+	const char *line = nullptr; // what he says when spoken to, without a store
 	int frames = 1;
 	int delayMs = 150;
 	std::optional<OwnedClxSpriteList> sprites;
@@ -764,6 +804,15 @@ bool NpcKind(const std::string &id, TavernNpc &npc)
 		npc.cel = "towners\\drunk\\twndrunk";
 		npc.frames = 18;
 		npc.delayMs = 150;
+	} else if (id == "tremain") {
+		// The priest of the cathedral (cut content of Diablo: its sprite is in
+		// the player's DIABDAT.MPQ, never shipped). No store: one line for now.
+		npc.talk = TalkID::None;
+		npc.cel = "towners\\priest\\priest8";
+		npc.frames = 33;
+		npc.delayMs = 150;
+		npc.name = N_("Tremain");
+		npc.line = N_("Peace be with you, traveller. The stairs lead down to the labyrinth; may the Light keep you.");
 	} else {
 		return false;
 	}
@@ -807,6 +856,10 @@ void DrawTavernFolk(const Surface &out, Point tilePosition, Point targetBufferPo
 		const uint32_t step = (now / static_cast<uint32_t>(npc.delayMs)) % (2 * count);
 		const uint32_t frame = step < count ? step : 2 * count - 1 - step;
 		ClxDrawLight(out, targetBufferPosition + Displacement { -CalculateWidth2(96), 0 } + npc.offset, list[frame]);
+		// A named folk (the priest) carries his name when the hero can speak to him.
+		if (npc.name != nullptr && MyPlayer != nullptr && H.labels.size() < MaxGhosts
+		    && std::max(std::abs(MyPlayer->position.tile.x - npc.tile.x), std::abs(MyPlayer->position.tile.y - npc.tile.y)) <= 3)
+			H.labels.push_back({ targetBufferPosition + npc.offset + Displacement { 0, -static_cast<int>(list[frame].height()) + 14 }, std::string(_(npc.name)), false, false });
 	}
 }
 
@@ -846,17 +899,15 @@ TalkID TalkFromText(const std::string &text)
 
 // The layout travels with the map in our assets. Read once; anything wrong
 // keeps the interior closed (its door does nothing).
-const InteriorLayout &ReadInterior(size_t index)
+// The layout of an interior (or of one of its states) read from an asset;
+// anything wrong leaves it not ok.
+void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 {
-	InteriorLayout &layout = Interiors[index];
-	if (layout.read) return layout;
-	layout.read = true;
-	const char *asset = InteriorDefs[index].layout;
 	const std::string name = InteriorDefs[index].id;
 	try {
 		if (!FindAsset(asset).ok()) {
 			RetroCoreLogInfo("Haven: no " + name + " in the assets, its door stays closed.");
-			return layout;
+			return;
 		}
 		size_t size = 0;
 		auto data = LoadFileInMem<char>(asset, &size);
@@ -1063,6 +1114,46 @@ const InteriorLayout &ReadInterior(size_t index)
 				layout.edges.emplace_back(at, bit);
 			}
 		}
+		if (const JsonValue *portals = root.Get("portals"); portals != nullptr && portals->kind == JsonValue::Array) {
+			for (const auto &item : portals->items) {
+				if (item.kind != JsonValue::Object) continue;
+				InteriorLayout::Portal portal;
+				portal.id = TextOr(item, "id");
+				portal.level = std::clamp(NumberOr(item, "level", 1), 0, 16);
+				if (!PointFrom(item.Get("back"), portal.back)) throw std::runtime_error("portal without its way back");
+				if (const JsonValue *tiles = item.Get("tiles"); tiles != nullptr && tiles->kind == JsonValue::Array) {
+					for (const auto &t : tiles->items) {
+						Point tile;
+						if (!PointFrom(&t, tile)) throw std::runtime_error("portal tile out of range");
+						if (tile == portal.back) throw std::runtime_error("portal tile on its way back");
+						portal.tiles.push_back(tile);
+					}
+				}
+				portal.message = TextOr(item, "message");
+				if (portal.level == 0 && portal.message.empty()) portal.message = "...";
+				if (!portal.tiles.empty()) layout.portals.push_back(std::move(portal));
+			}
+		}
+		if (const JsonValue *passes = root.Get("passes"); passes != nullptr && passes->kind == JsonValue::Array) {
+			for (const auto &item : passes->items) {
+				Point from, to;
+				if (!PointFrom(&item, from, 0) || !PointFrom(&item, to, 2)) continue;
+				if (std::abs(from.x - to.x) != 1 || std::abs(from.y - to.y) != 1) continue;
+				layout.passes.emplace_back(from, to);
+			}
+		}
+		if (const JsonValue *examine = root.Get("examine"); examine != nullptr && examine->kind == JsonValue::Array) {
+			for (const auto &item : examine->items) {
+				InteriorLayout::Examine point;
+				if (item.kind != JsonValue::Object || !PointFrom(item.Get("at"), point.at)) continue;
+				point.text = TextOr(item, "text");
+				if (!point.text.empty()) layout.examine.push_back(std::move(point));
+			}
+		}
+		if (const JsonValue *states = root.Get("states"); states != nullptr && states->kind == JsonValue::Object) {
+			for (const auto &[state, asset] : states->fields)
+				if (asset.kind == JsonValue::String && !asset.text.empty()) layout.states.emplace_back(state, asset.text);
+		}
 		// The tavern keeps its former rule: tables are part of its layout (not
 		// yet those of a generated view).
 		if (layout.exits.empty() || (index == 0 && layout.tables.empty() && layout.view.empty())) throw std::runtime_error("no exit or no table");
@@ -1071,6 +1162,14 @@ const InteriorLayout &ReadInterior(size_t index)
 		layout.ok = false;
 		RetroCoreLogInfo("Haven: " + name + " layout refused: " + e.what());
 	}
+}
+
+const InteriorLayout &ReadInterior(size_t index)
+{
+	InteriorLayout &layout = Interiors[index];
+	if (layout.read) return layout;
+	layout.read = true;
+	ParseInterior(index, InteriorDefs[index].layout, layout);
 	return layout;
 }
 
@@ -1587,11 +1686,58 @@ bool RetroHavenTownLike()
 
 namespace {
 
+// A value of haven/player.ini ("key=value" lines), empty if missing.
+std::string HavenIniValue(const std::string &key)
+{
+	std::error_code error;
+	const auto ini = H.root / "player.ini";
+	if (!std::filesystem::is_regular_file(ini, error)) return {};
+	try {
+		const Bytes bytes = checkpoint::ReadFile(ini, 16384);
+		const std::string text(bytes.begin(), bytes.end());
+		size_t start = 0;
+		while (start < text.size()) {
+			size_t end = text.find('\n', start);
+			if (end == std::string::npos) end = text.size();
+			std::string line = text.substr(start, end - start);
+			while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+			if (line.size() > key.size() && line.compare(0, key.size(), key) == 0 && line[key.size()] == '=') return line.substr(key.size() + 1);
+			start = end + 1;
+		}
+	} catch (const std::exception &) {
+	}
+	return {};
+}
+
+// The state of an interior for this visit: player.ini "state.<id>=<name>" when
+// its layout knows that state and its layout reads well, else the default one.
+void ChooseInteriorState(size_t index)
+{
+	InteriorState[index] = nullptr;
+	const InteriorLayout &base = ReadInterior(index);
+	if (!base.ok || base.states.empty()) return;
+	const std::string wanted = HavenIniValue(std::string("state.") + InteriorDefs[index].id);
+	if (wanted.empty()) return;
+	for (const auto &[state, asset] : base.states) {
+		if (state != wanted) continue;
+		auto [it, added] = InteriorStates.try_emplace(asset);
+		if (added) {
+			it->second.read = true;
+			ParseInterior(index, asset.c_str(), it->second);
+		}
+		if (it->second.ok) InteriorState[index] = &it->second;
+		RetroCoreLogInfo(std::string("Haven: ") + InteriorDefs[index].id + " state " + state + (it->second.ok ? "." : " refused, the default one."));
+		return;
+	}
+	RetroCoreLogInfo(std::string("Haven: ") + InteriorDefs[index].id + " has no state " + wanted + ", the default one.");
+}
+
 // Enters an interior; spawn: where the hero appears (empty: the spawn of its
 // layout). Every visit rebuilds it from the map: nothing of a former visit is kept.
 void EnterInterior(size_t index, std::optional<Point> spawn)
 {
 	if (!InteriorAvailable(index) || MyPlayer == nullptr) return;
+	ChooseInteriorState(index);
 	ReleaseSeat();
 	H.doorHold = { -1, -1 };
 	Player &player = *MyPlayer;
@@ -1611,6 +1757,27 @@ bool RetroHavenCheckDoors()
 	const char *place = CurrentPlace();
 	if (*place == '\0') return false;
 	const Point tile = MyPlayer->position.tile;
+	// The ways down of an interior (the stairs of the cathedral): the request for
+	// the dungeon of the former church door, and the hero walks back (08/12).
+	if (const InteriorLayout *room = Here(); room != nullptr) {
+		for (const InteriorLayout::Portal &portal : room->portals) {
+			if (std::find(portal.tiles.begin(), portal.tiles.end(), tile) == portal.tiles.end()) continue;
+			if (portal.level <= 0) {
+				// A way down not linked to the dungeon yet: its message, and back.
+				if (SDL_GetTicks() - H.lastPortalAt > 2000) {
+					InitDiabloMsg(std::string(_(portal.message.c_str())));
+					RetroCoreLogInfo("Haven: stairs " + portal.id + " of the " + place + " not linked yet.");
+				}
+				H.lastPortalAt = SDL_GetTicks();
+				NetSendCmdLoc(MyPlayerId, true, CMD_WALKXY, portal.back);
+				return true;
+			}
+			if (H.lastPortal != portal.level || SDL_GetTicks() - H.lastPortalAt > 2000)
+				RetroCoreLogInfo("Haven: stairs " + portal.id + " of the " + place + ".");
+			RetroHavenPortal(portal.level, portal.back);
+			return true;
+		}
+	}
 	for (size_t i = 0; i < InteriorCount; i++) {
 		if (!InteriorAvailable(i)) continue;
 		const InteriorLayout &layout = Interiors[i];
@@ -1748,6 +1915,8 @@ std::vector<int> FlameLights;
 // Lines of the grid that block in the interior loaded (layout "edges"): bit 1
 // the line east of the tile, bit 2 the line south of it.
 bool EdgesActive = false;
+// Diagonal steps of the room allowed past a solid side tile (layout "passes").
+std::vector<std::pair<Point, Point>> DiagonalPasses;
 std::array<std::array<uint8_t, MAXDUNY>, MAXDUNX> EdgeLines {};
 
 bool EdgeLine(int x, int y, uint8_t bit)
@@ -2052,6 +2221,13 @@ bool RetroHavenEdgeBlocks(Point from, Point to)
 	return EdgeLine(x, y, 1) || EdgeLine(x, y + 1, 1) || EdgeLine(x, y, 2) || EdgeLine(x + 1, y, 2);
 }
 
+bool RetroHavenDiagonalPass(Point from, Point to)
+{
+	for (const auto &[a, b] : DiagonalPasses)
+		if ((a == from && b == to) || (a == to && b == from)) return true;
+	return false;
+}
+
 bool RetroHavenVoidTile(Point tile)
 {
 	return TavernVoidActive && tile.x >= 0 && tile.y >= 0 && tile.x < MAXDUNX && tile.y < MAXDUNY && TavernVoid[tile.x][tile.y];
@@ -2095,6 +2271,7 @@ void RetroHavenInteriorTiles()
 		for (auto &column : EdgeLines) column.fill(0);
 		EdgesActive = false;
 	}
+	DiagonalPasses.clear();
 	TavernObjectOffset.fill(Displacement { 0, 0 });
 	TavernOffsetsActive = false;
 	const InteriorLayout *room = Here();
@@ -2176,7 +2353,7 @@ void RetroHavenLoadInterior()
 	const int index = InteriorIndex(setlvlnum);
 	if (index < 0 || !ReadInterior(static_cast<size_t>(index)).ok)
 		RetroCoreFatal("NelfePlay haven: the map of this interior is missing from the assets.");
-	const InteriorLayout &layout = Interiors[index];
+	const InteriorLayout &layout = InteriorState[index] != nullptr ? *InteriorState[index] : Interiors[index];
 	const std::string name = InteriorDefs[index].id;
 	// Rebuilt at every visit. From one interior to another (tavern <-> upstairs),
 	// StartNewLvl has already set setlvlnum to the new one when the level being
@@ -2244,6 +2421,7 @@ void RetroHavenLoadInterior()
 	for (const auto &[tile, bit] : layout.edges)
 		EdgeLines[tile.x][tile.y] |= bit;
 	EdgesActive = !layout.edges.empty();
+	DiagonalPasses = layout.passes;
 	// Furniture is made of native objects: none can be selected, opened,
 	// broken or trapped here. In a view, the objects of the map are the
 	// dynamic ones of the plan (barrels, buckets): they stay breakable, never
@@ -2305,7 +2483,7 @@ bool RetroHavenInteriorAction()
 		// From a seat, the action speaks to a nearby ghost, then to the tavern
 		// folk across the table or the counter, or stands up.
 		if (RetroHavenInteract(99)) return true;
-		if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
+		if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr && npc->talk != TalkID::None) {
 			StartStore(npc->talk);
 			return true;
 		}
@@ -2342,6 +2520,30 @@ bool RetroHavenInteriorAction()
 	// An item on the floor chosen by the gamepad: the ordinary action picks it up (08/12).
 	if (pcursitem != -1)
 		return false;
+	// A point to examine within one tile: its text; several take turns.
+	{
+		static std::string lastExamined;
+		static uint32_t lastExaminedAt = 0;
+		std::vector<const InteriorLayout::Examine *> reach;
+		for (const InteriorLayout::Examine &point : room->examine)
+			if (TileDistance(hero, point.at) <= 1) reach.push_back(&point);
+		if (!reach.empty()) {
+			std::stable_sort(reach.begin(), reach.end(), [&](const auto *a, const auto *b) {
+				return TileDistance(hero, a->at) < TileDistance(hero, b->at);
+			});
+			size_t next = 0;
+			if (SDL_GetTicks() - lastExaminedAt < 8000) {
+				for (size_t k = 0; k < reach.size(); k++)
+					if (reach[k]->text == lastExamined) next = (k + 1) % reach.size();
+			}
+			lastExamined = reach[next]->text;
+			lastExaminedAt = SDL_GetTicks();
+			MyPlayer->_pdir = GetDirection(hero, reach[next]->at == hero ? hero + Direction::North : reach[next]->at);
+			InitDiabloMsg(std::string(_(reach[next]->text.c_str())));
+			RetroCoreLogInfo("Haven: examined " + reach[next]->text);
+			return true;
+		}
+	}
 	// A closed gate within reach.
 	for (const Point &gate : room->gates) {
 		if (TileDistance(hero, gate) <= 1) {
@@ -2352,6 +2554,11 @@ bool RetroHavenInteriorAction()
 	}
 	if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
 		MyPlayer->_pdir = GetDirection(hero, npc->tile);
+		if (npc->talk == TalkID::None) {
+			if (npc->line != nullptr)
+				InitDiabloMsg(npc->name != nullptr ? fmt::format(fmt::runtime(_("{:s}: \"{:s}\"")), _(npc->name), _(npc->line)) : std::string(_(npc->line)));
+			return true;
+		}
 		StartStore(npc->talk);
 		return true;
 	}

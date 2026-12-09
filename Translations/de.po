@@ -12205,5 +12205,59 @@ msgstr "Adrias Hütte"
 msgid "Gillian's house"
 msgstr "Gillians Haus"
 
+msgid "Tristram Cathedral"
+msgstr "Kathedrale von Tristram"
+
+msgid "Tremain"
+msgstr "Tremain"
+
+msgid "Peace be with you, traveller. The stairs lead down to the labyrinth; may the Light keep you."
+msgstr "Friede sei mit Euch, Reisender. Die Treppen führen hinab ins Labyrinth; möge das Licht Euch beschützen."
+
+msgid "{:s}: \"{:s}\""
+msgstr "{:s}: \"{:s}\""
+
+msgid "Adria's cellar"
+msgstr "Adrias Keller"
+
+msgid "The steps vanish into shadow."
+msgstr "Die Stufen verlieren sich im Schatten."
+
+msgid "The gate is locked."
+msgstr "Das Gitter ist verschlossen."
+
+msgid "The lock is intact."
+msgstr "Das Schloss ist unversehrt."
+
+msgid "The brew simmers."
+msgstr "Das Gebräu köchelt."
+
+msgid "The hearth is cold."
+msgstr "Die Feuerstelle ist kalt."
+
+msgid "These books are well worn."
+msgstr "Diese Bücher sind viel benutzt."
+
+msgid "Someone searched the desk."
+msgstr "Jemand hat den Schreibtisch durchsucht."
+
+msgid "The same mark, in the margin."
+msgstr "Dasselbe Zeichen, am Rand."
+
+msgid "The mark is still there, in the margin."
+msgstr "Das Zeichen ist noch da, am Rand."
+
+msgid "Three red strokes on the label."
+msgstr "Drei rote Striche auf dem Etikett."
+
+msgid "One of these skulls has horns."
+msgstr "Einer dieser Schädel trägt Hörner."
+
+msgid "The same mark is cut into the stone."
+msgstr "Dasselbe Zeichen ist in den Stein gehauen."
+
+msgid "The streak leads to the gate."
+msgstr "Die Spur führt zum Gitter."
+
 msgid "The gate is closed."
 msgstr "Das Gitter ist verschlossen."

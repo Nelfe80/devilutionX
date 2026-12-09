@@ -566,6 +566,55 @@ de la ville, allure de la ville, aucun combat).
   piliers ordinaires. Une flamme attend sur une case tenue par une cloison en
   trame. Les piliers de rechange bloquent comme ceux qu'ils remplacent.
 
+#### Cathédrale (branche `feat/cathedrale`, 08/12)
+
+- `SL_NELFE_CATHEDRAL` (16 dans `dungeon` de la télémétrie), id `cathedral`,
+  disposition `nelfeplay/tristram_cathedral.json`, parent la ville : sa `door`
+  est la case de l'entrée de l'église (25,29), son `return` 25,30. La porte de
+  l'église fait donc ENTRER dans la nef (plus de demande d'Aventure) ; sans la
+  disposition ou ses tuiles, elle reste le portail fermé d'avant. Vue générée
+  d'après le pack v10 du user (piliers neufs à partir de 460 : `l1.min` en a
+  453 ; le haut de la nef, jusqu'à 360 px, porté par des cases hors salle
+  derrière les murs nord et ouest, solides).
+- `portals` : `[{"id": "west", "level": 1, "tiles": [[x, y], ...], "back":
+  [x, y]}]`. Le héros debout sur une case `tiles` déclenche la demande de
+  départ du havre (`portal.json`, même contenu que l'ancienne porte de
+  l'église : `"portal":"cathedral","level":1`) et repart vers `back`. Les deux
+  escaliers de la nef (ouest et est) en sont ; aucune distinction de palier
+  dans `portal.json` pour l'instant. Décision du user (08/12) : pas de descente
+  visible ni de hauteur sous les pieds.
+- `passes` : `[[x0, y0, x1, y1], ...]`, pas en diagonale permis malgré une
+  case voisine solide (coin coupé) : le plan de la nef est deux fois plus fin
+  que les cases ; le labo n'en pose que si le segment entre les deux centres
+  est libre (meubles, grille de navigation). Demandé par `path_solid_pieces`,
+  `PlrDirOK` et `IsPathBlocked`, AVANT les bords (le coin d'un bord, au bout
+  d'un pilier, ne l'arrête pas).
+- Habitant `tremain` (`folk`) : sprite `towners\priest\priest8` du
+  `DIABDAT.MPQ` du joueur (jamais livré), 33 images ; nommé (son nom au-dessus
+  de lui quand le héros est à 3 cases) ; l'action lui fait dire une phrase
+  (aucun magasin). Sa case est solide.
+- Le blessé (`TOWN_DEADGUY`) n'est plus sur le parvis dans le havre ; le mode
+  campagne le garde.
+
+#### Cellier caché d'Adria (branche `feat/cathedrale`, 09/12)
+
+- `SL_NELFE_ADRIA_CELLAR` (17 dans `dungeon`), id `adria_cellar`, disposition
+  `nelfeplay/adria_cellar.json`, parent `witch` : sa `door` est la case 21,21 de
+  la cabane (coin nord, au bout du passage), son `return` 21,22 ; on remonte par
+  la case de l'échelle (20,23), on arrive en 21,23.
+- `states` : `{"bouleverse": "nelfeplay\\adria_cellar_bouleverse.json"}` dans la
+  disposition par défaut : autre état COMPLET de la même salle (vue, tuiles,
+  marche, examens, flammes). Choisi à chaque entrée par `haven/player.ini`
+  `state.adria_cellar=bouleverse` (absent ou inconnu : l'état par défaut), gardé
+  pendant la visite (`InteriorState`, `Here()`) ; la porte, le parent et le
+  retour sont ceux de la disposition par défaut.
+- `examine` : `[{"at": [x, y], "text": "..."}]`, texte anglais traduit par le
+  catalogue du jeu ; l'action principale à une case au plus montre le texte
+  (message du jeu) ; plusieurs points à portée se succèdent à chaque appui.
+- Portail de `level` 0 avec `message` : marches pas encore reliées à un étage
+  (grille ouverte du cellier) ; le message s'affiche, rien n'est demandé
+  (`portal.json` inchangé), le héros revient sur `back`.
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les

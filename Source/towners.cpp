@@ -12,6 +12,9 @@
 #include "stores.h"
 #include "utils/language.h"
 #include "utils/str_case.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 namespace {
@@ -802,6 +805,12 @@ bool IsTownerPresent(_talker_id npc)
 {
 	switch (npc) {
 	case TOWN_DEADGUY:
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay haven: the cathedral is whole, nobody lies at its door (CDC
+		// of the haven, the campaign keeps the Butcher's wounded townsman).
+		if (RetroHavenActive())
+			return false;
+#endif
 		return Quests[Q_BUTCHER]._qactive != QUEST_NOTAVAIL && Quests[Q_BUTCHER]._qactive != QUEST_DONE;
 	case TOWN_FARMER:
 		return gbIsHellfire && sgGameInitInfo.bCowQuest == 0 && Quests[Q_FARMER]._qactive != QUEST_HIVE_DONE;
