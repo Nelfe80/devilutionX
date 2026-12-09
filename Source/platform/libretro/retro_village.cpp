@@ -522,7 +522,7 @@ const Folk *FindFolk(const std::string &id)
 const Folk *TalkingFolk = nullptr;
 
 // ---------------------------------------------------------------- Tremain (lot 10a)
-// His 8 recorded lines (Tremain0..7 of the game, cut content: the game keeps them
+// His 8 lines (Tremain0..7 of the game, cut content: the game keeps them
 // commented in textdat.cpp, so they are ours here, translated in our .po).
 const char *const TremainText[8] = {
 	N_("All I can do now is pray for us all."),
@@ -567,11 +567,10 @@ void ReadTremain()
 	    + ", lines said " + said + ".");
 }
 
-// The keys the haven owns (CONTRAT_ETAT_HAVRE.md 3), written whole to haven\state.out.json at each
-// change (the API merges them, monotonic) ; the journal line is a diagnostic only.
-void EmitState(const std::string &key, const std::string &value)
+// The keys of Tremain (CONTRAT_ETAT_HAVRE.md 3) given to the haven, which writes the whole set to
+// haven\state.out.json (the API merges them, monotonic) ; never "vivant" nor an empty key.
+void EmitState(const std::string &, const std::string &)
 {
-	RetroCoreLogInfo("Haven: state " + key + "=" + value);
 	std::vector<int> quest;
 	for (const int s : Tremain.said)
 		if (s == 1 || s == 3 || s == 4 || s == 5 || s == 7) quest.push_back(s);
@@ -579,17 +578,10 @@ void EmitState(const std::string &key, const std::string &value)
 	quest.erase(std::unique(quest.begin(), quest.end()), quest.end());
 	std::string said;
 	for (const int s : quest) said += (said.empty() ? "" : ",") + std::to_string(s);
-	std::string json = "{";
-	auto add = [&json](const char *k, const std::string &v) {
-		if (json.size() > 1) json += ",";
-		json += std::string("\"") + k + "\":\"" + v + "\"";
-	};
-	if (Tremain.dead) add("tremain", "mort");
-	if (!said.empty()) add("tremain.dites", said);
-	if (Tremain.lightforgeGiven) add("lightforge", "donnee");
-	if (Tremain.dead) add("state.cathedral", "apres_tremain");
-	json += "}";
-	RetroHavenWriteState(json);
+	if (Tremain.dead) RetroHavenSetState("tremain", "mort");
+	if (!said.empty()) RetroHavenSetState("tremain.dites", said);
+	if (Tremain.lightforgeGiven) RetroHavenSetState("lightforge", "donnee");
+	if (Tremain.dead) RetroHavenSetState("state.cathedral", "apres_tremain");
 }
 
 void TremainSay(int k)
@@ -600,7 +592,12 @@ void TremainSay(int k)
 	}
 	Tremain.saidThisVisit.push_back(k);
 	RetroCoreLogInfo("Village: tremain says line " + std::to_string(k) + ".");
-	InitQTextLine(_(TremainText[k]), static_cast<SfxID>(static_cast<int>(SfxID::Tremain0) + k));
+	// His voice made for NelfePlay (user, 10/12: the recorded ones replaced); the text
+	// scrolls at the pace of our file (lines 1 and 5 last 68 and 78 s).
+	const std::string voice = std::string("nelfeplay\\voices\\tremain_0") + std::to_string(k) + ".wav";
+	SfxID sfx = RetroStreamSfx(voice);
+	if (sfx == SfxID::None) sfx = static_cast<SfxID>(static_cast<int>(SfxID::Tremain0) + k);
+	InitQTextLine(_(TremainText[k]), sfx);
 }
 std::string LastLine; // never the same line twice in a row
 
@@ -1065,9 +1062,9 @@ std::vector<RetroFolkQuestLine> RetroFolkQuestLines()
 	ReadTremain();
 	if (Tremain.dead) return lines;
 	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), from the caves on.
-	if (Tremain.depth >= 9 && !Tremain.lightforgeGiven) lines.push_back({ _("Archbishop Lazarus"), 1 });
+	if (Tremain.depth >= 9 && !Tremain.lightforgeGiven) lines.push_back({ std::string(_("Archbishop Lazarus")), 1 });
 	// Fleshdoom (lines 5, 6, 7), once Lazarus was spoken of and deeper.
-	if (Tremain.Said(1) && Tremain.depth >= 11) lines.push_back({ _("Fleshdoom"), 2 });
+	if (Tremain.Said(1) && Tremain.depth >= 11) lines.push_back({ std::string(_("Fleshdoom")), 2 });
 	return lines;
 }
 

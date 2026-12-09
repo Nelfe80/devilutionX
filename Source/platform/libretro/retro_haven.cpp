@@ -319,6 +319,9 @@ struct HavenState {
 	// Person of an interior under the cursor or targeted by the gamepad (its id).
 	std::string hoverFolk;
 	Point hoverTile { -1, -1 };
+	// Keys of the haven for the API (state.out.json), and the states of interiors set during this session.
+	std::map<std::string, std::string> ownedKeys;
+	std::map<std::string, std::string> sessionStates;
 	// Person the hero walks to, to talk to it on arrival (like CMD_TALKXY of the town).
 	std::string pendingTalk;
 	Point pendingTile { -1, -1 };
@@ -1572,7 +1575,9 @@ void ChooseInteriorState(size_t index)
 	InteriorState[index] = nullptr;
 	const InteriorLayout &base = ReadInterior(index);
 	if (!base.ok || base.states.empty()) return;
-	const std::string wanted = HavenIniValue(std::string("state.") + InteriorDefs[index].id);
+	// A state set during this session (the trap of Adria opened) before the one the API wrote.
+	const auto session = H.sessionStates.find(InteriorDefs[index].id);
+	const std::string wanted = session != H.sessionStates.end() ? session->second : HavenIniValue(std::string("state.") + InteriorDefs[index].id);
 	if (wanted.empty()) return;
 	for (const auto &[state, asset] : base.states) {
 		if (state != wanted) continue;
@@ -1593,6 +1598,8 @@ void ChooseInteriorState(size_t index)
 void EnterInterior(size_t index, std::optional<Point> spawn)
 {
 	if (!InteriorAvailable(index) || MyPlayer == nullptr) return;
+	// Adria's cellar found: her trap stays open from now on (shack state "ouverte", 09/12).
+	if (std::strcmp(InteriorDefs[index].id, "adria_cellar") == 0) RetroHavenSetState("state.witch", "ouverte");
 	ChooseInteriorState(index);
 	ReleaseSeat();
 	H.doorHold = { -1, -1 };
@@ -2519,10 +2526,23 @@ std::string RetroHavenIniValue(const std::string &key)
 	return HavenIniValue(key);
 }
 
-void RetroHavenWriteState(const std::string &keysJson)
+void RetroHavenSetState(const std::string &key, const std::string &value)
 {
 	if (!H.active) return;
-	QuickAtomicWrite(H.root / "state.out.json", "{\"t\":" + std::to_string(EpochMs()) + ",\"keys\":" + keysJson + "}");
+	auto it = H.ownedKeys.find(key);
+	if (value.empty() ? it == H.ownedKeys.end() : (it != H.ownedKeys.end() && it->second == value)) return;
+	if (value.empty()) H.ownedKeys.erase(it);
+	else H.ownedKeys[key] = value;
+	if (key.rfind("state.", 0) == 0) H.sessionStates[key.substr(6)] = value;
+	std::string json = "{\"t\":" + std::to_string(EpochMs()) + ",\"keys\":{";
+	bool first = true;
+	for (const auto &[k, v] : H.ownedKeys) {
+		json += std::string(first ? "" : ",") + "\"" + k + "\":\"" + v + "\"";
+		first = false;
+	}
+	json += "}}";
+	QuickAtomicWrite(H.root / "state.out.json", json);
+	RetroCoreLogInfo("Haven: state " + key + "=" + value);
 }
 
 bool RetroHavenWalkingToTalk()
