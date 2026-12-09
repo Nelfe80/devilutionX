@@ -680,6 +680,18 @@ calcule seule où est chacun à cet instant (`retro_village_core.cpp`, pur, test
   le curseur est sur eux (cases que le jeu regarde pour un habitant) ou, à la manette,
   quand ils sont la personne à qui l'action parlera ; un clic leur parle (à 3 cases)
   ou y mène. Seuls les autres héros gardent leur nom flottant.
+- Parler (v16) : à une case comme `TalkToTowner`, ou juste en face à travers un comptoir ;
+  plus loin, le héros marche jusqu'à une case d'où il peut parler et parle en arrivant.
+  Les habitants du jeu parlent en intérieur par leur `talk()` (quêtes comprises), leur
+  position posée sur leur case de l'intérieur le temps de l'appel.
+- Portes des maisons (v16) : la case juste devant la porte dessinée (taverne 55,62,
+  Pepin 55,79, Gillian 43,66, Adria 80,20, forge 64,64). Une place de bascule n'est
+  jamais une porte, une sortie ni une place assise (contrôle du labo).
+- Couleurs propres (v16) : clé `recolor` d'un habitant (rampes de 16 couleurs, comme
+  les monstres uniques) ; Garda : corsage gris, jupe rousse.
+- Un habitant bloqué 1,5 s par le héros passe à son point suivant ; à côté d'un héros
+  enfermé, il libère la place. La ville est placée avant sa première image
+  (`VillageTownLoaded`).
 - Jour et nuit de la ville : la ville native est la NUIT ; le jour (07:30-18:30
   du jeu, aube 06:00-07:30, crépuscule 18:30-20:00, en douceur) éclaircit et
   réchauffe les couleurs 1-127 de `town.pal` (celles des tuiles de la ville),
