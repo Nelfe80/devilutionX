@@ -2367,6 +2367,8 @@ bool RetroHavenInteriorAction()
 	// the tavern folk next to the hero (their own talk menu), then a ghost
 	// within 2 tiles, then a seat 2 tiles away ; else the ordinary action
 	// (an object further away, an attack in a combat room).
+	// A townsperson right next to the hero is spoken to before the seat at hand (09/12: Cain at the hearth).
+	if (VillageTalkInInterior(CurrentPlace(), hero, 1)) return true;
 	if (bestTable >= 0 && bestDistance <= 1) {
 		Sit(*room, bestTable, bestSeat);
 		return true;
