@@ -1337,7 +1337,12 @@ void StartNelfeFolkTalk()
 	stextscrl = false;
 	AddSText(0, 2, fmt::format(fmt::runtime(_("Talk to {:s}")), RetroFolkName()), UiFlags::ColorWhitegold | UiFlags::AlignCenter, false);
 	AddSLine(5);
-	AddSText(0, 13, _("Gossip"), UiFlags::ColorBlue | UiFlags::AlignCenter, true);
+	// Its quest lines (white), then Gossip (blue), placed like StartTalk.
+	const std::vector<RetroFolkQuestLine> lines = RetroFolkQuestLines();
+	const int sn = 15 - static_cast<int>(lines.size());
+	AddSText(0, sn - 2, _("Gossip"), UiFlags::ColorBlue | UiFlags::AlignCenter, true);
+	for (size_t k = 0; k < lines.size(); ++k)
+		AddSText(0, sn + 2 * static_cast<int>(k), lines[k].title, UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 	AddOptionsBackButton();
 }
 
@@ -1362,7 +1367,14 @@ void NelfeFolkTalkEnter()
 		stextsel = stextlhold;
 		return;
 	}
-	if (stextsel == 13) RetroFolkGossip();
+	const std::vector<RetroFolkQuestLine> lines = RetroFolkQuestLines();
+	const int sn = 15 - static_cast<int>(lines.size());
+	if (stextsel == sn - 2) {
+		RetroFolkGossip();
+		return;
+	}
+	for (size_t k = 0; k < lines.size(); ++k)
+		if (stextsel == sn + 2 * static_cast<int>(k)) RetroFolkQuest(lines[k].action);
 }
 #endif
 

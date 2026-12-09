@@ -486,6 +486,71 @@ const Folk *FindFolk(const std::string &id)
 }
 
 const Folk *TalkingFolk = nullptr;
+
+// ---------------------------------------------------------------- Tremain (lot 10a)
+// His 8 recorded lines (Tremain0..7 of the game, cut content: the game keeps them
+// commented in textdat.cpp, so they are ours here, translated in our .po).
+const char *const TremainText[8] = {
+	N_("All I can do now is pray for us all."),
+	N_("I seek a champion to undertake a serious duty, and the people of this town speak well of your courage and skill. The Archbishop Lazarus, once King Leoric's most trusted advisor and a member of our order, has taken the path of evil. Not long ago, Lazarus led a party of simple townsfolk into the labyrinth to find the king's missing son, Albrecht. Only a few of them escaped with their lives. Curse me for a fool! I should have suspected his veiled treachery then! For I have learned that it was Lazarus himself who kidnapped Leoric's son and has since hidden him within the labyrinth. I still don't understand why the Archbishop has turned to the darkness, or what his interest is in Albrecht. Unless... he means to sacrifice him at the full moon. That must be what he has planned! The survivors of his rescue party say that Lazarus was last seen in the deepest bowels of the labyrinth, some sixteen levels beneath the Cathedral. You must hurry, and save the prince from the sacrificial blade of this demented fiend!"),
+	N_("Why do you delay?! Time is of the essence! The prince and the people of this kingdom are counting on you!"),
+	N_("So, Lazarus has paid the price for his betrayal and justice is served! For your services this day, I bestow this mace unto you. Its name is Lightforge, and it is the holiest of our order's artifacts. As I am the last of this order, I entrust it to you. May the Light guide you."),
+	N_("This is terrible! Lazarus will surely burn in Hell for his horrific deed! Although the boy that you describe may not be our prince, I believe that Albrecht may yet be in danger. Whatever vile power lies beneath the ground, has assuredly secured its foothold in our world. All I can do now is pray for us all."),
+	N_("I have had a most disturbing experience that I must share with you, my friend. Earlier today, I was called upon to help one of the men that escaped from the labyrinth. He was deranged, violent, and kept lashing out at all of those who tried to calm him. I suspected that he was possessed by some sort of demonic entity, and so began to drive the evil from within him. After many hours, I was able to exorcise a demon who called himself Fleshdoom, but the hellion fled into the labyrinth. You may think that I am mad, but after speaking with the man and battling with Fleshdoom, I believe that the labyrinth has somehow become a gateway to the underworld. As you descend deeper, you may find yourself upon the doorstep of Hell itself. Finally, the man who was possessed retained memories of an ancient demonblade named Shadowfang. If you find the demon Fleshdoom, beware this foul sword. While I fear the dangers below grow even greater, you must find Fleshdoom and slay him. Bring the sword to me and I can destroy it, but do not wield it. For its power can corrupt, absolutely."),
+	N_("Fleshdoom's demise is a great good to the world, yet Shadowfang remains! It must be found and destroyed! Do not attempt to use the demonblade, champion. It will corrupt and madden any mortal who wields it. I alone can end its dark evil."),
+	N_("Light be praised! You found the cursed demonblade! Only its destruction can ensure the safety of us all! Wait... what treachery is this?! Ow, it burns! Hellfire, consuming me! You must take this, to the Hellforge and cast it in before-NOOOOOOO!"),
+};
+
+// His state for this hero, read from haven\player.ini (kept by the API): tremain=vivant|mort,
+// tremain.dites=1,5,4,3, lazarus=tue, fleshdoom=tue, shadowfang=porte (until lot 10b gives the
+// sword itself), profondeur=<deepest level reached>, lightforge=donnee.
+struct TremainState {
+	bool read = false;
+	bool dead = false;
+	std::vector<int> said;
+	std::vector<int> saidThisVisit;
+	bool lazarusDead = false, fleshdoomDead = false, carriesShadowfang = false, lightforgeGiven = false;
+	int depth = 0;
+	bool Said(int k) const { return std::find(said.begin(), said.end(), k) != said.end(); }
+	bool SaidThisVisit(int k) const { return std::find(saidThisVisit.begin(), saidThisVisit.end(), k) != saidThisVisit.end(); }
+};
+TremainState Tremain;
+
+void ReadTremain()
+{
+	if (Tremain.read) return;
+	Tremain.read = true;
+	Tremain.dead = RetroHavenIniValue("tremain") == "mort";
+	const std::string said = RetroHavenIniValue("tremain.dites");
+	for (size_t i = 0; i < said.size(); ++i)
+		if (said[i] >= '0' && said[i] <= '7') Tremain.said.push_back(said[i] - '0');
+	Tremain.lazarusDead = RetroHavenIniValue("lazarus") == "tue";
+	Tremain.fleshdoomDead = RetroHavenIniValue("fleshdoom") == "tue";
+	Tremain.carriesShadowfang = RetroHavenIniValue("shadowfang") == "porte";
+	Tremain.lightforgeGiven = RetroHavenIniValue("lightforge") == "donnee";
+	Tremain.depth = std::atoi(RetroHavenIniValue("profondeur").c_str());
+	RetroCoreLogInfo("Village: tremain " + std::string(Tremain.dead ? "dead" : "alive") + ", depth " + std::to_string(Tremain.depth)
+	    + ", lines said " + said + ".");
+}
+
+// Provisional event of the state (until the API contract): one line of the journal.
+void EmitState(const std::string &key, const std::string &value)
+{
+	RetroCoreLogInfo("Haven: state " + key + "=" + value);
+}
+
+void TremainSay(int k)
+{
+	if (!Tremain.Said(k)) {
+		Tremain.said.push_back(k);
+		std::string list;
+		for (const int s : Tremain.said) list += (list.empty() ? "" : ",") + std::to_string(s);
+		EmitState("tremain.dites", list);
+	}
+	Tremain.saidThisVisit.push_back(k);
+	RetroCoreLogInfo("Village: tremain says line " + std::to_string(k) + ".");
+	InitQTextLine(_(TremainText[k]), static_cast<SfxID>(static_cast<int>(SfxID::Tremain0) + k));
+}
 std::string LastLine; // never the same line twice in a row
 
 // A pick of the haven, never from the game's random numbers (the game stays the same on every borne).
@@ -666,6 +731,11 @@ void VillageUpdate(const char *place)
 	if (!V.ok) return;
 	const village::GameTime clock = GameNow();
 	if (clock.day != V.date) Rebuild(clock.day);
+	static std::string lastPlace;
+	if (lastPlace != place) {
+		lastPlace = place;
+		Tremain.saidThisVisit.clear();
+	}
 	const int64_t now = clock.msSinceAnchor;
 	const int64_t dt = V.last >= 0 && now >= V.last ? std::min<int64_t>(now - V.last, 1000) : 0;
 	V.last = now;
@@ -919,6 +989,51 @@ std::string RetroFolkTitle()
 std::string RetroFolkName()
 {
 	return TalkingFolk != nullptr ? std::string(_(TalkingFolk->name)) : std::string();
+}
+
+std::vector<RetroFolkQuestLine> RetroFolkQuestLines()
+{
+	std::vector<RetroFolkQuestLine> lines;
+	if (TalkingFolk == nullptr || std::strcmp(TalkingFolk->id, "tremain") != 0) return lines;
+	ReadTremain();
+	if (Tremain.dead) return lines;
+	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), from the caves on.
+	if (Tremain.depth >= 9 && !Tremain.lightforgeGiven) lines.push_back({ _("Archbishop Lazarus"), 1 });
+	// Fleshdoom (lines 5, 6, 7), once Lazarus was spoken of and deeper.
+	if (Tremain.Said(1) && Tremain.depth >= 11) lines.push_back({ _("Fleshdoom"), 2 });
+	return lines;
+}
+
+void RetroFolkQuest(int action)
+{
+	ReadTremain();
+	if (Tremain.dead) return;
+	if (action == 1) {
+		if (!Tremain.Said(1)) TremainSay(1);
+		else if (!Tremain.lazarusDead) TremainSay(2);
+		else if (!Tremain.Said(4) || Tremain.SaidThisVisit(4)) TremainSay(4); // 4 at the first visit, 3 at the next one
+		else {
+			TremainSay(3);
+			Tremain.lightforgeGiven = true;
+			EmitState("lightforge", "donnee"); // the mace itself: lot 10c
+		}
+	} else if (action == 2) {
+		if (!Tremain.Said(5)) TremainSay(5);
+		else if (Tremain.carriesShadowfang) {
+			TremainSay(7);
+			Tremain.dead = true;
+			EmitState("tremain", "mort");
+			EmitState("shadowfang", "rendue"); // the sword back to the hero: lot 10b
+		} else if (Tremain.fleshdoomDead) TremainSay(6);
+		else TremainSay(5);
+	}
+}
+
+bool RetroFolkGone(const std::string &id)
+{
+	if (id != "tremain") return false;
+	ReadTremain();
+	return Tremain.dead;
 }
 
 void RetroFolkGossip()

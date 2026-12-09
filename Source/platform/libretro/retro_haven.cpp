@@ -677,6 +677,8 @@ void LoadTavernFolk(const FolkList &folk)
 		if (!NpcKind(f.id, npc)) continue;
 		// A person the living village moves is drawn by the village, never twice.
 		if (VillageReplacesFolk(f.id)) continue;
+		// Tremain died (lot 10): he is no longer in his cathedral.
+		if (RetroFolkGone(f.id)) continue;
 		npc.tile = f.tile;
 		npc.offset = f.offset;
 		try {
@@ -694,6 +696,8 @@ void DrawTavernFolk(const Surface &out, Point tilePosition, Point targetBufferPo
 	const uint32_t now = SDL_GetTicks();
 	for (const TavernNpc &npc : TavernFolk) {
 		if (npc.tile != tilePosition || !npc.sprites) continue;
+		// Tremain dies when his last line ends (lot 10): no longer drawn.
+		if (RetroFolkGone(npc.id) && !qtextflag) continue;
 		const ClxSpriteList list = *npc.sprites;
 		const uint32_t count = std::max<uint32_t>(1, std::min<uint32_t>(list.numSprites(), npc.frames));
 		// Back and forth through the idle frames, like the town animation.
@@ -2346,7 +2350,8 @@ std::vector<FolkSpot> FolkHere()
 {
 	std::vector<FolkSpot> out;
 	if (Here() == nullptr) return out;
-	for (const TavernNpc &npc : TavernFolk) out.push_back({ npc.id, npc.tile });
+	for (const TavernNpc &npc : TavernFolk)
+		if (!RetroFolkGone(npc.id)) out.push_back({ npc.id, npc.tile });
 	for (const VillageFolk &f : VillageFolkIn(CurrentPlace())) out.push_back({ f.id, f.tile });
 	return out;
 }
@@ -2495,6 +2500,11 @@ bool RetroHavenClickFolk()
 	if (VillageCanTalk(MyPlayer->position.tile, tile)) return TalkToFolk(id, tile);
 	WalkToTalk(id, tile);
 	return true;
+}
+
+std::string RetroHavenIniValue(const std::string &key)
+{
+	return HavenIniValue(key);
 }
 
 bool RetroHavenWalkingToTalk()
