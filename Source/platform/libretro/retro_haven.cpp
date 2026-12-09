@@ -2412,6 +2412,9 @@ bool WalkToTalk(const std::string &id, Point tile)
 			const Point at = tile + Displacement { dx, dy };
 			if (at == tile || !InDungeonBounds(at) || !VillageCanTalk(at, tile) || !IsTileWalkable(at)) continue;
 			if (VillageOccupies(CurrentPlace(), at) || NpcNear(at, 0) != nullptr) continue;
+			// A tile the hero can reach (not behind the counter).
+			int8_t path[MaxPathLength];
+			if (at != hero && FindPath([](Point p) { return PosOkPlayer(*MyPlayer, p); }, hero, at, path) <= 0) continue;
 			const int distance = TileDistance(hero, at) * 100 + (at.x - hero.x) * (at.x - hero.x) + (at.y - hero.y) * (at.y - hero.y);
 			if (distance < bestDistance) {
 				bestDistance = distance;
@@ -2423,6 +2426,8 @@ bool WalkToTalk(const std::string &id, Point tile)
 	H.pendingTalk = id;
 	H.pendingTile = tile;
 	H.pendingAt = SDL_GetTicks();
+	RetroCoreLogInfo("Haven: walks to " + std::to_string(best.x) + "," + std::to_string(best.y) + " to talk to " + id + ".");
+	if (best == hero) return true;
 	NetSendCmdLoc(MyPlayerId, true, CMD_WALKXY, best);
 	return true;
 }
@@ -2509,7 +2514,10 @@ void RetroHavenPendingTalk()
 		return;
 	}
 	// Arrived where it could not talk, or gave up: forgotten.
-	if (MyPlayer->_pmode == PM_STAND && MyPlayer->walkpath[0] == WALK_NONE && SDL_GetTicks() - H.pendingAt > 600) H.pendingTalk.clear();
+	if (MyPlayer->_pmode == PM_STAND && MyPlayer->walkpath[0] == WALK_NONE && SDL_GetTicks() - H.pendingAt > 600) {
+		RetroCoreLogInfo("Haven: could not reach " + H.pendingTalk + " to talk (hero at " + std::to_string(MyPlayer->position.tile.x) + "," + std::to_string(MyPlayer->position.tile.y) + ").");
+		H.pendingTalk.clear();
+	}
 }
 
 bool RetroHavenInteriorAction()
