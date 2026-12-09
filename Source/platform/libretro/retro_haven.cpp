@@ -1256,7 +1256,7 @@ void RetroHavenConfigure(const std::string &savePath, bool active)
 	H.native = H.root / "native";
 	std::error_code error;
 	std::filesystem::create_directories(H.native, error);
-	for (const char *stale : { "me.json", "portal.json", "hero.out", "hero.json" })
+	for (const char *stale : { "me.json", "portal.json", "hero.out", "hero.json", "state.out.json" })
 		std::filesystem::remove(H.root / stale, error);
 	WriteStatus("loading");
 }
@@ -2505,6 +2505,12 @@ bool RetroHavenClickFolk()
 std::string RetroHavenIniValue(const std::string &key)
 {
 	return HavenIniValue(key);
+}
+
+void RetroHavenWriteState(const std::string &keysJson)
+{
+	if (!H.active) return;
+	QuickAtomicWrite(H.root / "state.out.json", "{\"t\":" + std::to_string(EpochMs()) + ",\"keys\":" + keysJson + "}");
 }
 
 bool RetroHavenWalkingToTalk()
