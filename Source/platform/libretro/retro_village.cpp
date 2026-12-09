@@ -533,11 +533,10 @@ void ReadTremain()
 	    + ", lines said " + said + ".");
 }
 
-// The keys the haven owns (CONTRAT_ETAT_HAVRE.md 3), written whole to haven\state.out.json at each
-// change (the API merges them, monotonic) ; the journal line is a diagnostic only.
-void EmitState(const std::string &key, const std::string &value)
+// The keys of Tremain (CONTRAT_ETAT_HAVRE.md 3) given to the haven, which writes the whole set to
+// haven\state.out.json (the API merges them, monotonic) ; never "vivant" nor an empty key.
+void EmitState(const std::string &, const std::string &)
 {
-	RetroCoreLogInfo("Haven: state " + key + "=" + value);
 	std::vector<int> quest;
 	for (const int s : Tremain.said)
 		if (s == 1 || s == 3 || s == 4 || s == 5 || s == 7) quest.push_back(s);
@@ -545,17 +544,10 @@ void EmitState(const std::string &key, const std::string &value)
 	quest.erase(std::unique(quest.begin(), quest.end()), quest.end());
 	std::string said;
 	for (const int s : quest) said += (said.empty() ? "" : ",") + std::to_string(s);
-	std::string json = "{";
-	auto add = [&json](const char *k, const std::string &v) {
-		if (json.size() > 1) json += ",";
-		json += std::string("\"") + k + "\":\"" + v + "\"";
-	};
-	if (Tremain.dead) add("tremain", "mort");
-	if (!said.empty()) add("tremain.dites", said);
-	if (Tremain.lightforgeGiven) add("lightforge", "donnee");
-	if (Tremain.dead) add("state.cathedral", "apres_tremain");
-	json += "}";
-	RetroHavenWriteState(json);
+	if (Tremain.dead) RetroHavenSetState("tremain", "mort");
+	if (!said.empty()) RetroHavenSetState("tremain.dites", said);
+	if (Tremain.lightforgeGiven) RetroHavenSetState("lightforge", "donnee");
+	if (Tremain.dead) RetroHavenSetState("state.cathedral", "apres_tremain");
 }
 
 void TremainSay(int k)
