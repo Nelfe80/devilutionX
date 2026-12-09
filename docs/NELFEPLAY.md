@@ -564,6 +564,25 @@ de la ville, allure de la ville, aucun combat).
 - Le blessé (`TOWN_DEADGUY`) n'est plus sur le parvis dans le havre ; le mode
   campagne le garde.
 
+#### Cellier caché d'Adria (branche `feat/cathedrale`, 09/12)
+
+- `SL_NELFE_ADRIA_CELLAR` (17 dans `dungeon`), id `adria_cellar`, disposition
+  `nelfeplay/adria_cellar.json`, parent `witch` : sa `door` est la case 21,21 de
+  la cabane (coin nord, au bout du passage), son `return` 21,22 ; on remonte par
+  la case de l'échelle (20,23), on arrive en 21,23.
+- `states` : `{"bouleverse": "nelfeplay\\adria_cellar_bouleverse.json"}` dans la
+  disposition par défaut : autre état COMPLET de la même salle (vue, tuiles,
+  marche, examens, flammes). Choisi à chaque entrée par `haven/player.ini`
+  `state.adria_cellar=bouleverse` (absent ou inconnu : l'état par défaut), gardé
+  pendant la visite (`InteriorState`, `Here()`) ; la porte, le parent et le
+  retour sont ceux de la disposition par défaut.
+- `examine` : `[{"at": [x, y], "text": "..."}]`, texte anglais traduit par le
+  catalogue du jeu ; l'action principale à une case au plus montre le texte
+  (message du jeu) ; plusieurs points à portée se succèdent à chaque appui.
+- Portail de `level` 0 avec `message` : marches pas encore reliées à un étage
+  (grille ouverte du cellier) ; le message s'affiche, rien n'est demandé
+  (`portal.json` inchangé), le héros revient sur `back`.
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les
