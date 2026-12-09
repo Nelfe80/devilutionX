@@ -640,13 +640,13 @@ bool NpcKind(const std::string &id, TavernNpc &npc)
 		npc.delayMs = 150;
 	} else if (id == "tremain") {
 		// The priest of the cathedral (cut content of Diablo: its sprite is in
-		// the player's DIABDAT.MPQ, never shipped). No store: one line for now.
+		// the player's DIABDAT.MPQ, never shipped). His menu and his recorded
+		// line are those of the village (RetroFolkOpen, user, 09/12).
 		npc.talk = TalkID::None;
 		npc.cel = "towners\\priest\\priest8";
 		npc.frames = 33;
 		npc.delayMs = 150;
 		npc.name = N_("Tremain");
-		npc.line = N_("Peace be with you, traveller. The stairs lead down to the labyrinth; may the Light keep you.");
 	} else {
 		return false;
 	}
@@ -1630,6 +1630,12 @@ bool RetroHavenCheckDoors()
 			return true;
 		}
 		if (H.doorHold == tile) return true;
+		// The owner stands in front of the house: the hero talks to him, he does not enter (user, 09/12).
+		if (layout.parent == "town" && VillageOwnerAtDoor(InteriorDefs[i].id, tile)) {
+			if (H.doorHold != tile) RetroCoreLogInfo(std::string("Haven: door of the ") + InteriorDefs[i].id + " held (its owner is in front of it).");
+			H.doorHold = tile;
+			return true;
+		}
 		EnterInterior(i, std::nullopt);
 		return true;
 	}
@@ -1653,8 +1659,11 @@ void RetroHavenLeaveInterior()
 bool RetroHavenStoreDoor(int talk)
 {
 	if (!H.active || gbIsMultiplayer || setlevel || leveltype != DTYPE_TOWN || talk == static_cast<int>(TalkID::None)) return false;
+	// Only when the owner stands in front of the house (2 tiles of its door): elsewhere or inside,
+	// the house opens by its door and the menu does not offer it (user, 09/12).
 	for (size_t i = 0; i < InteriorCount; i++)
-		if (InteriorAvailable(i) && Interiors[i].parent == "town" && static_cast<int>(Interiors[i].talk) == talk) return true;
+		if (InteriorAvailable(i) && Interiors[i].parent == "town" && static_cast<int>(Interiors[i].talk) == talk)
+			return VillageOwnerAtDoor(InteriorDefs[i].id, Interiors[i].door);
 	return false;
 }
 
@@ -2330,6 +2339,10 @@ bool RetroHavenInteriorAction()
 			StartStore(npc->talk);
 			return true;
 		}
+		if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr && RetroFolkKnown(npc->id)) {
+			RetroFolkOpen(npc->id);
+			return true;
+		}
 		ReleaseSeat();
 		InitDiabloMsg(_("You stand up."));
 		return true;
@@ -2399,7 +2412,9 @@ bool RetroHavenInteriorAction()
 	if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
 		MyPlayer->_pdir = GetDirection(hero, npc->tile);
 		if (npc->talk == TalkID::None) {
-			if (npc->line != nullptr)
+			if (RetroFolkKnown(npc->id))
+				RetroFolkOpen(npc->id);
+			else if (npc->line != nullptr)
 				InitDiabloMsg(npc->name != nullptr ? fmt::format(fmt::runtime(_("{:s}: \"{:s}\"")), _(npc->name), _(npc->line)) : std::string(_(npc->line)));
 			return true;
 		}

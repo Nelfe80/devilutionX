@@ -46,6 +46,9 @@ enum class TalkID : uint8_t {
 	Tavern,
 	Drunk,
 	Barmaid,
+	// NelfePlay haven: a townsperson of our own (Tremain, Garda): its menu, then its talk (Gossip).
+	NelfeFolk,
+	NelfeFolkTalk,
 };
 
 /** Currently active store */

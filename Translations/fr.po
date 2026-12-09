@@ -11855,14 +11855,32 @@ msgstr "La traînée mène à la grille."
 msgid "The gate is closed."
 msgstr "La grille est fermée."
 
-msgid "Garda: The stew has been on the fire since dawn."
-msgstr "Garda : Le ragoût est sur le feu depuis l'aube."
+msgid "Tremain the Priest"
+msgstr "Tremain le Prêtre"
 
-msgid "Garda: Ogden counts the barrels. I count the bowls."
-msgstr "Garda : Ogden compte les tonneaux. Moi, je compte les bols."
+msgid "Garda the Cook"
+msgstr "Garda la Cuisinière"
 
-msgid "Garda: Mind the floor, I have just scrubbed it."
-msgstr "Garda : Attention au sol, je viens de le frotter."
+msgid "Garda"
+msgstr "Garda"
 
-msgid "Garda: Gillian works too hard. Somebody has to feed her."
-msgstr "Garda : Gillian travaille trop. Il faut bien que quelqu'un la nourrisse."
+msgid "All I can do now is pray for us all."
+msgstr "Tout ce que je peux faire maintenant, c'est prier pour nous tous."
+
+msgid "The stew has been on the fire since dawn. Ogden says it is the same stew as last week. I say a pot that never runs dry is a blessing, in times like these."
+msgstr "Le ragoût est sur le feu depuis l'aube. Ogden dit que c'est le même que la semaine dernière. Moi, je dis qu'une marmite qui ne se vide jamais est une bénédiction, par les temps qui courent."
+
+msgid "Ogden counts the barrels, and I count the bowls. Fewer bowls come back every week. Those who go down into the cathedral do not come up hungry, if they come up at all."
+msgstr "Ogden compte les tonneaux, et moi, je compte les bols. Il en revient moins chaque semaine. Ceux qui descendent dans la cathédrale ne remontent pas affamés, quand ils remontent."
+
+msgid "Mind the floor, I have just scrubbed it. Mud, ash, and worse. I do not ask what you bring back from below. I only ask that you leave it at the door."
+msgstr "Attention au sol, je viens de le frotter. De la boue, de la cendre, et pire encore. Je ne demande pas ce que vous rapportez d'en bas. Je demande seulement que vous le laissiez à la porte."
+
+msgid "Gillian works too hard. Between her grandmother and the tables, she never sits down. Somebody has to feed that girl, and I would rather it be me."
+msgstr "Gillian travaille trop. Entre sa grand-mère et les tables, elle ne s'assoit jamais. Il faut bien que quelqu'un nourrisse cette petite, et je préfère que ce soit moi."
+
+msgid "I came to Tristram to cook for travellers. Now the only travellers are those who come to die in the labyrinth. Eat something first. It is the least I can do."
+msgstr "Je suis venue à Tristram pour cuisiner pour les voyageurs. Aujourd'hui, les seuls voyageurs sont ceux qui viennent mourir dans le labyrinthe. Mangez d'abord quelque chose. C'est bien le moins que je puisse faire."
+
+msgid "When old Cain tells his tales by the hearth, the whole room falls silent. I keep a bowl warm for him. Stories are hungry work, he says."
+msgstr "Quand le vieux Cain raconte ses histoires au coin du feu, toute la salle se tait. Je lui garde un bol au chaud. Les histoires, ça creuse, dit-il."
