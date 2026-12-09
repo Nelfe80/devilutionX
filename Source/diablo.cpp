@@ -264,6 +264,10 @@ void LeftMouseCmd(bool bShift)
 		return;
 	}
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a click on a person of an interior talks to him (or walks to him).
+	if (pcursitem == -1 && ObjectUnderCursor == nullptr && RetroHavenClickFolk()) return;
+#endif
 	Player &myPlayer = *MyPlayer;
 	bNear = myPlayer.position.tile.WalkingDistance(cursPosition) < 2;
 	if (pcursitem != -1 && pcurs == CURSOR_HAND && !bShift) {

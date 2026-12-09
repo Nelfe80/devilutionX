@@ -313,6 +313,9 @@ struct HavenState {
 	int seatNumber = 0;
 	bool seated = false;
 	uint32_t seatReservedAt = 0;
+	// Person of an interior under the cursor or targeted by the gamepad (its id).
+	std::string hoverFolk;
+	Point hoverTile { -1, -1 };
 };
 
 HavenState H;
@@ -691,11 +694,10 @@ void DrawTavernFolk(const Surface &out, Point tilePosition, Point targetBufferPo
 		// Back and forth through the idle frames, like the town animation.
 		const uint32_t step = (now / static_cast<uint32_t>(npc.delayMs)) % (2 * count);
 		const uint32_t frame = step < count ? step : 2 * count - 1 - step;
-		ClxDrawLight(out, targetBufferPosition + Displacement { -CalculateWidth2(96), 0 } + npc.offset, list[frame]);
-		// A named folk (the priest) carries his name when the hero can speak to him.
-		if (npc.name != nullptr && MyPlayer != nullptr && H.labels.size() < MaxGhosts
-		    && std::max(std::abs(MyPlayer->position.tile.x - npc.tile.x), std::abs(MyPlayer->position.tile.y - npc.tile.y)) <= 3)
-			H.labels.push_back({ targetBufferPosition + npc.offset + Displacement { 0, -static_cast<int>(list[frame].height()) + 14 }, std::string(_(npc.name)), false, false });
+		const Point at = targetBufferPosition + Displacement { -CalculateWidth2(96), 0 } + npc.offset;
+		// Under the cursor or targeted: the outline of the townspeople of the game (no floating name, lot 11).
+		if (H.hoverFolk == npc.id) ClxDrawOutlineSkipColorZero(out, 166, at, list[frame]);
+		ClxDrawLight(out, at, list[frame]);
 	}
 }
 
@@ -2323,6 +2325,115 @@ void RetroHavenLoadInterior()
 	DressThings(layout.things);
 	RetroCoreLogInfo("Haven: " + name + " loaded (" + std::to_string(ActiveObjectCount) + " objects, " + std::to_string(numtrigs) + " exits, "
 	    + std::to_string(TavernFolk.size()) + " folk).");
+}
+
+namespace {
+
+struct FolkSpot {
+	std::string id;
+	Point tile;
+};
+
+std::vector<FolkSpot> FolkHere()
+{
+	std::vector<FolkSpot> out;
+	if (Here() == nullptr) return out;
+	for (const TavernNpc &npc : TavernFolk) out.push_back({ npc.id, npc.tile });
+	for (const VillageFolk &f : VillageFolkIn(CurrentPlace())) out.push_back({ f.id, f.tile });
+	return out;
+}
+
+void SetFolkHover(const std::string &id, Point tile)
+{
+	H.hoverFolk = id;
+	H.hoverTile = tile;
+	VillageSetHover(id);
+}
+
+// A free seat within one tile of the hero (the action sits down before speaking to someone further away).
+bool SeatAtHand(const InteriorLayout &room, Point hero)
+{
+	for (size_t t = 0; t < room.tables.size(); t++)
+		for (size_t s = 0; s < room.tables[t].seats.size(); s++)
+			if (TileDistance(hero, room.tables[t].seats[s]) <= 1 && !SeatTaken(room, static_cast<int>(t), static_cast<int>(s) + 1)) return true;
+	return false;
+}
+
+bool TalkToFolk(const std::string &id, Point tile)
+{
+	if (MyPlayer == nullptr) return false;
+	const Point hero = MyPlayer->position.tile;
+	if (VillageTalkTo(CurrentPlace(), id, hero)) return true;
+	for (const TavernNpc &npc : TavernFolk) {
+		if (npc.id != id || npc.tile != tile) continue;
+		MyPlayer->_pdir = GetDirection(hero, npc.tile);
+		if (npc.talk != TalkID::None) StartStore(npc.talk);
+		else if (RetroFolkKnown(npc.id)) RetroFolkOpen(npc.id);
+		return true;
+	}
+	return false;
+}
+
+} // namespace
+
+void RetroHavenClearFolkHover()
+{
+	if (!H.hoverFolk.empty()) SetFolkHover("", { -1, -1 });
+}
+
+bool RetroHavenHoverFolkAt(Point cursorTile)
+{
+	RetroHavenClearFolkHover();
+	if (!H.active || Here() == nullptr) return false;
+	// The tiles the game looks at for a townsperson under the cursor (a tall sprite stands one tile further).
+	for (const Displacement d : { Displacement { 1, 1 }, Displacement { 1, 0 }, Displacement { 0, 1 }, Displacement { 0, 0 } }) {
+		for (const FolkSpot &f : FolkHere()) {
+			if (f.tile != cursorTile + d) continue;
+			SetFolkHover(f.id, f.tile);
+			return true;
+		}
+	}
+	return false;
+}
+
+void RetroHavenHoverFolkGamepad()
+{
+	RetroHavenClearFolkHover();
+	const InteriorLayout *room = Here();
+	if (!H.active || room == nullptr || MyPlayer == nullptr) return;
+	const Point hero = MyPlayer->position.tile;
+	// The person the action button speaks to: right next to the hero, else (no
+	// free seat at hand) the nearest within 3 tiles, in tiles then in straight line.
+	const FolkSpot *best = nullptr;
+	int bestWeight = 1 << 30;
+	for (const FolkSpot &f : FolkHere()) {
+		const int distance = TileDistance(hero, f.tile);
+		const int weight = distance * 1000 + (f.tile.x - hero.x) * (f.tile.x - hero.x) + (f.tile.y - hero.y) * (f.tile.y - hero.y);
+		if (distance > 3 || weight >= bestWeight) continue;
+		bestWeight = weight;
+		best = &f;
+	}
+	if (best == nullptr) return;
+	if (!H.seated && TileDistance(hero, best->tile) > 1 && SeatAtHand(*room, hero)) return;
+	const FolkSpot chosen = *best;
+	SetFolkHover(chosen.id, chosen.tile);
+}
+
+std::string RetroHavenFolkHoverName()
+{
+	if (H.hoverFolk.empty()) return {};
+	const char *name = VillageFolkName(H.hoverFolk);
+	return name != nullptr ? std::string(_(name)) : std::string();
+}
+
+bool RetroHavenClickFolk()
+{
+	if (H.hoverFolk.empty() || MyPlayer == nullptr || Here() == nullptr) return false;
+	const std::string id = H.hoverFolk;
+	const Point tile = H.hoverTile;
+	if (TileDistance(MyPlayer->position.tile, tile) <= 3) return TalkToFolk(id, tile);
+	NetSendCmdLoc(MyPlayerId, true, CMD_WALKXY, tile);
+	return true;
 }
 
 bool RetroHavenInteriorAction()

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "engine/clx_sprite.hpp"
 #include "engine/point.hpp"
@@ -30,6 +31,18 @@ bool VillageOccupies(const char *place, Point tile);
 bool VillageTalkInInterior(const char *place, Point hero, int range);
 // The layout of an interior names a person the village moves: not drawn from the layout.
 bool VillageReplacesFolk(const std::string &id);
+// Hover of the people of an interior (lot 11, like the townspeople of the game:
+// name in the panel, outline 166): the people the village draws in this place,
+// the one under the cursor or the gamepad target (its outline), talk to one.
+struct VillageFolk {
+	std::string id;
+	Point tile;
+};
+std::vector<VillageFolk> VillageFolkIn(const char *place);
+void VillageSetHover(const std::string &id);
+bool VillageTalkTo(const char *place, const std::string &id, Point hero);
+// The name of a person of the haven as the game shows it (msgid, translated by the caller).
+const char *VillageFolkName(const std::string &id);
 // The town palette was just loaded (LoadRndLvlPal): the light of the hour of
 // Paris is laid on it before the town fades in (the native town = the night).
 void VillageTownPalette();
