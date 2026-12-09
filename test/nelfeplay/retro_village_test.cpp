@@ -43,14 +43,21 @@ void TestClock()
 	Check(c.day == 9 && c.month == 12 && c.secondsOfDay == 30 * 60, "next local day after 23:00 UTC in winter");
 	Check(AnchorDate(c, 4 * 3600) == "2026-12-08", "before 04:00 the day of the anchor is the day before");
 	Check(MsSinceAnchor(c, 250, 4 * 3600) == (20LL * 3600 + 30 * 60) * 1000 + 250, "ms since the anchor");
-	// Game clock x12 from Paris midnight, anchor 04:00 of the game (00:20 of Paris, then every 2 hours).
-	GameTime g = GameTimeAt(c, 0, 4 * 3600, 12);
-	Check(g.secondsOfDay == 6 * 3600 && g.day == "2026-12-09/0" && g.msSinceAnchor == 10LL * 60 * 1000, "game time at 00:30 of Paris");
-	g = GameTimeAt(ParisClock(Utc(2026, 12, 8, 23, 10, 0)), 0, 4 * 3600, 12);
-	Check(g.secondsOfDay == 2 * 3600 && g.day == "2026-12-08/11" && g.msSinceAnchor == 110LL * 60 * 1000, "game time at 00:10 of Paris (last cycle of the day before)");
-	g = GameTimeAt(ParisClock(Utc(2026, 12, 9, 11, 25, 0)), 0, 4 * 3600, 12);
-	Check(g.secondsOfDay == 5 * 3600 && g.day == "2026-12-09/6" && g.msSinceAnchor == 5LL * 60 * 1000, "game time at 12:25 of Paris");
-	g = GameTimeAt(c, 250, 4 * 3600, 1);
+	// Game clock x12 on a fixed anchor in UTC (no jump at the changes of summer time).
+	GameTime g = GameTimeAt(Utc(2026, 12, 9, 11, 0, 0) * 1000, 4 * 3600, 12);
+	Check(g.secondsOfDay == 12 * 3600, "noon of the game at noon of Paris in winter (11:00 UTC)");
+	g = GameTimeAt(Utc(2026, 12, 9, 0, 20, 0) * 1000, 4 * 3600, 12);
+	const std::string day = g.day;
+	Check(g.secondsOfDay == 4 * 3600 && g.msSinceAnchor == 0 && day[0] == 'g', "a game day begins at its anchor (04:00 of the game)");
+	g = GameTimeAt(Utc(2026, 12, 9, 2, 19, 59) * 1000 + 999, 4 * 3600, 12);
+	Check(g.day == day && g.msSinceAnchor == 2LL * 3600 * 1000 - 1, "same game day until the next anchor");
+	g = GameTimeAt(Utc(2026, 12, 9, 2, 20, 0) * 1000, 4 * 3600, 12);
+	Check(g.day != day && g.msSinceAnchor == 0, "next game day 2 hours later");
+	Check(GameTimeAt(Utc(2026, 10, 25, 1, 0, 0) * 1000, 4 * 3600, 12).gameMsOfDay - GameTimeAt(Utc(2026, 10, 25, 0, 59, 59) * 1000, 4 * 3600, 12).gameMsOfDay == 12000,
+	    "no jump at the change of October");
+	Check(GameTimeAt(Utc(2026, 3, 29, 1, 0, 0) * 1000, 4 * 3600, 12).gameMsOfDay - GameTimeAt(Utc(2026, 3, 29, 0, 59, 59) * 1000, 4 * 3600, 12).gameMsOfDay == 12000,
+	    "no jump at the change of March");
+	g = GameTimeAt(Utc(2026, 12, 8, 23, 30, 0) * 1000 + 250, 4 * 3600, 1);
 	Check(g.day == "2026-12-08" && g.msSinceAnchor == (20LL * 3600 + 30 * 60) * 1000 + 250, "scale 1 = the Paris day");
 	c = ParisClock(Utc(2027, 3, 28, 1, 0, 0));
 	Check(c.summer, "summer 2027 from 28 March");
