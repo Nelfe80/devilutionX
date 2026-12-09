@@ -2497,6 +2497,11 @@ bool RetroHavenClickFolk()
 	return true;
 }
 
+bool RetroHavenWalkingToTalk()
+{
+	return !H.pendingTalk.empty();
+}
+
 void RetroHavenPendingTalk()
 {
 	if (H.pendingTalk.empty() || MyPlayer == nullptr) return;
