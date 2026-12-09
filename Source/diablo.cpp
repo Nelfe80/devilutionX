@@ -10,6 +10,7 @@
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_village.h"
+#include "platform/libretro/retro_ville_jour.h"
 #include "platform/libretro/retro_runtime.h"
 #include <exception>
 #endif
@@ -3047,6 +3048,7 @@ void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 	LoadLvlGFX();
 #ifdef DEVILUTIONX_LIBRETRO
 	RetroHavenInteriorTiles();
+	VilleJourTiles();
 #endif
 	IncProgress();
 
