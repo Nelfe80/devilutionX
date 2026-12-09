@@ -355,7 +355,7 @@ std::optional<ClxSprite> PoseSprite(const Live &live, bool idleNative)
 {
 	const village::Pose &pose = live.pose;
 	// Walks only on its way; anywhere it stands (a stop, a talk, waiting for the
-	// hero) it takes its idle animation (user, 10/12).
+	// hero) it takes its idle animation (user, 09/12).
 	if (live.walk && pose.walking && !live.talking && !live.still && pose.dir >= 0) {
 		const ClxSpriteList list = (*live.walk)[static_cast<size_t>(pose.dir)];
 		const uint32_t frame = static_cast<uint32_t>(pose.progressMs) * list.numSprites() / static_cast<uint32_t>(V.data.walkMs);
