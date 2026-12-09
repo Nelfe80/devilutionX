@@ -95,6 +95,7 @@ bool RetroHavenHoverFolkAt(Point cursorTile); // mouse: true when a person is un
 void RetroHavenHoverFolkGamepad();            // gamepad: the person the action would talk to
 std::string RetroHavenFolkHoverName();        // translated, empty: none
 bool RetroHavenClickFolk();                   // left click on the person under the cursor
+bool RetroHavenWalkingToTalk();               // the hero walks to a person to talk to it (the gamepad lets him)
 // Renderer, interior decor of the layout (generic: any interior level built
 // from a layout). A void tile (megatile listed in "void", or outside the map)
 // is drawn black and holds nothing: the outside of the room never shows. The

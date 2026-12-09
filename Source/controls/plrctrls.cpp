@@ -1314,7 +1314,12 @@ bool IsPathBlocked(Point position, Direction dir)
 void WalkInDir(Player &player, AxisDirection dir)
 {
 	if (dir.x == AxisDirectionX_NONE && dir.y == AxisDirectionY_NONE) {
-		if (ControlMode != ControlTypes::KeyboardAndMouse && player.walkpath[0] != WALK_NONE && player.destAction == ACTION_NONE)
+		if (ControlMode != ControlTypes::KeyboardAndMouse && player.walkpath[0] != WALK_NONE && player.destAction == ACTION_NONE
+#ifdef DEVILUTIONX_LIBRETRO
+		    // NelfePlay haven: the hero walks to a person of an interior to talk to it (like CMD_TALKXY in the town).
+		    && !RetroHavenWalkingToTalk()
+#endif
+		)
 			NetSendCmdLoc(player.getId(), true, CMD_WALKXY, player.position.future); // Stop walking
 		return;
 	}
