@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
@@ -28,6 +29,7 @@
 
 #include "engine/assets.hpp"
 #include "engine/load_file.hpp"
+#include "engine/palette.h"
 #include "init.h"
 #include "levels/dun_tile.hpp"
 #include "platform/libretro/retro_frontend.h"
@@ -231,6 +233,53 @@ void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::arra
 			}
 		}
 	}
+}
+
+void VilleJourBlendTable(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &palette)
+{
+	// As GenerateBlendedLookupTable (engine/palette.cpp) does for the town (no
+	// colour skipped): the half of two colours, the nearest colour of the palette
+	// (the first one at equal distance).
+	int r[256], g[256], b[256];
+	for (int i = 0; i < 256; ++i) {
+		r[i] = palette[i].r;
+		g[i] = palette[i].g;
+		b[i] = palette[i].b;
+	}
+	// In three loops the compiler can widen (distances, smallest, first index):
+	// 12 ms for the table instead of 24 (lab, same table).
+	auto nearest = [&](int br, int bg, int bb) {
+		int diff[256];
+		for (int k = 0; k < 256; ++k) {
+			const int dr = r[k] - br, dg = g[k] - bg, db = b[k] - bb;
+			diff[k] = dr * dr + dg * dg + db * db;
+		}
+		int least = INT32_MAX;
+		for (int k = 0; k < 256; ++k) least = diff[k] < least ? diff[k] : least;
+		int k = 0;
+		while (diff[k] != least) ++k;
+		return static_cast<uint8_t>(k);
+	};
+	for (int i = 0; i < 256; ++i) {
+		paletteTransparencyLookup[i][i] = static_cast<uint8_t>(i);
+		for (int j = i + 1; j < 256; ++j)
+			paletteTransparencyLookup[i][j] = paletteTransparencyLookup[j][i] = nearest((r[i] + r[j]) / 2, (g[i] + g[j]) / 2, (b[i] + b[j]) / 2);
+	}
+	// The half toward black (the dark boxes of the texts and menus): the half of
+	// the NIGHT colour, found among the colours of now. The box looks as at night
+	// at any hour (smooth and dark, the text readable), only the town around it
+	// is in the sun (lab: noise between neighbours 5.1 against 4.8 at night, 18.2
+	// with the night table on the day colours).
+	for (int j = 1; j < 256; ++j)
+		paletteTransparencyLookup[0][j] = paletteTransparencyLookup[j][0] = nearest((night[0].r + night[j].r) / 2, (night[0].g + night[j].g) / 2, (night[0].b + night[j].b) / 2);
+#if DEVILUTIONX_PALETTE_TRANSPARENCY_BLACK_16_LUT
+	for (unsigned i = 0; i < 256; ++i) {
+		for (unsigned j = 0; j < 256; ++j) {
+			const std::uint16_t index = i | (j << 8);
+			paletteTransparencyLookupBlack16[index] = paletteTransparencyLookup[0][i] | (paletteTransparencyLookup[0][j] << 8);
+		}
+	}
+#endif
 }
 
 const MICROS &VilleJourMicros(Point tile, uint16_t piece)

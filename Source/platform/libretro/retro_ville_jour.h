@@ -34,4 +34,12 @@ int VilleJourSoftTop(int day);
 void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &lit, int level,
     std::array<uint8_t, 256> &trn);
 
+// The table of the half transparency (text boxes, menus, labels) remade on the
+// palette as lit now: made on the night palette, it gave by day a dark colour of
+// the night to half the pixels and a lit one to the others (dotted boxes, user,
+// 10/12). The half toward black (the boxes) is the half of the night colour:
+// the boxes look as at night at any hour. About 8 million steps, at each
+// change of the light only.
+void VilleJourBlendTable(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &palette);
+
 } // namespace devilution
