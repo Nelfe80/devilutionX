@@ -1083,5 +1083,10 @@ void sound_init();
 void ui_sound_init();
 void effects_play_sound(SfxID);
 int GetSFXLength(SfxID nSFX);
+#ifdef DEVILUTIONX_LIBRETRO
+// NelfePlay haven: a streamed voice of our assets (nelfeplayoices\*.wav)
+// added after the sounds of the game, once; None when there is no such file.
+SfxID RetroStreamSfx(const std::string &path);
+#endif
 
 } // namespace devilution

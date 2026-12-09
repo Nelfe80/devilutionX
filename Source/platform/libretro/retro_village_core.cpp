@@ -110,6 +110,35 @@ int64_t MsSinceAnchor(const Clock &clock, int msOfSecond, int anchorS)
 	return s * 1000 + msOfSecond;
 }
 
+GameTime GameTimeAt(const Clock &clock, int msOfSecond, int anchorS, int scale)
+{
+	GameTime out;
+	if (scale <= 1) {
+		out.day = AnchorDate(clock, anchorS);
+		out.msSinceAnchor = MsSinceAnchor(clock, msOfSecond, anchorS);
+		out.secondsOfDay = clock.secondsOfDay;
+		out.gameMsOfDay = clock.secondsOfDay * 1000LL + msOfSecond;
+		return out;
+	}
+	const int64_t parisMs = clock.secondsOfDay * 1000LL + msOfSecond;
+	out.gameMsOfDay = parisMs * scale % DayMs;
+	out.secondsOfDay = static_cast<int>(out.gameMsOfDay / 1000);
+	const int64_t cycleMs = DayMs / scale;
+	int64_t rel = parisMs - anchorS * 1000LL / scale;
+	int64_t days = clock.days;
+	if (rel < 0) {
+		rel += DayMs;
+		--days;
+	}
+	int y, m, d;
+	CivilFromDays(days, y, m, d);
+	char text[32];
+	std::snprintf(text, sizeof(text), "%04d-%02d-%02d/%d", y, m, d, static_cast<int>(rel / cycleMs));
+	out.day = text;
+	out.msSinceAnchor = rel % cycleMs;
+	return out;
+}
+
 uint32_t Fnv1a(const std::string &text)
 {
 	uint32_t h = 0x811C9DC5U;
@@ -211,6 +240,13 @@ bool ParseVillage(const std::string &text, Village &out, std::string &error)
 	}
 	if (const JsonValue *v = Field(root, "vary_permille", JsonValue::Number)) out.varyPermille = std::clamp(static_cast<int>(v->number), 0, 900);
 	if (const JsonValue *v = Field(root, "walk_ms", JsonValue::Number)) out.walkMs = std::clamp(static_cast<int>(v->number), 100, 5000);
+	if (const JsonValue *v = Field(root, "scale", JsonValue::Number)) {
+		out.scale = static_cast<int>(v->number);
+		if (out.scale < 1 || out.scale > 24 || 86400 % out.scale != 0 || (out.anchorS * 1000LL) % out.scale != 0) {
+			error = "bad scale";
+			return false;
+		}
+	}
 	const JsonValue *actors = Field(root, "actors", JsonValue::Array);
 	if (actors == nullptr) {
 		error = "no actors";
@@ -403,11 +439,12 @@ std::vector<Segment> BuildDay(const Village &village, const Actor &actor, const 
 		int routine;
 	};
 	std::vector<Norm> spans;
+	const int64_t DayMs = village::DayMs / village.scale; // one game day in real ms
 	for (const Span &s : actor.spans) {
 		int length = ((s.toS - s.fromS) % 86400 + 86400) % 86400;
 		if (length == 0) length = 86400;
 		const int begin = ((s.fromS - village.anchorS) % 86400 + 86400) % 86400;
-		spans.push_back({ begin * 1000LL, (begin + static_cast<int64_t>(length)) * 1000, s.routine });
+		spans.push_back({ begin * 1000LL / village.scale, (begin + static_cast<int64_t>(length)) * 1000 / village.scale, s.routine });
 	}
 	std::stable_sort(spans.begin(), spans.end(), [](const Norm &a, const Norm &b) { return a.begin < b.begin; });
 	if (spans.front().begin != 0) {

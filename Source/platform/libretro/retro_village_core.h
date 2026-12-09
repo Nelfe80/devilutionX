@@ -93,6 +93,10 @@ struct Village {
 	int anchorS = 4 * 3600;
 	int varyPermille = 200;
 	int walkMs = 500;
+	// Game hours run this many times faster than Paris (12: a game day lasts
+	// 2 real hours). Hours of spans and swaps are game hours; waits and routes
+	// are real ms (the lab divides the waits), walks keep their real speed.
+	int scale = 1;
 	std::vector<Actor> actors;
 	std::vector<Swap> swaps;
 };
@@ -127,6 +131,17 @@ bool PoseAt(const Village &village, const Actor &actor, const std::vector<Segmen
 // Day of the anchor (YYYY-MM-DD) and ms since the anchor for a local clock.
 std::string AnchorDate(const Clock &clock, int anchorS);
 int64_t MsSinceAnchor(const Clock &clock, int msOfSecond, int anchorS);
+
+// The game clock: Paris time x scale from Paris midnight (the same on every
+// borne). A game day lasts 86400 / scale real seconds; it starts at the anchor
+// (game time) of each cycle.
+struct GameTime {
+	std::string day;          // key of the game day (YYYY-MM-DD, then /cycle when scale > 1)
+	int64_t msSinceAnchor = 0; // real ms since the anchor of that game day
+	int secondsOfDay = 0;      // game time of day
+	int64_t gameMsOfDay = 0;   // game time of day, ms
+};
+GameTime GameTimeAt(const Clock &clock, int msOfSecond, int anchorS, int scale);
 
 uint32_t Fnv1a(const std::string &text);
 int64_t VaryWait(int64_t ms, uint32_t hash, int permille);

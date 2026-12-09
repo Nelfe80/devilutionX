@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include <string_view>
+
 #include "engine.h"
 #include "textdat.h"
 
@@ -28,6 +30,14 @@ void InitQuestText();
  * @param m Index of narration from the Texts table
  */
 void InitQTextMsg(_speech_id m);
+#ifdef DEVILUTIONX_LIBRETRO
+/**
+ * @brief NelfePlay haven: a line of our own townspeople in the quest text
+ * window, like InitQTextMsg (text already translated, its voice streamed;
+ * without a voice the text scrolls at the pace of a spoken line).
+ */
+void InitQTextLine(std::string_view text, SfxID sfx);
+#endif
 
 /**
  * @brief Draw the quest dialog window decoration and background.

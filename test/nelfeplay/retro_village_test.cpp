@@ -43,6 +43,15 @@ void TestClock()
 	Check(c.day == 9 && c.month == 12 && c.secondsOfDay == 30 * 60, "next local day after 23:00 UTC in winter");
 	Check(AnchorDate(c, 4 * 3600) == "2026-12-08", "before 04:00 the day of the anchor is the day before");
 	Check(MsSinceAnchor(c, 250, 4 * 3600) == (20LL * 3600 + 30 * 60) * 1000 + 250, "ms since the anchor");
+	// Game clock x12 from Paris midnight, anchor 04:00 of the game (00:20 of Paris, then every 2 hours).
+	GameTime g = GameTimeAt(c, 0, 4 * 3600, 12);
+	Check(g.secondsOfDay == 6 * 3600 && g.day == "2026-12-09/0" && g.msSinceAnchor == 10LL * 60 * 1000, "game time at 00:30 of Paris");
+	g = GameTimeAt(ParisClock(Utc(2026, 12, 8, 23, 10, 0)), 0, 4 * 3600, 12);
+	Check(g.secondsOfDay == 2 * 3600 && g.day == "2026-12-08/11" && g.msSinceAnchor == 110LL * 60 * 1000, "game time at 00:10 of Paris (last cycle of the day before)");
+	g = GameTimeAt(ParisClock(Utc(2026, 12, 9, 11, 25, 0)), 0, 4 * 3600, 12);
+	Check(g.secondsOfDay == 5 * 3600 && g.day == "2026-12-09/6" && g.msSinceAnchor == 5LL * 60 * 1000, "game time at 12:25 of Paris");
+	g = GameTimeAt(c, 250, 4 * 3600, 1);
+	Check(g.day == "2026-12-08" && g.msSinceAnchor == (20LL * 3600 + 30 * 60) * 1000 + 250, "scale 1 = the Paris day");
 	c = ParisClock(Utc(2027, 3, 28, 1, 0, 0));
 	Check(c.summer, "summer 2027 from 28 March");
 	Check(DirectionOf(1, 1) == 0 && DirectionOf(-1, 0) == 3 && DirectionOf(1, -1) == 6, "directions");
@@ -66,13 +75,19 @@ void TestDay(const char *villagePath, const char *expectedPath)
 		if (swap.id == "pepin")
 			Check(SwapSpotAt(swap, 12 * 3600) == 0 && SwapSpotAt(swap, 23 * 3600) == 1 && SwapSpotAt(swap, 3 * 3600) == 1 && swap.spots[1].place == "healer",
 			    "hours of pepin (outside by day, at home at night)");
+		if (swap.id == "cain")
+			Check(SwapSpotAt(swap, 8 * 3600) == 0 && SwapSpotAt(swap, 13 * 3600) == 1 && SwapSpotAt(swap, 20 * 3600) == 2 && swap.spots[2].place == "tavern",
+			    "hours of cain (his place, the cathedral, the tavern in the evening)");
+		if (swap.id == "farnham")
+			Check(SwapSpotAt(swap, 10 * 3600) == 1 && SwapSpotAt(swap, 16 * 3600) == 2 && SwapSpotAt(swap, 21 * 3600) == 3 && SwapSpotAt(swap, 3 * 3600) == 0,
+			    "hours of farnham (inn, tree, tavern, outside)");
 	}
 	std::ifstream expected(expectedPath);
 	std::string line, date;
 	std::getline(expected, line);
 	{
 		const size_t at = line.find("jour ");
-		date = at != std::string::npos ? line.substr(at + 5, 10) : "";
+		date = at != std::string::npos ? line.substr(at + 5, line.find(' ', at + 5) - at - 5) : "";
 	}
 	std::map<std::string, std::vector<Segment>> days;
 	for (const Actor &actor : village.actors) {

@@ -32,6 +32,7 @@
 #ifdef DEVILUTIONX_LIBRETRO
 #include "diablo_msg.hpp"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_village.h"
 #endif
 
 namespace devilution {
@@ -1315,6 +1316,56 @@ void StartDrunk()
 	storenumh = 20;
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+/** NelfePlay haven: the menu of a townsperson of our own, like Farnham's. */
+void StartNelfeFolk()
+{
+	stextsize = false;
+	stextscrl = false;
+	AddSText(0, 2, RetroFolkTitle(), UiFlags::ColorWhitegold | UiFlags::AlignCenter, false);
+	AddSText(0, 9, _("Would you like to:"), UiFlags::ColorWhitegold | UiFlags::AlignCenter, false);
+	AddSText(0, 12, fmt::format(fmt::runtime(_("Talk to {:s}")), RetroFolkName()), UiFlags::ColorBlue | UiFlags::AlignCenter, true);
+	AddSText(0, 18, _("Say goodbye"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	AddSLine(5);
+	storenumh = 20;
+}
+
+/** NelfePlay haven: its talk, like StartTalk without quests: Gossip. */
+void StartNelfeFolkTalk()
+{
+	stextsize = false;
+	stextscrl = false;
+	AddSText(0, 2, fmt::format(fmt::runtime(_("Talk to {:s}")), RetroFolkName()), UiFlags::ColorWhitegold | UiFlags::AlignCenter, false);
+	AddSLine(5);
+	AddSText(0, 13, _("Gossip"), UiFlags::ColorBlue | UiFlags::AlignCenter, true);
+	AddOptionsBackButton();
+}
+
+void NelfeFolkEnter()
+{
+	switch (stextsel) {
+	case 12:
+		stextlhold = 12;
+		stextshold = TalkID::NelfeFolk;
+		StartStore(TalkID::NelfeFolkTalk);
+		break;
+	case 18:
+		stextflag = TalkID::None;
+		break;
+	}
+}
+
+void NelfeFolkTalkEnter()
+{
+	if (stextsel == BackButtonLine()) {
+		StartStore(stextshold);
+		stextsel = stextlhold;
+		return;
+	}
+	if (stextsel == 13) RetroFolkGossip();
+}
+#endif
+
 void SmithEnter()
 {
 	switch (stextsel) {
@@ -2027,6 +2078,10 @@ void TalkEnter()
 	if (stextsel == sn - 2) {
 		Towner *target = GetTowner(talker);
 		assert(target != nullptr);
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay haven: the gossip changes every time, never twice the same in a row (user, 09/12).
+		if (RetroHavenActive()) target->gossip = RetroNextGossip(talker, target->gossip);
+#endif
 		InitQTextMsg(target->gossip);
 		return;
 	}
@@ -2412,6 +2467,14 @@ void StartStore(TalkID s)
 	case TalkID::Barmaid:
 		StartBarmaid();
 		break;
+#ifdef DEVILUTIONX_LIBRETRO
+	case TalkID::NelfeFolk:
+		StartNelfeFolk();
+		break;
+	case TalkID::NelfeFolkTalk:
+		StartNelfeFolkTalk();
+		break;
+#endif
 	case TalkID::None:
 		break;
 	}
@@ -2496,9 +2559,11 @@ void StoreESC()
 	case TalkID::Tavern:
 	case TalkID::Drunk:
 	case TalkID::Barmaid:
+	case TalkID::NelfeFolk:
 		stextflag = TalkID::None;
 		break;
 	case TalkID::Gossip:
+	case TalkID::NelfeFolkTalk:
 		StartStore(stextshold);
 		stextsel = stextlhold;
 		break;
@@ -2750,6 +2815,14 @@ void StoreEnter()
 	case TalkID::Barmaid:
 		BarmaidEnter();
 		break;
+#ifdef DEVILUTIONX_LIBRETRO
+	case TalkID::NelfeFolk:
+		NelfeFolkEnter();
+		break;
+	case TalkID::NelfeFolkTalk:
+		NelfeFolkTalkEnter();
+		break;
+#endif
 	case TalkID::None:
 		break;
 	}

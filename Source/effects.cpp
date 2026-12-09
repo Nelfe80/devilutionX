@@ -13,6 +13,7 @@
 #include "data/file.hpp"
 #include "data/iterators.hpp"
 #include "data/record_reader.hpp"
+#include "engine/assets.hpp"
 #include "engine/random.hpp"
 #include "engine/sound.h"
 #include "engine/sound_defs.hpp"
@@ -306,6 +307,23 @@ void effects_play_sound(SfxID id)
 		snd_play_snd(sfx.pSnd.get(), 0, 0);
 	}
 }
+
+#ifdef DEVILUTIONX_LIBRETRO
+SfxID RetroStreamSfx(const std::string &path)
+{
+	if (sgSFX.empty()) LoadEffectsData();
+	for (size_t i = static_cast<size_t>(SfxID::LAST) + 1; i < sgSFX.size(); ++i)
+		if (sgSFX[i].pszName == path) return static_cast<SfxID>(i);
+	if (!FindAsset(path).ok()) return SfxID::None;
+	// The stream playing points into the table: found again after it grows.
+	const ptrdiff_t streaming = sgpStreamSFX != nullptr ? sgpStreamSFX - sgSFX.data() : -1;
+	TSFX &item = sgSFX.emplace_back();
+	item.bFlags = sfx_STREAM;
+	item.pszName = path;
+	if (streaming >= 0) sgpStreamSFX = &sgSFX[static_cast<size_t>(streaming)];
+	return static_cast<SfxID>(sgSFX.size() - 1);
+}
+#endif
 
 int GetSFXLength(SfxID nSFX)
 {

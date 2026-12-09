@@ -2,11 +2,14 @@
 // their day at the time of Paris). Modified from upstream DevilutionX: see docs/NELFEPLAY.md.
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "engine/clx_sprite.hpp"
 #include "engine/point.hpp"
 #include "engine/surface.hpp"
+#include "textdat.h"
+#include "towners.h"
 
 namespace devilution {
 
@@ -33,5 +36,24 @@ void VillageTownPalette();
 // The warm pools of light of the town at night (lantern of the tavern, houses
 // with someone at home), drawn over the floor and under everything else.
 void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget);
+// The day light of the people of the town (townspeople, heroes, items on the
+// ground): a translation of their colours (128-255) toward the lit colours of
+// the town, nullptr at night, in the interiors and without the village.
+const uint8_t *VillageDayTrn();
+// Houses (user, 09/12): the owner of the house of this interior (forge,
+// healer, witch, gillian) stands in the town in front of its door (2 tiles at
+// most): the hero does not enter, he talks to the owner. Other places: false.
+bool VillageOwnerAtDoor(const char *interior, Point door);
+
+// Talk of our own townspeople (Tremain, Garda), like those of the game (user,
+// 09/12): their menu (TalkID::NelfeFolk), Gossip, a line picked each time
+// (never twice the same in a row), spoken in English, its text translated.
+bool RetroFolkKnown(const std::string &id);
+void RetroFolkOpen(const std::string &id);
+std::string RetroFolkTitle();
+std::string RetroFolkName();
+void RetroFolkGossip();
+// The gossip of a townsperson of the game picked again each time it is asked.
+_speech_id RetroNextGossip(_talker_id talker, _speech_id previous);
 
 } // namespace devilution

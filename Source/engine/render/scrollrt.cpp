@@ -402,6 +402,12 @@ void DrawPlayer(const Surface &out, const Player &player, Point tilePosition, Po
 		DrawPlayerIcons(out, player, targetBufferPosition, false);
 		return;
 	}
+	// NelfePlay haven: the heroes in the town take the light of the hour, like the town.
+	if (const uint8_t *dayTrn = VillageDayTrn(); dayTrn != nullptr) {
+		ClxDrawTRN(out, spriteBufferPosition, sprite, dayTrn);
+		DrawPlayerIcons(out, player, targetBufferPosition, false);
+		return;
+	}
 #endif
 	if (&player == MyPlayer && IsNoneOf(leveltype, DTYPE_NEST, DTYPE_CRYPT)) {
 		ClxDraw(out, spriteBufferPosition, sprite);
@@ -683,7 +689,13 @@ void DrawItem(const Surface &out, int8_t itemIndex, Point targetBufferPosition)
 	if (stextflag == TalkID::None && (itemIndex == pcursitem || AutoMapShowItems)) {
 		ClxDrawOutlineSkipColorZero(out, GetOutlineColor(item, false), position, sprite);
 	}
-	ClxDrawLight(out, position, sprite);
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the items on the ground of the town take the light of the hour.
+	if (const uint8_t *dayTrn = VillageDayTrn(); dayTrn != nullptr) {
+		ClxDrawTRN(out, position, sprite, dayTrn);
+	} else
+#endif
+		ClxDrawLight(out, position, sprite);
 	if (item.AnimInfo.isLastFrame() || item._iCurs == ICURS_MAGIC_ROCK)
 		AddItemToLabelQueue(itemIndex, position);
 }
@@ -713,6 +725,13 @@ void DrawMonsterHelper(const Surface &out, Point tilePosition, Point targetBuffe
 		if (mi == pcursmonst) {
 			ClxDrawOutlineSkipColorZero(out, 166, position, sprite);
 		}
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay haven: the townspeople take the light of the hour, like the town.
+		if (const uint8_t *dayTrn = VillageDayTrn(); dayTrn != nullptr) {
+			ClxDrawTRN(out, position, sprite, dayTrn);
+			return;
+		}
+#endif
 		ClxDraw(out, position, sprite);
 		return;
 	}

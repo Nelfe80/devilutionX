@@ -43,6 +43,7 @@ struct Live {
 	int towner = -1;    // its Towners entry in the town, -1: none
 	TalkID talk = TalkID::None;
 	bool talking = false;
+	bool still = false;  // did not move this frame (waits for the hero, about to talk): idle pose
 	int faceHero = -1;  // facing while it talks
 	std::optional<OwnedClxSpriteList> idle;
 	std::optional<OwnedClxSpriteSheet> walk;
@@ -80,6 +81,7 @@ struct VillageState {
 	int dayLevel = -1;  // 0 night .. 64 day
 	int lastSecondsOfDay = 0;
 	std::array<uint8_t, 256> warm {}; // each colour of the town a step warmer and brighter (0: none)
+	std::array<uint8_t, 256> dayTrn {}; // the people (128-255) toward the lit colours of the town
 };
 VillageState V;
 
@@ -101,10 +103,11 @@ int64_t VillageUnixMs()
 		if (const char *text = std::getenv("NELFEPLAY_VILLAGE_HEURE"); text != nullptr && *text != '\0') {
 			int h = 0, m = 0, s = 0;
 			if (std::sscanf(text, "%d:%d:%d", &h, &m, &s) >= 2 && h >= 0 && h < 24 && m >= 0 && m < 60) {
+				// The hour of the GAME: with a faster game clock, Paris is set in the first cycle of the day.
 				const village::Clock now = village::ParisClock(V.realStart / 1000);
-				const int64_t delta = static_cast<int64_t>(h * 3600 + m * 60 + s) - now.secondsOfDay;
-				V.virtualStart = V.realStart - V.realStart % 1000 + delta * 1000;
-				RetroCoreLogInfo(std::string("Village: clock forced to ") + text + " (Paris).");
+				const int64_t delta = static_cast<int64_t>(h * 3600 + m * 60 + s) * 1000 / std::max(1, V.data.scale) - now.secondsOfDay * 1000LL;
+				V.virtualStart = V.realStart - V.realStart % 1000 + delta;
+				RetroCoreLogInfo(std::string("Village: clock forced to ") + text + " (game hour).");
 			}
 		}
 		if (const char *text = std::getenv("NELFEPLAY_VILLAGE_VITESSE"); text != nullptr && *text != '\0') {
@@ -122,6 +125,9 @@ TalkID TalkOf(const std::string &text)
 	if (text == "tavern") return TalkID::Tavern;
 	if (text == "healer") return TalkID::Healer;
 	if (text == "witch") return TalkID::Witch;
+	if (text == "storyteller") return TalkID::Storyteller;
+	if (text == "drunk") return TalkID::Drunk;
+	if (text == "boy") return TalkID::Boy;
 	return TalkID::None;
 }
 
@@ -246,6 +252,7 @@ void Advance(Live &live, int64_t now, int64_t dt, const char *heroPlace)
 		village::PoseAt(V.data, *live.actor, live.day, eff, at);
 		if (!at.walking && !at.place.empty() && eff < now) eff += std::min(now - eff, std::max<int64_t>(0, at.segmentEnd - 1000 - eff));
 	}
+	live.still = dt > 0 && eff == live.eff;
 	live.eff = eff;
 	village::PoseAt(V.data, *live.actor, live.day, eff, live.pose);
 	if (live.pose.place != live.loggedPlace) {
@@ -298,6 +305,7 @@ int SwapTowner(const std::string &id)
 	if (id == "wirt") type = TOWN_PEGBOY;
 	else if (id == "pepin") type = TOWN_HEALER;
 	else if (id == "farnham") type = TOWN_DRUNK;
+	else if (id == "cain") type = TOWN_STORY;
 	else return -1;
 	const Towner *towner = GetTowner(type);
 	return towner != nullptr ? static_cast<int>(towner - Towners) : -1;
@@ -346,11 +354,11 @@ Displacement Slide(const village::Pose &pose)
 std::optional<ClxSprite> PoseSprite(const Live &live, bool idleNative)
 {
 	const village::Pose &pose = live.pose;
-	const int dir = live.talking && live.faceHero >= 0 ? live.faceHero : pose.dir;
-	if (live.walk && dir >= 0) {
-		const ClxSpriteList list = (*live.walk)[static_cast<size_t>(dir)];
-		uint32_t frame = 0;
-		if (pose.walking && !live.talking) frame = static_cast<uint32_t>(pose.progressMs) * list.numSprites() / static_cast<uint32_t>(V.data.walkMs);
+	// Walks only on its way; anywhere it stands (a stop, a talk, waiting for the
+	// hero) it takes its idle animation (user, 10/12).
+	if (live.walk && pose.walking && !live.talking && !live.still && pose.dir >= 0) {
+		const ClxSpriteList list = (*live.walk)[static_cast<size_t>(pose.dir)];
+		const uint32_t frame = static_cast<uint32_t>(pose.progressMs) * list.numSprites() / static_cast<uint32_t>(V.data.walkMs);
 		return list[std::min(frame, list.numSprites() - 1)];
 	}
 	if (idleNative || !live.idle) return std::nullopt;
@@ -368,18 +376,69 @@ Displacement DataOffset(const Live &live)
 	return { 0, 0 };
 }
 
-const char *Lines(const std::string &id, int index)
+// ---------------------------------------------------------------- talk (user, 09/12)
+// Our own townspeople talk like those of the game: their menu, Gossip, the
+// line spoken in English and the text scrolling in the language of the player.
+struct FolkLine {
+	const char *text;  // English (msgid), translated when shown
+	SfxID sfx;         // a voice of the game, or None
+	const char *voice; // or a voice of our assets (nelfeplay\voices), or nullptr
+};
+struct Folk {
+	const char *id;
+	const char *title; // the head of its menu
+	const char *name;  // "Talk to <name>"
+	std::vector<FolkLine> lines;
+};
+
+const std::vector<Folk> &FolkList()
 {
-	if (id == "garda") {
-		static const char *const Garda[] = {
-			N_("Garda: The stew has been on the fire since dawn."),
-			N_("Garda: Ogden counts the barrels. I count the bowls."),
-			N_("Garda: Mind the floor, I have just scrubbed it."),
-			N_("Garda: Gillian works too hard. Somebody has to feed her."),
-		};
-		return Garda[index % 4];
-	}
+	static const std::vector<Folk> list = {
+		// The priest (cut content of Diablo): his recorded line that stands without
+		// his cut quests (sfx\towners\priest00.wav of the player's MPQ).
+		{ "tremain", N_("Tremain the Priest"), N_("Tremain"), {
+		      { N_("All I can do now is pray for us all."), SfxID::Tremain0, nullptr },
+		  } },
+		// The cook of the Rising Sun (our own): voices made for NelfePlay (English).
+		{ "garda", N_("Garda the Cook"), N_("Garda"), {
+		      { N_("The stew has been on the fire since dawn. Ogden says it is the same stew as last week. I say a pot that never runs dry is a blessing, in times like these."), SfxID::None, "nelfeplay\\voices\\garda_01.wav" },
+		      { N_("Ogden counts the barrels, and I count the bowls. Fewer bowls come back every week. Those who go down into the cathedral do not come up hungry, if they come up at all."), SfxID::None, "nelfeplay\\voices\\garda_02.wav" },
+		      { N_("Mind the floor, I have just scrubbed it. Mud, ash, and worse. I do not ask what you bring back from below. I only ask that you leave it at the door."), SfxID::None, "nelfeplay\\voices\\garda_03.wav" },
+		      { N_("Gillian works too hard. Between her grandmother and the tables, she never sits down. Somebody has to feed that girl, and I would rather it be me."), SfxID::None, "nelfeplay\\voices\\garda_04.wav" },
+		      { N_("I came to Tristram to cook for travellers. Now the only travellers are those who come to die in the labyrinth. Eat something first. It is the least I can do."), SfxID::None, "nelfeplay\\voices\\garda_05.wav" },
+		      { N_("When old Cain tells his tales by the hearth, the whole room falls silent. I keep a bowl warm for him. Stories are hungry work, he says."), SfxID::None, "nelfeplay\\voices\\garda_06.wav" },
+		  } },
+	};
+	return list;
+}
+
+const Folk *FindFolk(const std::string &id)
+{
+	for (const Folk &folk : FolkList())
+		if (id == folk.id) return &folk;
 	return nullptr;
+}
+
+const Folk *TalkingFolk = nullptr;
+std::string LastLine; // never the same line twice in a row
+
+// A pick of the haven, never from the game's random numbers (the game stays the same on every borne).
+uint32_t LocalPick(uint32_t count)
+{
+	static uint32_t state = static_cast<uint32_t>(RealUnixMs()) | 1U;
+	state ^= state << 13;
+	state ^= state >> 17;
+	state ^= state << 5;
+	return count == 0 ? 0 : state % count;
+}
+
+template <typename T, typename Text>
+size_t PickOther(const std::vector<T> &items, Text text)
+{
+	if (items.size() <= 1) return 0;
+	size_t k = LocalPick(static_cast<uint32_t>(items.size()));
+	if (LastLine == text(items[k])) k = (k + 1 + LocalPick(static_cast<uint32_t>(items.size() - 1))) % items.size();
+	return k;
 }
 
 // Day light of the town from the hour of Paris, 0 (night, the native town) to
@@ -412,23 +471,54 @@ SDL_Color DayColor(const SDL_Color &c, int level)
 void LayDayLight(int level, bool show)
 {
 	V.dayLevel = level;
-	// Only the colours of the town tiles (1-127): the panel, the heroes and the
-	// townspeople (128-255) keep theirs.
+	// Only the colours of the town tiles (1-127): the panel and the interface
+	// (128-255) keep theirs.
 	for (int i = 1; i < 128; ++i) orig_palette[i] = DayColor(V.townNight[i], level);
+	// The people of the town (128-255) are drawn through a translation: each
+	// colour toward the lit colour of the town nearest to its own colour in the
+	// sun (the curve of the town at 3/4), or itself when nothing is nearer (no
+	// jump of hue at dusk and dawn).
+	for (int i = 0; i < 128; ++i) V.dayTrn[i] = static_cast<uint8_t>(i);
+	for (int i = 128; i < 256; ++i) {
+		const SDL_Color want = DayColor(V.townNight[i], level * 3 / 4);
+		auto distance = [&want](const SDL_Color &d) {
+			return 3 * (d.r - want.r) * (d.r - want.r) + 4 * (d.g - want.g) * (d.g - want.g) + 2 * (d.b - want.b) * (d.b - want.b);
+		};
+		int best = distance(V.townNight[i]);
+		V.dayTrn[i] = static_cast<uint8_t>(i);
+		for (int j = 1; j < 128; ++j) {
+			if (const int e = distance(orig_palette[j]); e < best) {
+				best = e;
+				V.dayTrn[i] = static_cast<uint8_t>(j);
+			}
+		}
+	}
 	if (!show) return;
 	ApplyGamma(logical_palette, orig_palette, 256);
 	system_palette = logical_palette;
 	palette_update();
 }
 
+village::GameTime GameNow()
+{
+	const int64_t unixMs = VillageUnixMs();
+	return village::GameTimeAt(village::ParisClock(unixMs / 1000), static_cast<int>(unixMs % 1000), V.data.anchorS, V.data.scale);
+}
+
 int SecondsOfDayNow()
 {
-	return village::ParisClock(VillageUnixMs() / 1000).secondsOfDay;
+	return GameNow().secondsOfDay;
 }
 
 } // namespace
 
 bool VillageActive() { return V.ok; }
+
+const uint8_t *VillageDayTrn()
+{
+	if (!V.ok || !V.townNightRead || V.dayLevel <= 0 || leveltype != DTYPE_TOWN || setlevel) return nullptr;
+	return V.dayTrn.data();
+}
 
 void VillageTownPalette()
 {
@@ -502,11 +592,9 @@ void VillageUpdate(const char *place)
 {
 	if (!V.read) Read();
 	if (!V.ok) return;
-	const int64_t unixMs = VillageUnixMs();
-	const village::Clock clock = village::ParisClock(unixMs / 1000);
-	const std::string date = village::AnchorDate(clock, V.data.anchorS);
-	if (date != V.date) Rebuild(date);
-	const int64_t now = village::MsSinceAnchor(clock, static_cast<int>(unixMs % 1000), V.data.anchorS);
+	const village::GameTime clock = GameNow();
+	if (clock.day != V.date) Rebuild(clock.day);
+	const int64_t now = clock.msSinceAnchor;
 	const int64_t dt = V.last >= 0 && now >= V.last ? std::min<int64_t>(now - V.last, 1000) : 0;
 	V.last = now;
 	const bool inTown = std::strcmp(place, "town") == 0;
@@ -610,20 +698,100 @@ bool VillageTalkInInterior(const char *place, Point hero, int range)
 	if (nearSwap != nullptr) {
 		MyPlayer->_pdir = GetDirection(hero, P(nearSwap->swap->spots[nearSwap->shown].tile));
 		V.talkingId = nearSwap->swap->id;
-		const TalkID talk = nearSwap->swap->talk == "drunk" ? TalkID::Drunk : nearSwap->swap->talk == "boy" ? TalkID::Boy : TalkOf(nearSwap->swap->talk);
+		const TalkID talk = TalkOf(nearSwap->swap->talk);
 		if (talk != TalkID::None) StartStore(talk);
 		return true;
 	}
 	if (nearest == nullptr) return false;
 	MyPlayer->_pdir = GetDirection(hero, P(nearest->pose.tile));
 	V.talkingId = nearest->actor->id;
-	if (nearest->talk != TalkID::None) {
-		StartStore(nearest->talk);
-	} else if (const char *line = Lines(nearest->actor->id, nearest->line++)) {
-		InitDiabloMsg(_(line));
-		V.talkUntil = SDL_GetTicks() + 4000;
-	}
+	if (nearest->talk != TalkID::None) StartStore(nearest->talk);
+	else RetroFolkOpen(nearest->actor->id);
 	return true;
+}
+
+bool VillageOwnerAtDoor(const char *interior, Point door)
+{
+	const char *owner = nullptr;
+	_talker_id native = NUM_TOWNER_TYPES;
+	if (std::strcmp(interior, "forge") == 0) owner = "griswold", native = TOWN_SMITH;
+	else if (std::strcmp(interior, "healer") == 0) owner = "pepin", native = TOWN_HEALER;
+	else if (std::strcmp(interior, "witch") == 0) owner = "adria", native = TOWN_WITCH;
+	else if (std::strcmp(interior, "gillian") == 0) owner = "gillian", native = TOWN_BMAID;
+	else return false;
+	if (leveltype != DTYPE_TOWN || setlevel) return false;
+	auto near = [&door](Point p) { return TileDistance(p, door) <= 2; };
+	if (V.ok) {
+		for (const Live &live : V.live)
+			if (live.actor->id == owner) return live.pose.place == "town" && (near(P(live.pose.tile)) || (live.pose.walking && near(P(live.pose.from))));
+		for (const SwapLive &s : V.swaps)
+			if (s.swap->id == owner && s.shown >= 0) return s.swap->spots[s.shown].place == "town" && near(P(s.swap->spots[s.shown].tile));
+	}
+	// Not moved by the village: the native townsperson where the town put it.
+	const Towner *towner = GetTowner(native);
+	return towner != nullptr && towner->position != Point { 0, 0 } && near(towner->position);
+}
+
+bool RetroFolkKnown(const std::string &id)
+{
+	return FindFolk(id) != nullptr;
+}
+
+void RetroFolkOpen(const std::string &id)
+{
+	TalkingFolk = FindFolk(id);
+	if (TalkingFolk == nullptr) return;
+	RetroCoreLogInfo("Village: talk to " + id + ".");
+	StartStore(TalkID::NelfeFolk);
+}
+
+std::string RetroFolkTitle()
+{
+	return TalkingFolk != nullptr ? std::string(_(TalkingFolk->title)) : std::string();
+}
+
+std::string RetroFolkName()
+{
+	return TalkingFolk != nullptr ? std::string(_(TalkingFolk->name)) : std::string();
+}
+
+void RetroFolkGossip()
+{
+	if (TalkingFolk == nullptr || TalkingFolk->lines.empty()) return;
+	const FolkLine &line = TalkingFolk->lines[PickOther(TalkingFolk->lines, [](const FolkLine &l) { return std::string(l.text); })];
+	LastLine = line.text;
+	SfxID sfx = line.sfx;
+	if (line.voice != nullptr) sfx = RetroStreamSfx(line.voice);
+	RetroCoreLogInfo(std::string("Village: ") + TalkingFolk->id + " says \"" + line.text + "\"" + (sfx == SfxID::None ? " (no voice)." : "."));
+	InitQTextLine(_(line.text), sfx);
+}
+
+_speech_id RetroNextGossip(_talker_id talker, _speech_id previous)
+{
+	// The gossip of each townsperson of the game: the same lists as towners.cpp.
+	static const std::vector<_speech_id> Smith { TEXT_GRISWOLD2, TEXT_GRISWOLD3, TEXT_GRISWOLD4, TEXT_GRISWOLD5, TEXT_GRISWOLD6, TEXT_GRISWOLD7, TEXT_GRISWOLD8, TEXT_GRISWOLD9, TEXT_GRISWOLD10, TEXT_GRISWOLD12, TEXT_GRISWOLD13 };
+	static const std::vector<_speech_id> Tavern { TEXT_OGDEN2, TEXT_OGDEN3, TEXT_OGDEN4, TEXT_OGDEN5, TEXT_OGDEN6, TEXT_OGDEN8, TEXT_OGDEN9, TEXT_OGDEN10 };
+	static const std::vector<_speech_id> Witch { TEXT_ADRIA2, TEXT_ADRIA3, TEXT_ADRIA4, TEXT_ADRIA5, TEXT_ADRIA6, TEXT_ADRIA7, TEXT_ADRIA8, TEXT_ADRIA9, TEXT_ADRIA10, TEXT_ADRIA12, TEXT_ADRIA13 };
+	static const std::vector<_speech_id> Barmaid { TEXT_GILLIAN2, TEXT_GILLIAN3, TEXT_GILLIAN4, TEXT_GILLIAN5, TEXT_GILLIAN6, TEXT_GILLIAN7, TEXT_GILLIAN9, TEXT_GILLIAN10 };
+	static const std::vector<_speech_id> Boy { TEXT_WIRT2, TEXT_WIRT3, TEXT_WIRT4, TEXT_WIRT5, TEXT_WIRT6, TEXT_WIRT7, TEXT_WIRT8, TEXT_WIRT9, TEXT_WIRT11, TEXT_WIRT12 };
+	static const std::vector<_speech_id> Healer { TEXT_PEPIN2, TEXT_PEPIN3, TEXT_PEPIN4, TEXT_PEPIN5, TEXT_PEPIN6, TEXT_PEPIN7, TEXT_PEPIN9, TEXT_PEPIN10, TEXT_PEPIN11 };
+	static const std::vector<_speech_id> Story { TEXT_STORY2, TEXT_STORY3, TEXT_STORY4, TEXT_STORY5, TEXT_STORY6, TEXT_STORY7, TEXT_STORY9, TEXT_STORY10, TEXT_STORY11 };
+	static const std::vector<_speech_id> Drunk { TEXT_FARNHAM2, TEXT_FARNHAM3, TEXT_FARNHAM4, TEXT_FARNHAM5, TEXT_FARNHAM6, TEXT_FARNHAM8, TEXT_FARNHAM9, TEXT_FARNHAM10, TEXT_FARNHAM11, TEXT_FARNHAM12, TEXT_FARNHAM13 };
+	const std::vector<_speech_id> *list = nullptr;
+	switch (talker) {
+	case TOWN_SMITH: list = &Smith; break;
+	case TOWN_TAVERN: list = &Tavern; break;
+	case TOWN_WITCH: list = &Witch; break;
+	case TOWN_BMAID: list = &Barmaid; break;
+	case TOWN_PEGBOY: list = &Boy; break;
+	case TOWN_HEALER: list = &Healer; break;
+	case TOWN_STORY: list = &Story; break;
+	case TOWN_DRUNK: list = &Drunk; break;
+	default: return previous;
+	}
+	size_t k = LocalPick(static_cast<uint32_t>(list->size()));
+	if ((*list)[k] == previous) k = (k + 1 + LocalPick(static_cast<uint32_t>(list->size() - 1))) % list->size();
+	return (*list)[k];
 }
 
 bool VillageReplacesFolk(const std::string &id)

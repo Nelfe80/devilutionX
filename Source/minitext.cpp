@@ -172,6 +172,24 @@ void InitQTextMsg(_speech_id m)
 	PlaySFX(sfxnr);
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+void InitQTextLine(std::string_view text, SfxID sfx)
+{
+	QuestLogIsOpen = false;
+	LoadText(text);
+	qtextflag = true;
+	if (sfx != SfxID::None) {
+		qtextSpd = CalculateTextSpeed(sfx);
+	} else {
+		// About 15 characters a second, like the voices of the game.
+		const uint32_t textHeight = LineHeight * static_cast<uint32_t>(TextLines.size() + 5);
+		qtextSpd = std::max<uint32_t>(1, static_cast<uint32_t>(text.size()) * 1000 / 15 / textHeight);
+	}
+	ScrollStart = GetMillisecondsSinceStartup();
+	if (sfx != SfxID::None) PlaySFX(sfx);
+}
+#endif
+
 void DrawQTextBack(const Surface &out)
 {
 	const Point uiPosition = GetUIRectangle().position;
