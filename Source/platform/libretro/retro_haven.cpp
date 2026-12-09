@@ -1357,12 +1357,14 @@ void UpdateGallery()
 		const Monster &monster = Monsters[ActiveMonsters[i]];
 		if (monster.type().type == MT_WSKELSD && monster.hitPoints > 0 && monster.mode != MonsterMode::Death) alive++;
 	}
-	if (H.galleryPlaced < 0) {
+	// The place changes before the level is loaded (StartNewLvl): the most captains seen alive at this visit.
+	if (alive > H.galleryPlaced) {
+		if (H.galleryPlaced < 0) H.galleryKilled = 0;
 		H.galleryPlaced = alive;
-		H.galleryKilled = 0;
 		RetroCoreLogInfo("Haven: gallery, " + std::to_string(alive) + " skeleton captains.");
 		return;
 	}
+	if (H.galleryPlaced <= 0) return;
 	const int killed = std::min(10, H.galleryPlaced - alive);
 	if (killed <= H.galleryKilled) return;
 	H.galleryKilled = killed;
