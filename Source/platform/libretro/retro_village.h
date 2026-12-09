@@ -31,6 +31,9 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 bool VillageOccupies(const char *place, Point tile);
 // The hero has no free tile around him, townspeople counted (this frame): he may step through them.
 bool VillageHeroBoxed();
+// A townsperson blocks the hero's step onto this tile: not one that waits for him
+// (it makes way, user 10/12: a narrow way never locks them both), none when he is shut in.
+bool VillageBlocksHero(const char *place, Point tile);
 // The hero may talk to a person on this tile (user, 09/12: like TalkToTowner,
 // one tile; across a counter, straight in front of him, counts as next to him).
 bool VillageCanTalk(Point hero, Point folk);

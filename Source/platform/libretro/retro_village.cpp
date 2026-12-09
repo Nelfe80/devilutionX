@@ -56,6 +56,7 @@ struct Live {
 	// What the journal said last (place, waiting for the hero, talking).
 	std::string loggedPlace = "?";
 	bool loggedWait = false, loggedTalk = false;
+	bool waitsHero = false; // the hero holds the tile it walks into: it makes way (the hero may step through it)
 	// Where it was drawn last frame: a tile changed without walking is a jump (journal).
 	std::string seenPlace = "?";
 	Point seenTile;
@@ -301,6 +302,7 @@ void Advance(Live &live, int64_t now, int64_t dt, const char *heroPlace)
 		eff = here.segmentEnd;
 		village::PoseAt(V.data, *live.actor, live.day, eff, here);
 	}
+	live.waitsHero = false;
 	if (WantsStop(live)) {
 		// The first safe moment: the end of the step in progress.
 		if (here.walking) eff = std::min(eff + dt, eff - here.progressMs + walkMs - 1);
@@ -318,6 +320,7 @@ void Advance(Live &live, int64_t now, int64_t dt, const char *heroPlace)
 			if (here.walking) next = std::min(next, eff - here.progressMs + walkMs - 1);
 			else next = eff;
 		}
+		live.waitsHero = blocked;
 		if (dt > 0 && blocked != live.loggedWait) {
 			live.loggedWait = blocked;
 			RetroCoreLogInfo("Village: " + live.actor->id + (blocked ? " waits for the hero at " + std::to_string(ahead.tile.x) + "," + std::to_string(ahead.tile.y) : std::string(" walks on")) + ".");
@@ -897,6 +900,16 @@ const char *VillageFolkName(const std::string &id)
 }
 
 bool VillageHeroBoxed() { return V.ok && V.heroBoxed; }
+
+bool VillageBlocksHero(const char *place, Point tile)
+{
+	if (!V.ok || V.heroBoxed) return false;
+	for (const Live &live : V.live)
+		if (!live.waitsHero && live.pose.place == place && (P(live.pose.tile) == tile || (live.pose.walking && P(live.pose.from) == tile))) return true;
+	for (const SwapLive &s : V.swaps)
+		if (s.shown >= 0 && s.swap->spots[s.shown].place == place && P(s.swap->spots[s.shown].tile) == tile) return true;
+	return false;
+}
 
 bool VillageOccupies(const char *place, Point tile)
 {
