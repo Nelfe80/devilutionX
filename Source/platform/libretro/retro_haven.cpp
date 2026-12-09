@@ -44,6 +44,7 @@
 #include "objects.h"
 #include "lighting.h"
 #include "minitext.h"
+#include "monster.h"
 #include "msg.h"
 #include "pack.h"
 #include "pfile.h"
@@ -272,6 +273,7 @@ constexpr InteriorDef InteriorDefs[] = {
 	{ SL_NELFE_CELLAR, "cellar", "nelfeplay\\rising_sun_cellar.json" },
 	{ SL_NELFE_CATHEDRAL, "cathedral", "nelfeplay\\tristram_cathedral.json" },
 	{ SL_NELFE_ADRIA_CELLAR, "adria_cellar", "nelfeplay\\adria_cellar.json" },
+	{ SL_NELFE_GALERIE, "galerie", "nelfeplay\\gillian_galerie.json" },
 };
 constexpr size_t InteriorCount = std::size(InteriorDefs);
 static_assert(InteriorCount == SL_NELFE_LAST_INTERIOR - SL_NELFE_FIRST_INTERIOR + 1, "one layout per interior level");
@@ -316,6 +318,10 @@ struct HavenState {
 	int seatNumber = 0;
 	bool seated = false;
 	uint32_t seatReservedAt = 0;
+	// Gillian's gallery (lot 10b, G1): skeleton captains placed by its map at this visit (-1: not there),
+	// the most killed at this visit.
+	int galleryPlaced = -1;
+	int galleryKilled = 0;
 	// Person of an interior under the cursor or targeted by the gamepad (its id).
 	std::string hoverFolk;
 	Point hoverTile { -1, -1 };
@@ -1312,6 +1318,60 @@ void UpdateViewLight(uint32_t now);
 
 void RetroHavenPendingTalk();
 
+// ---------------------------------------------------------------- Gillian's gallery (lot 10b, G1)
+namespace {
+std::string HavenIniValue(const std::string &key);
+void EnterInterior(size_t index, std::optional<Point> spawn);
+
+// A number of haven/player.ini or of this session (state.out.json), 0 if none.
+int GillianNumber(const std::string &key)
+{
+	int value = std::atoi(HavenIniValue(key).c_str());
+	if (const auto it = H.ownedKeys.find(key); it != H.ownedKeys.end()) value = std::max(value, std::atoi(it->second.c_str()));
+	return value;
+}
+
+// The gate of the tavern cellar opens on the gallery once Gillian's story reached its step 5
+// (the key of Ogden): the hero goes through. False: still closed.
+bool GalleryGateOpens(Point gate)
+{
+	if (std::strcmp(CurrentPlace(), "cellar") != 0) return false;
+	const int step = GillianNumber("gillian.etape");
+	const int gallery = InteriorIndex(std::string_view("galerie"));
+	if (step < 5 || gallery < 0 || !InteriorAvailable(static_cast<size_t>(gallery))) return false;
+	RetroCoreLogInfo("Haven: the gate at " + std::to_string(gate.x) + "," + std::to_string(gate.y) + " opens on Gillian's gallery (step " + std::to_string(step) + ").");
+	EnterInterior(static_cast<size_t>(gallery), std::nullopt);
+	return true;
+}
+
+// The skeleton captains of the gallery: placed by its map, each one killed counts once at this
+// visit; the most killed is kept (gillian.capitaines, 0 to 10, state.out.json).
+void UpdateGallery()
+{
+	if (H.place != "galerie") {
+		H.galleryPlaced = -1;
+		return;
+	}
+	int alive = 0;
+	for (size_t i = 0; i < ActiveMonsterCount; i++) {
+		const Monster &monster = Monsters[ActiveMonsters[i]];
+		if (monster.type().type == MT_WSKELSD && monster.hitPoints > 0 && monster.mode != MonsterMode::Death) alive++;
+	}
+	if (H.galleryPlaced < 0) {
+		H.galleryPlaced = alive;
+		H.galleryKilled = 0;
+		RetroCoreLogInfo("Haven: gallery, " + std::to_string(alive) + " skeleton captains.");
+		return;
+	}
+	const int killed = std::min(10, H.galleryPlaced - alive);
+	if (killed <= H.galleryKilled) return;
+	H.galleryKilled = killed;
+	RetroCoreLogInfo("Haven: gallery, captain killed (" + std::to_string(killed) + "/" + std::to_string(H.galleryPlaced) + ").");
+	const int best = std::max(killed, GillianNumber("gillian.capitaines"));
+	RetroHavenSetState("gillian.capitaines", std::to_string(best));
+}
+} // namespace
+
 void RetroHavenUpdate()
 {
 	if (!H.active || !gbRunGame || MyPlayer == nullptr || *CurrentPlace() == '\0') return;
@@ -1327,6 +1387,7 @@ void RetroHavenUpdate()
 		UpdateViewLight(now);
 	}
 	VillageUpdate(H.place.c_str());
+	UpdateGallery();
 	// A door held by a talk opens again once the hero has stepped off it.
 	if (H.doorHold.x >= 0 && MyPlayer->position.tile != H.doorHold) H.doorHold = { -1, -1 };
 	if (!H.inGame) {
@@ -2648,10 +2709,11 @@ bool RetroHavenInteriorAction()
 			return true;
 		}
 	}
-	// A closed gate within reach.
+	// A closed gate within reach (the one of the tavern cellar opens on Gillian's gallery at step 5).
 	for (const Point &gate : room->gates) {
 		if (TileDistance(hero, gate) <= 1) {
 			MyPlayer->_pdir = GetDirection(hero, gate);
+			if (GalleryGateOpens(gate)) return true;
 			InitDiabloMsg(_("The gate is closed."));
 			return true;
 		}
