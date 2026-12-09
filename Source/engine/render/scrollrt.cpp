@@ -63,6 +63,7 @@
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_village.h"
+#include "platform/libretro/retro_ville_jour.h"
 #endif
 
 #ifdef DUN_RENDER_STATS
@@ -509,7 +510,12 @@ static void DrawDungeon(const Surface & /*out*/, Point /*tilePosition*/, Point /
 void DrawCell(const Surface &out, Point tilePosition, Point targetBufferPosition)
 {
 	const uint16_t levelPieceId = dPiece[tilePosition.x][tilePosition.y];
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: Tristram by day, its painted lights put out (retro_ville_jour.cpp).
+	const MICROS *pMap = &VilleJourMicros(tilePosition, levelPieceId);
+#else
 	const MICROS *pMap = &DPieceMicros[levelPieceId];
+#endif
 
 #ifdef DEVILUTIONX_LIBRETRO
 	// NelfePlay generated view (08/12): shaded by the light of its tile like the dungeons of Diablo (the view is the
@@ -658,15 +664,20 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 #endif
 
 	const uint16_t levelPieceId = dPiece[tilePosition.x][tilePosition.y];
+#ifdef DEVILUTIONX_LIBRETRO
+	const MICROS &floorMicros = VilleJourMicros(tilePosition, levelPieceId); // Tristram by day
+#else
+	const MICROS &floorMicros = DPieceMicros[levelPieceId];
+#endif
 	{
-		const LevelCelBlock levelCelBlock { DPieceMicros[levelPieceId].mt[0] };
+		const LevelCelBlock levelCelBlock { floorMicros.mt[0] };
 		if (levelCelBlock.hasValue()) {
 			RenderTile(out, targetBufferPosition,
 			    levelCelBlock, MaskType::Solid, tbl);
 		}
 	}
 	{
-		const LevelCelBlock levelCelBlock { DPieceMicros[levelPieceId].mt[1] };
+		const LevelCelBlock levelCelBlock { floorMicros.mt[1] };
 		if (levelCelBlock.hasValue()) {
 			RenderTile(out, targetBufferPosition + Displacement { TILE_WIDTH / 2, 0 },
 			    levelCelBlock, MaskType::Solid, tbl);

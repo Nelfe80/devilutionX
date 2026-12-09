@@ -699,6 +699,12 @@ void VillageTownLoaded()
 	RetroCoreLogInfo("Village: town set before its first frame.");
 }
 
+int VillageDayLevel()
+{
+	if (!V.ok || !V.townNightRead || leveltype != DTYPE_TOWN || setlevel) return 0;
+	return V.dayLevel;
+}
+
 const uint8_t *VillageDayTrn()
 {
 	if (!V.ok || !V.townNightRead || V.dayLevel <= 0 || leveltype != DTYPE_TOWN || setlevel) return nullptr;

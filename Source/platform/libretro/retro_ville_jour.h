@@ -1,0 +1,36 @@
+// NelfePlay haven: Tristram by day (lights painted in the town tiles put out
+// in the sun). Modified from upstream DevilutionX: see docs/NELFEPLAY.md.
+#pragma once
+
+#include <array>
+#include <cstdint>
+
+#include <SDL.h>
+
+#include "engine/point.hpp"
+#include "levels/gendung.h"
+
+namespace devilution {
+
+// After the tiles of a level are loaded (LoadLvlGFX): in the town of the haven,
+// joins the day blocks of nelfeplay/ville_jour.npvj to the town tiles. Without
+// the file, or with another town.cel, the town stays as Diablo draws it.
+void VilleJourTiles();
+// The blocks drawn for a tile: by day (light of the town above half), the day
+// blocks of this tile when the town has some; otherwise the native ones.
+const MICROS &VilleJourMicros(Point tile, uint16_t piece);
+
+// The top of the day curve (a channel of the full day above 230) is eased
+// toward 255 instead of clipped: the brightest lights (forge, Adria) keep their
+// shades instead of a flat orange (user, 09/12: "the effect may burn the lights").
+int VilleJourSoftTop(int day);
+
+// The day light of the people of the town (colours 128-255): each colour
+// toward the nearest, in hue first, of the lit colours of the town (1-127) and
+// of the people's own colours (128-254, a lighter shade of their ramp), aimed
+// at its own colour in the sun (dayColor at 3/4 of the level). Measured on the
+// sprites (lab, 09/12): no more yellow patches on skins and pale cloths.
+void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &lit,
+    SDL_Color (*dayColor)(const SDL_Color &, int), int level, std::array<uint8_t, 256> &trn);
+
+} // namespace devilution
