@@ -675,6 +675,11 @@ calcule seule où est chacun à cet instant (`retro_village_core.cpp`, pur, test
   (`RetroStreamSfx`) ; sans le fichier, le texte défile seul. Les potins des
   habitants du jeu sont tirés à nouveau à chaque « Gossip », jamais deux fois la
   même réplique de suite, hors du hasard du jeu (`RetroNextGossip`).
+- Gens des intérieurs (Tremain, Garda, Ogden, Cain au foyer...) : comme les habitants
+  du jeu, aucun nom flottant ; leur nom au panneau du bas et leur contour (166) quand
+  le curseur est sur eux (cases que le jeu regarde pour un habitant) ou, à la manette,
+  quand ils sont la personne à qui l'action parlera ; un clic leur parle (à 3 cases)
+  ou y mène. Seuls les autres héros gardent leur nom flottant.
 - Jour et nuit de la ville : la ville native est la NUIT ; le jour (07:30-18:30
   du jeu, aube 06:00-07:30, crépuscule 18:30-20:00, en douceur) éclaircit et
   réchauffe les couleurs 1-127 de `town.pal` (celles des tuiles de la ville),
