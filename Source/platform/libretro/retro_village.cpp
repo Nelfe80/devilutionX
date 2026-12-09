@@ -491,10 +491,10 @@ struct Folk {
 const std::vector<Folk> &FolkList()
 {
 	static const std::vector<Folk> list = {
-		// The priest (cut content of Diablo): his recorded line that stands without
-		// his cut quests (sfx\towners\priest00.wav of the player's MPQ).
+		// The priest (cut content of Diablo): his line that stands without his cut
+		// quests, in a voice made for NelfePlay (user, 10/12: the recorded ones replaced).
 		{ "tremain", N_("Tremain the Priest"), N_("Tremain"), {
-		      { N_("All I can do now is pray for us all."), SfxID::Tremain0, nullptr },
+		      { N_("All I can do now is pray for us all."), SfxID::None, "nelfeplay\\voices\\tremain_00.wav" },
 		  } },
 		// The cook of the Rising Sun (our own): voices made for NelfePlay (English).
 		{ "garda", N_("Garda the Cook"), N_("Garda"), {
