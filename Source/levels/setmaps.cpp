@@ -42,6 +42,8 @@ const char *const QuestLevelNames[] = {
 	N_("Adria's shack"),
 	N_("Gillian's house"),
 	N_("Rising Sun Tavern, cellar"),
+	N_("Tristram Cathedral"),
+	N_("Adria's cellar"),
 };
 
 namespace {
@@ -177,6 +179,8 @@ void LoadSetMap()
 	case SL_NELFE_WITCH:
 	case SL_NELFE_GILLIAN:
 	case SL_NELFE_CELLAR:
+	case SL_NELFE_CATHEDRAL:
+	case SL_NELFE_ADRIA_CELLAR:
 #ifdef DEVILUTIONX_LIBRETRO
 		RetroHavenLoadInterior();
 #endif

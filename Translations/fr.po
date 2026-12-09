@@ -11798,6 +11798,60 @@ msgstr "Cabane d'Adria"
 msgid "Gillian's house"
 msgstr "Maison de Gillian"
 
+msgid "Tristram Cathedral"
+msgstr "Cathédrale de Tristram"
+
+msgid "Tremain"
+msgstr "Tremain"
+
+msgid "Peace be with you, traveller. The stairs lead down to the labyrinth; may the Light keep you."
+msgstr "La paix soit avec vous, voyageur. Les escaliers descendent vers le labyrinthe ; que la Lumière vous garde."
+
+msgid "{:s}: \"{:s}\""
+msgstr "{:s} : \"{:s}\""
+
+msgid "Adria's cellar"
+msgstr "Cellier d'Adria"
+
+msgid "The steps vanish into shadow."
+msgstr "Les marches se perdent dans l’ombre."
+
+msgid "The gate is locked."
+msgstr "La grille est verrouillée."
+
+msgid "The lock is intact."
+msgstr "La serrure est intacte."
+
+msgid "The brew simmers."
+msgstr "Le mélange frémit."
+
+msgid "The hearth is cold."
+msgstr "Le foyer est froid."
+
+msgid "These books are well worn."
+msgstr "Ces livres ont beaucoup servi."
+
+msgid "Someone searched the desk."
+msgstr "On a fouillé le bureau."
+
+msgid "The same mark, in the margin."
+msgstr "Le même signe, dans la marge."
+
+msgid "The mark is still there, in the margin."
+msgstr "Le signe est toujours là, dans la marge."
+
+msgid "Three red strokes on the label."
+msgstr "Trois traits rouges sur l’étiquette."
+
+msgid "One of these skulls has horns."
+msgstr "L’un de ces crânes porte des cornes."
+
+msgid "The same mark is cut into the stone."
+msgstr "Le signe est aussi gravé dans la pierre."
+
+msgid "The streak leads to the gate."
+msgstr "La traînée mène à la grille."
+
 msgid "The gate is closed."
 msgstr "La grille est fermée."
 

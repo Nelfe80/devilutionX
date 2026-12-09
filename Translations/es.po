@@ -12418,6 +12418,60 @@ msgstr "Choza de Adria"
 msgid "Gillian's house"
 msgstr "Casa de Gillian"
 
+msgid "Tristram Cathedral"
+msgstr "Catedral de Tristram"
+
+msgid "Tremain"
+msgstr "Tremain"
+
+msgid "Peace be with you, traveller. The stairs lead down to the labyrinth; may the Light keep you."
+msgstr "La paz sea contigo, viajero. Las escaleras bajan al laberinto; que la Luz te proteja."
+
+msgid "{:s}: \"{:s}\""
+msgstr "{:s}: \"{:s}\""
+
+msgid "Adria's cellar"
+msgstr "Bodega de Adria"
+
+msgid "The steps vanish into shadow."
+msgstr "Los peldaños se pierden en la sombra."
+
+msgid "The gate is locked."
+msgstr "La reja está cerrada con llave."
+
+msgid "The lock is intact."
+msgstr "La cerradura está intacta."
+
+msgid "The brew simmers."
+msgstr "La mezcla hierve a fuego lento."
+
+msgid "The hearth is cold."
+msgstr "El hogar está frío."
+
+msgid "These books are well worn."
+msgstr "Estos libros están muy gastados."
+
+msgid "Someone searched the desk."
+msgstr "Alguien ha registrado el escritorio."
+
+msgid "The same mark, in the margin."
+msgstr "La misma marca en el margen."
+
+msgid "The mark is still there, in the margin."
+msgstr "La marca sigue ahí, en el margen."
+
+msgid "Three red strokes on the label."
+msgstr "Tres trazos rojos en la etiqueta."
+
+msgid "One of these skulls has horns."
+msgstr "Una de las calaveras tiene cuernos."
+
+msgid "The same mark is cut into the stone."
+msgstr "La misma marca está grabada en la piedra."
+
+msgid "The streak leads to the gate."
+msgstr "El rastro llega hasta la reja."
+
 msgid "The gate is closed."
 msgstr "La reja está cerrada."
 

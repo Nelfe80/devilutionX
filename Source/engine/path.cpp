@@ -432,6 +432,12 @@ bool path_solid_pieces(Point startPosition, Point destinationPosition)
 {
 	// These checks are written as if working backwards from the destination to the source, given
 	// both tiles are expected to be adjacent this doesn't matter beyond being a bit confusing
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a diagonal way of the room, checked clear by the lab
+	// (past a solid side tile, or the end of a line that blocks).
+	if (RetroHavenDiagonalPass(startPosition, destinationPosition))
+		return true;
+#endif
 	if (CrossesEdge(startPosition, destinationPosition))
 		return false;
 	bool rv = true;

@@ -59,8 +59,14 @@ enum _setlevels : int8_t {
 	// The tavern cellar, under the common room (added last: the numbers above
 	// are those of the telemetry).
 	SL_NELFE_CELLAR,
+	// The nave of the cathedral, before its fall (its door is the church door of
+	// Tristram; its two stairs ask for the dungeon, see retro_haven.cpp).
+	SL_NELFE_CATHEDRAL,
+	// The hidden cellar under Adria's shack (two states of the same room, chosen
+	// when the hero enters: see the layout key "states").
+	SL_NELFE_ADRIA_CELLAR,
 	SL_NELFE_FIRST_INTERIOR = SL_NELFE_TAVERN,
-	SL_NELFE_LAST_INTERIOR = SL_NELFE_CELLAR,
+	SL_NELFE_LAST_INTERIOR = SL_NELFE_ADRIA_CELLAR,
 };
 
 /** NelfePlay haven: an interior of Tristram (tavern, its upstairs, a house). */
