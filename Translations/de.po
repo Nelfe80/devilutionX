@@ -12258,3 +12258,6 @@ msgstr "Dasselbe Zeichen ist in den Stein gehauen."
 
 msgid "The streak leads to the gate."
 msgstr "Die Spur führt zum Gitter."
+
+msgid "The gate is closed."
+msgstr "Das Gitter ist verschlossen."

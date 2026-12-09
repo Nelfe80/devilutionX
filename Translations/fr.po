@@ -11851,3 +11851,6 @@ msgstr "Le signe est aussi gravé dans la pierre."
 
 msgid "The streak leads to the gate."
 msgstr "La traînée mène à la grille."
+
+msgid "The gate is closed."
+msgstr "La grille est fermée."

@@ -9280,4 +9280,6 @@ msgid "The same mark is cut into the stone."
 msgstr ""
 
 msgid "The streak leads to the gate."
+
+msgid "The gate is closed."
 msgstr ""

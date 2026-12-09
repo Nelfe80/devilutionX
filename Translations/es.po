@@ -12471,3 +12471,6 @@ msgstr "La misma marca está grabada en la piedra."
 
 msgid "The streak leads to the gate."
 msgstr "El rastro llega hasta la reja."
+
+msgid "The gate is closed."
+msgstr "La reja está cerrada."

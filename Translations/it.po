@@ -12060,3 +12060,6 @@ msgstr "Lo stesso segno è inciso nella pietra."
 
 msgid "The streak leads to the gate."
 msgstr "La traccia porta alla grata."
+
+msgid "The gate is closed."
+msgstr "La grata è chiusa."

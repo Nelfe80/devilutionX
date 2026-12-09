@@ -12588,3 +12588,6 @@ msgstr "O mesmo sinal está gravado na pedra."
 
 msgid "The streak leads to the gate."
 msgstr "O rastro leva até a grade."
+
+msgid "The gate is closed."
+msgstr "A grade está fechada."
