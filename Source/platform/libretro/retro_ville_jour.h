@@ -28,9 +28,10 @@ int VilleJourSoftTop(int day);
 // The day light of the people of the town (colours 128-255): each colour
 // toward the nearest, in hue first, of the lit colours of the town (1-127) and
 // of the people's own colours (128-254, a lighter shade of their ramp), aimed
-// at its own colour in the sun (dayColor at 3/4 of the level). Measured on the
-// sprites (lab, 09/12): no more yellow patches on skins and pale cloths.
-void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &lit,
-    SDL_Color (*dayColor)(const SDL_Color &, int), int level, std::array<uint8_t, 256> &trn);
+// at its own colour in the sun (the curve of the town at 3/4 of the level, its
+// hue kept under a cap of 240). Measured on the sprites (lab, 09/12): no more
+// yellow patches on skins and pale cloths, no white skulls.
+void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &lit, int level,
+    std::array<uint8_t, 256> &trn);
 
 } // namespace devilution

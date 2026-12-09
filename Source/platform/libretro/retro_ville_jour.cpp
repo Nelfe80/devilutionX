@@ -17,6 +17,7 @@
 // MICROS::mt), u8 0, u16 expected piece, u16 day block (0-based).
 #include "platform/libretro/retro_ville_jour.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -194,17 +195,31 @@ Lab ToLab(const SDL_Color &c)
 	return { 116.0F * f(y) - 16.0F, 500.0F * (f(x) - f(y)), 200.0F * (f(y) - f(z)) };
 }
 
+// A colour of the people in the sun: the curve of the town, but a colour that would
+// pass 240 on a channel is brought back whole (same ratios between its channels):
+// a pink skin stays pink in the sun instead of turning white (Griswold's skull).
+SDL_Color PeopleInTheSun(const SDL_Color &c, int level)
+{
+	int d[3] = { c.r * 240 / 100 + 20, c.g * 225 / 100 + 14, c.b * 180 / 100 + 6 };
+	const int top = std::max({ d[0], d[1], d[2] });
+	constexpr int Cap = 240;
+	if (top > Cap)
+		for (int &v : d) v = v * Cap / top;
+	auto mix = [level](int v, int day) { return static_cast<Uint8>(v + (day - v) * level / 64); };
+	return SDL_Color { mix(c.r, d[0]), mix(c.g, d[1]), mix(c.b, d[2]), c.a };
+}
+
 } // namespace
 
-void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &lit,
-    SDL_Color (*dayColor)(const SDL_Color &, int), int level, std::array<uint8_t, 256> &trn)
+void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &lit, int level,
+    std::array<uint8_t, 256> &trn)
 {
 	for (int i = 0; i < 256; ++i) trn[i] = static_cast<uint8_t>(i);
 	// Candidates: the town as lit now (1-127), the people's own colours (128-254; 255 stays itself).
 	std::array<Lab, 255> cand;
 	for (int j = 1; j < 255; ++j) cand[j] = ToLab(j < 128 ? lit[j] : night[j]);
 	for (int i = 128; i < 255; ++i) {
-		const Lab want = ToLab(dayColor(night[i], level * 3 / 4));
+		const Lab want = ToLab(PeopleInTheSun(night[i], level * 3 / 4));
 		float best = 1e30F;
 		for (int j = 1; j < 255; ++j) {
 			const float dl = want.l - cand[j].l, da = want.a - cand[j].a, db = want.b - cand[j].b;

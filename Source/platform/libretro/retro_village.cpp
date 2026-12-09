@@ -656,7 +656,7 @@ void LayDayLight(int level, bool show)
 	for (int i = 1; i < 128; ++i) orig_palette[i] = DayColor(V.townNight[i], level);
 	// The people of the town (128-255) are drawn through a translation toward
 	// their colour in the sun (retro_ville_jour.cpp: hue first, no yellow patches).
-	VilleJourPeopleTrn(V.townNight, orig_palette, DayColor, level, V.dayTrn);
+	VilleJourPeopleTrn(V.townNight, orig_palette, level, V.dayTrn);
 	if (!show) return;
 	ApplyGamma(logical_palette, orig_palette, 256);
 	system_palette = logical_palette;
