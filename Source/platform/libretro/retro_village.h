@@ -68,6 +68,8 @@ void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget)
 // ground): a translation of their colours (128-255) toward the lit colours of
 // the town, nullptr at night, in the interiors and without the village.
 const uint8_t *VillageDayTrn();
+// Light of the town now, 0 (night, as Diablo draws it) to 64 (full day); 0 outside the town.
+int VillageDayLevel();
 // Houses (user, 09/12): the owner of the house of this interior (forge,
 // healer, witch, gillian) stands in the town in front of its door (2 tiles at
 // most): the hero does not enter, he talks to the owner. Other places: false.
