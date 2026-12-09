@@ -178,18 +178,15 @@ void InitQTextLine(std::string_view text, SfxID sfx)
 	QuestLogIsOpen = false;
 	LoadText(text);
 	qtextflag = true;
-	// The pace of the voice (at least 70 ms a character to read it). A line of
-	// three rows or more enters from the bottom like those of the game; a shorter
-	// one would only show at the very end of its voice: it is shown at once at the
-	// top of the window and rises out of it as the voice ends.
-	const auto rows = static_cast<uint32_t>(TextLines.size());
-	uint32_t length = static_cast<uint32_t>(text.size()) * 70;
-#ifndef NOSOUND
-	if (sfx != SfxID::None) length = std::max<uint32_t>(length, static_cast<uint32_t>(GetSFXLength(sfx)));
-#endif
-	const bool shortLine = rows < 3;
-	qtextSpd = std::max<uint32_t>(1, length / (LineHeight * (shortLine ? std::max<uint32_t>(1, rows) : rows + 5)));
-	ScrollStart = GetMillisecondsSinceStartup() - (shortLine ? 260 * static_cast<uint32_t>(qtextSpd) : 0);
+	// Exactly like the lines of the game (InitQTextMsg): the text enters from the
+	// bottom and rises at the pace of its voice, short or long.
+	if (sfx != SfxID::None) {
+		qtextSpd = CalculateTextSpeed(sfx);
+	} else {
+		const auto rows = static_cast<uint32_t>(TextLines.size());
+		qtextSpd = std::max<uint32_t>(1, rows * 3000 / (LineHeight * (rows + 5)));
+	}
+	ScrollStart = GetMillisecondsSinceStartup();
 	if (sfx != SfxID::None) PlaySFX(sfx);
 }
 #endif
