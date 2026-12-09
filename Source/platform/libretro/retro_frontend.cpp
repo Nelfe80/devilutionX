@@ -833,7 +833,7 @@ RETRO_API void retro_set_environment(retro_environment_t cb)
 		{ "devilutionx_nelfeplay_view", "Spectator view (restart required); player1|player2|player3|player4" },
 		{ "devilutionx_nelfeplay_recording", "Record this player's world view and audio; off|on" },
 		{ "devilutionx_nelfeplay_party", "Party entry (restart required); manual|auto" },
-		{ "devilutionx_nelfeplay_players", "Expected players for automatic entry (restart required); 2|3|4" },
+		{ "devilutionx_nelfeplay_players", "Expected players for automatic entry (restart required); 2|3|4|1" },
 		{ "devilutionx_nelfeplay_seat", "Party place of this machine (restart required); 1|2|3|4" },
 		{ "devilutionx_nelfeplay_class", "Class of a new hero (restart required); ask|warrior|rogue|sorcerer|monk|bard|barbarian" },
 		{ "devilutionx_nelfeplay_difficulty", "Difficulty of a new party (restart required); normal|nightmare|hell" },
@@ -971,7 +971,7 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 			party.autoEntry = session == "play" && NetplayEnabled && Option("devilutionx_nelfeplay_party", "manual") == "auto";
 			party.adventure = session == "play" && NetplayEnabled && Option("devilutionx_nelfeplay_adventure", "off") == "on";
 			const auto players = Option("devilutionx_nelfeplay_players", "2");
-			party.expectedPlayers = static_cast<uint8_t>(players.size() == 1 && players[0] >= '2' && players[0] <= '4' ? players[0] - '0' : 2);
+			party.expectedPlayers = static_cast<uint8_t>(players.size() == 1 && players[0] >= '1' && players[0] <= '4' ? players[0] - '0' : 2);
 			const auto seat = Option("devilutionx_nelfeplay_seat", "1");
 			party.seat = static_cast<uint8_t>(seat.size() == 1 && seat[0] >= '1' && seat[0] <= '4' ? seat[0] - '0' : 1);
 			const auto heroClass = Option("devilutionx_nelfeplay_class", "ask");

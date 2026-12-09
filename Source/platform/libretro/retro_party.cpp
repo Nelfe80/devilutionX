@@ -1061,7 +1061,8 @@ void ReadRoster()
 		uint8_t count = 0;
 		for (size_t at = text.find("\"seat\"", open); at != std::string::npos && at < close; at = text.find("\"seat\"", at + 6))
 			++count;
-		if (count >= 2 && count <= 4) P.rosterOccupied = count;
+		// 1 to 4 places: a haven expedition may be played alone (user, 09/12).
+		if (count >= 1 && count <= 4) P.rosterOccupied = count;
 		P.rosterFork = text.find("\"fork\":true") != std::string::npos || text.find("\"fork\": true") != std::string::npos;
 		RetroCoreLogInfo("party: roster.json, " + std::to_string(count) + " occupied places" + (P.rosterFork ? ", new branch" : ""));
 	} catch (const std::exception &) {
@@ -1081,7 +1082,8 @@ bool HostLobby()
 		P.phase = static_cast<uint32_t>(PartyPhaseKind::Lobby);
 		P.guests.clear();
 		Transport().ClearReservations();
-		const uint8_t expected = std::clamp<uint8_t>(P.rosterOccupied != 0 ? P.rosterOccupied : P.config.expectedPlayers, 2, 4);
+		const uint8_t expected = std::clamp<uint8_t>(P.rosterOccupied != 0 ? P.rosterOccupied : P.config.expectedPlayers, 1, 4);
+		// Alone (1 expected): the host begins at once, nobody to wait for.
 		P.lobbyTarget = expected;
 		P.lobbyStart = start;
 		P.hostSetup = 0;
