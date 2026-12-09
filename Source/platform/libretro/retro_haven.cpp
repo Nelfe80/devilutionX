@@ -31,6 +31,7 @@
 #include "engine/render/clx_render.hpp"
 #include "engine/render/text_render.hpp"
 #include "engine/assets.hpp"
+#include "engine/path.h"
 #include "engine/load_cel.hpp"
 #include "engine/load_file.hpp"
 #include "engine/palette.h"
@@ -316,6 +317,10 @@ struct HavenState {
 	// Person of an interior under the cursor or targeted by the gamepad (its id).
 	std::string hoverFolk;
 	Point hoverTile { -1, -1 };
+	// Person the hero walks to, to talk to it on arrival (like CMD_TALKXY of the town).
+	std::string pendingTalk;
+	Point pendingTile { -1, -1 };
+	uint32_t pendingAt = 0;
 };
 
 HavenState H;
@@ -1296,10 +1301,13 @@ namespace {
 void UpdateViewLight(uint32_t now);
 } // namespace
 
+void RetroHavenPendingTalk();
+
 void RetroHavenUpdate()
 {
 	if (!H.active || !gbRunGame || MyPlayer == nullptr || *CurrentPlace() == '\0') return;
 	const uint32_t now = SDL_GetTicks();
+	RetroHavenPendingTalk();
 	if (H.place != CurrentPlace()) {
 		H.place = CurrentPlace();
 		ReleaseSeat();
@@ -2367,11 +2375,56 @@ bool TalkToFolk(const std::string &id, Point tile)
 	for (const TavernNpc &npc : TavernFolk) {
 		if (npc.id != id || npc.tile != tile) continue;
 		MyPlayer->_pdir = GetDirection(hero, npc.tile);
+		if (VillageNativeTalk(npc.id, npc.tile)) return true;
 		if (npc.talk != TalkID::None) StartStore(npc.talk);
 		else if (RetroFolkKnown(npc.id)) RetroFolkOpen(npc.id);
 		return true;
 	}
 	return false;
+}
+
+// The person of an interior the hero may talk to from where he stands (the nearest).
+const FolkSpot *TalkableFolk(const std::vector<FolkSpot> &folk, Point hero)
+{
+	const FolkSpot *best = nullptr;
+	int bestWeight = 1 << 30;
+	for (const FolkSpot &f : folk) {
+		if (!VillageCanTalk(hero, f.tile)) continue;
+		const int weight = (f.tile.x - hero.x) * (f.tile.x - hero.x) + (f.tile.y - hero.y) * (f.tile.y - hero.y);
+		if (weight < bestWeight) {
+			bestWeight = weight;
+			best = &f;
+		}
+	}
+	return best;
+}
+
+// Walks to a tile from where the hero may talk to this person (beside it, or
+// across the counter), and talks on arrival.
+bool WalkToTalk(const std::string &id, Point tile)
+{
+	if (MyPlayer == nullptr) return false;
+	const Point hero = MyPlayer->position.tile;
+	Point best { -1, -1 };
+	int bestDistance = 1 << 30;
+	for (int dx = -2; dx <= 2; dx++) {
+		for (int dy = -2; dy <= 2; dy++) {
+			const Point at = tile + Displacement { dx, dy };
+			if (at == tile || !InDungeonBounds(at) || !VillageCanTalk(at, tile) || !IsTileWalkable(at)) continue;
+			if (VillageOccupies(CurrentPlace(), at) || NpcNear(at, 0) != nullptr) continue;
+			const int distance = TileDistance(hero, at) * 100 + (at.x - hero.x) * (at.x - hero.x) + (at.y - hero.y) * (at.y - hero.y);
+			if (distance < bestDistance) {
+				bestDistance = distance;
+				best = at;
+			}
+		}
+	}
+	if (best.x < 0) return false;
+	H.pendingTalk = id;
+	H.pendingTile = tile;
+	H.pendingAt = SDL_GetTicks();
+	NetSendCmdLoc(MyPlayerId, true, CMD_WALKXY, best);
+	return true;
 }
 
 } // namespace
@@ -2402,19 +2455,22 @@ void RetroHavenHoverFolkGamepad()
 	const InteriorLayout *room = Here();
 	if (!H.active || room == nullptr || MyPlayer == nullptr) return;
 	const Point hero = MyPlayer->position.tile;
-	// The person the action button speaks to: right next to the hero, else (no
-	// free seat at hand) the nearest within 3 tiles, in tiles then in straight line.
-	const FolkSpot *best = nullptr;
-	int bestWeight = 1 << 30;
-	for (const FolkSpot &f : FolkHere()) {
-		const int distance = TileDistance(hero, f.tile);
-		const int weight = distance * 1000 + (f.tile.x - hero.x) * (f.tile.x - hero.x) + (f.tile.y - hero.y) * (f.tile.y - hero.y);
-		if (distance > 3 || weight >= bestWeight) continue;
-		bestWeight = weight;
-		best = &f;
+	const std::vector<FolkSpot> folk = FolkHere();
+	// The person the action button speaks to: one the hero may talk to from
+	// where he stands, else (no free seat at hand, not seated) the nearest within
+	// 6 tiles, to whom he will walk like to a townsperson.
+	const FolkSpot *best = TalkableFolk(folk, hero);
+	if (best == nullptr && !H.seated && !SeatAtHand(*room, hero)) {
+		int bestWeight = 1 << 30;
+		for (const FolkSpot &f : folk) {
+			const int distance = TileDistance(hero, f.tile);
+			const int weight = distance * 1000 + (f.tile.x - hero.x) * (f.tile.x - hero.x) + (f.tile.y - hero.y) * (f.tile.y - hero.y);
+			if (distance > 6 || weight >= bestWeight) continue;
+			bestWeight = weight;
+			best = &f;
+		}
 	}
 	if (best == nullptr) return;
-	if (!H.seated && TileDistance(hero, best->tile) > 1 && SeatAtHand(*room, hero)) return;
 	const FolkSpot chosen = *best;
 	SetFolkHover(chosen.id, chosen.tile);
 }
@@ -2431,9 +2487,29 @@ bool RetroHavenClickFolk()
 	if (H.hoverFolk.empty() || MyPlayer == nullptr || Here() == nullptr) return false;
 	const std::string id = H.hoverFolk;
 	const Point tile = H.hoverTile;
-	if (TileDistance(MyPlayer->position.tile, tile) <= 3) return TalkToFolk(id, tile);
-	NetSendCmdLoc(MyPlayerId, true, CMD_WALKXY, tile);
+	if (VillageCanTalk(MyPlayer->position.tile, tile)) return TalkToFolk(id, tile);
+	WalkToTalk(id, tile);
 	return true;
+}
+
+void RetroHavenPendingTalk()
+{
+	if (H.pendingTalk.empty() || MyPlayer == nullptr) return;
+	if (Here() == nullptr || stextflag != TalkID::None || qtextflag) {
+		H.pendingTalk.clear();
+		return;
+	}
+	// The person may have moved: follow it.
+	for (const FolkSpot &f : FolkHere())
+		if (f.id == H.pendingTalk) H.pendingTile = f.tile;
+	if (VillageCanTalk(MyPlayer->position.tile, H.pendingTile) && MyPlayer->_pmode == PM_STAND) {
+		const std::string id = H.pendingTalk;
+		H.pendingTalk.clear();
+		TalkToFolk(id, H.pendingTile);
+		return;
+	}
+	// Arrived where it could not talk, or gave up: forgotten.
+	if (MyPlayer->_pmode == PM_STAND && MyPlayer->walkpath[0] == WALK_NONE && SDL_GetTicks() - H.pendingAt > 600) H.pendingTalk.clear();
 }
 
 bool RetroHavenInteriorAction()
@@ -2445,14 +2521,9 @@ bool RetroHavenInteriorAction()
 		// From a seat, the action speaks to a nearby ghost, then to the tavern
 		// folk across the table or the counter, or stands up.
 		if (RetroHavenInteract(99)) return true;
-		if (VillageTalkInInterior(CurrentPlace(), hero, 3)) return true;
-		if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr && npc->talk != TalkID::None) {
-			StartStore(npc->talk);
-			return true;
-		}
-		if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr && RetroFolkKnown(npc->id)) {
-			RetroFolkOpen(npc->id);
-			return true;
+		if (const FolkSpot *f = TalkableFolk(FolkHere(), hero); f != nullptr) {
+			const FolkSpot chosen = *f;
+			return TalkToFolk(chosen.id, chosen.tile);
 		}
 		ReleaseSeat();
 		InitDiabloMsg(_("You stand up."));
@@ -2479,7 +2550,10 @@ bool RetroHavenInteriorAction()
 	// within 2 tiles, then a seat 2 tiles away ; else the ordinary action
 	// (an object further away, an attack in a combat room).
 	// A townsperson right next to the hero is spoken to before the seat at hand (09/12: Cain at the hearth).
-	if (VillageTalkInInterior(CurrentPlace(), hero, 1)) return true;
+	if (const FolkSpot *f = TalkableFolk(FolkHere(), hero); f != nullptr) {
+		const FolkSpot chosen = *f;
+		return TalkToFolk(chosen.id, chosen.tile);
+	}
 	if (bestTable >= 0 && bestDistance <= 1) {
 		Sit(*room, bestTable, bestSeat);
 		return true;
@@ -2521,19 +2595,8 @@ bool RetroHavenInteriorAction()
 			return true;
 		}
 	}
-	if (VillageTalkInInterior(CurrentPlace(), hero, 3)) return true;
-	if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
-		MyPlayer->_pdir = GetDirection(hero, npc->tile);
-		if (npc->talk == TalkID::None) {
-			if (RetroFolkKnown(npc->id))
-				RetroFolkOpen(npc->id);
-			else if (npc->line != nullptr)
-				InitDiabloMsg(npc->name != nullptr ? fmt::format(fmt::runtime(_("{:s}: \"{:s}\"")), _(npc->name), _(npc->line)) : std::string(_(npc->line)));
-			return true;
-		}
-		StartStore(npc->talk);
-		return true;
-	}
+	// The person targeted farther away: the hero walks to it and talks on arrival (like CMD_TALKXY).
+	if (!H.hoverFolk.empty() && WalkToTalk(H.hoverFolk, H.hoverTile)) return true;
 	if (RetroHavenInteract(99)) return true;
 	if (bestTable >= 0) {
 		Sit(*room, bestTable, bestSeat);

@@ -9,6 +9,7 @@
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_runtime.h"
 #include <exception>
 #endif
@@ -3190,6 +3191,10 @@ void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 			}
 
 			InitTowners();
+#ifdef DEVILUTIONX_LIBRETRO
+			// NelfePlay haven: the townspeople where the living village has them, before the first frame.
+			VillageTownLoaded();
+#endif
 			InitStash();
 			InitItems();
 			InitMissiles();

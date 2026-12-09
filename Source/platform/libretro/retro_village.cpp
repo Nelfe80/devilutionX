@@ -20,6 +20,8 @@
 #include "engine/load_cel.hpp"
 #include "engine/load_file.hpp"
 #include "engine/palette.h"
+#include "engine/path.h"
+#include "lighting.h"
 #include "engine/render/clx_render.hpp"
 #include "levels/gendung.h"
 #include "minitext.h"
@@ -44,6 +46,9 @@ struct Live {
 	TalkID talk = TalkID::None;
 	bool talking = false;
 	bool still = false;  // did not move this frame (waits for the hero, about to talk): idle pose
+	uint32_t blockedSince = 0; // the hero holds the tile it walks into (0: free)
+	std::array<uint8_t, 256> trn {}; // its colours (recolor), identity without
+	bool hasTrn = false;
 	int faceHero = -1;  // facing while it talks
 	std::optional<OwnedClxSpriteList> idle;
 	std::optional<OwnedClxSpriteSheet> walk;
@@ -188,6 +193,10 @@ void LoadSprites(Live &live)
 {
 	if (live.spritesTried || HeadlessMode) return;
 	live.spritesTried = true;
+	for (int i = 0; i < 256; ++i) live.trn[i] = static_cast<uint8_t>(i);
+	for (const auto &[from, to] : live.actor->recolor)
+		for (int i = 0; i < 16; ++i) live.trn[from + i] = static_cast<uint8_t>(to + i);
+	live.hasTrn = !live.actor->recolor.empty();
 	try {
 		if (!live.actor->idle.empty()) live.idle = LoadCel(live.actor->idle.c_str(), 96);
 		if (!live.actor->walk.empty()) live.walk = LoadCelSheet(live.actor->walk.c_str(), 96);
@@ -207,6 +216,24 @@ void Rebuild(const std::string &date)
 		live.eff = -1;
 	}
 	RetroCoreLogInfo("Village: day of " + date + ".");
+}
+
+// The hero has no free tile around him (walls, objects, people): boxed in.
+bool HeroBoxedIn(const char *heroPlace)
+{
+	if (MyPlayer == nullptr) return false;
+	const Point hero = MyPlayer->position.tile;
+	const bool inTown = std::strcmp(heroPlace, "town") == 0;
+	for (int dx = -1; dx <= 1; ++dx) {
+		for (int dy = -1; dy <= 1; ++dy) {
+			const Point n = hero + Displacement { dx, dy };
+			if (n == hero || !InDungeonBounds(n) || !IsTileWalkable(n)) continue;
+			if (inTown ? dMonster[n.x][n.y] != 0 : RetroHavenEdgeBlocks(hero, n)) continue;
+			if (dx != 0 && dy != 0 && RetroHavenDiagonalPass(hero, n) == false && (IsTileSolid(hero + Displacement { dx, 0 }) || IsTileSolid(hero + Displacement { 0, dy }))) continue;
+			return false;
+		}
+	}
+	return true;
 }
 
 bool HeroIn(const char *place, Point tile, const char *heroPlace)
@@ -230,15 +257,26 @@ void Advance(Live &live, int64_t now, int64_t dt, const char *heroPlace)
 {
 	if (live.day.empty()) return;
 	const int walkMs = V.data.walkMs;
-	if (live.eff < 0 || now - live.eff > SnapMs || live.eff > now) live.eff = now;
+	// Ahead of the common day (it skipped a point): allowed, it waits there.
+	if (live.eff < 0 || now - live.eff > SnapMs || live.eff > now + SnapMs) live.eff = now;
 	int64_t eff = live.eff;
 	village::Pose here;
 	village::PoseAt(V.data, *live.actor, live.day, eff, here);
+	// Never the one who shuts the hero in (user, 09/12): beside a hero boxed in, it goes on to its next point.
+	if (dt > 0 && !here.place.empty() && std::strcmp(here.place.c_str(), heroPlace) == 0 && MyPlayer != nullptr && !live.talking
+	    && TileDistance(P(here.tile), MyPlayer->position.tile) <= 1 && HeroBoxedIn(heroPlace)) {
+		village::Pose next;
+		village::PoseAt(V.data, *live.actor, live.day, here.segmentEnd, next);
+		const int64_t skipTo = next.walking ? next.segmentEnd : here.segmentEnd;
+		RetroCoreLogInfo("Village: " + live.actor->id + " frees the hero, on to its next point.");
+		live.eff = eff = std::max(eff + 1, skipTo);
+		village::PoseAt(V.data, *live.actor, live.day, eff, here);
+	}
 	if (WantsStop(live)) {
 		// The first safe moment: the end of the step in progress.
 		if (here.walking) eff = std::min(eff + dt, eff - here.progressMs + walkMs - 1);
 	} else {
-		int64_t next = std::min(eff + dt, now);
+		int64_t next = eff > now ? eff : std::min(eff + dt, now);
 		village::Pose ahead;
 		village::PoseAt(V.data, *live.actor, live.day, next, ahead);
 		// The tile it would step into holds the hero: it waits at the end of its step.
@@ -247,8 +285,18 @@ void Advance(Live &live, int64_t now, int64_t dt, const char *heroPlace)
 		const bool blocked = ahead.walking && ((ahead.tile != here.tile && HeroIn(ahead.place.c_str(), P(ahead.tile), heroPlace))
 		                                          || (entering && HeroIn(ahead.place.c_str(), P(ahead.from), heroPlace)));
 		if (blocked) {
+			if (live.blockedSince == 0) live.blockedSince = SDL_GetTicks() | 1;
 			if (here.walking) next = std::min(next, eff - here.progressMs + walkMs - 1);
 			else next = eff;
+			// It does not wait for the hero (user, 09/12): after a moment it goes on to the point after.
+			if (SDL_GetTicks() - live.blockedSince > 1500) {
+				const int64_t skipTo = ahead.segmentEnd;
+				RetroCoreLogInfo("Village: " + live.actor->id + " cannot reach its point, on to the next one.");
+				next = std::max(next, skipTo);
+				live.blockedSince = 0;
+			}
+		} else {
+			live.blockedSince = 0;
 		}
 		if (dt > 0 && blocked != live.loggedWait) {
 			live.loggedWait = blocked;
@@ -376,12 +424,22 @@ std::optional<ClxSprite> PoseSprite(const Live &live, bool idleNative)
 	return list[step < count ? step : 2 * count - 1 - step];
 }
 
+Displacement OffsetAt(const Live &live, const village::Tile &tile)
+{
+	for (const village::Offset &o : live.actor->offsets)
+		if (o.place == live.pose.place && o.tile == tile) return { o.dx, o.dy };
+	return { 0, 0 };
+}
+
+// The drawing offset of a place (a post hides it): reached along the step into
+// the tile and left along the step out of it, never a jump between walk and rest.
 Displacement DataOffset(const Live &live)
 {
-	if (live.pose.walking) return { 0, 0 };
-	for (const village::Offset &o : live.actor->offsets)
-		if (o.place == live.pose.place && o.tile == live.pose.tile) return { o.dx, o.dy };
-	return { 0, 0 };
+	const village::Pose &pose = live.pose;
+	if (!pose.walking) return OffsetAt(live, pose.tile);
+	const Displacement in = OffsetAt(live, pose.tile), out = OffsetAt(live, pose.from);
+	const int p = std::clamp(pose.progressMs, 0, V.data.walkMs), w = V.data.walkMs;
+	return { (out.deltaX * (w - p) + in.deltaX * p) / w, (out.deltaY * (w - p) + in.deltaY * p) / w };
 }
 
 // ---------------------------------------------------------------- talk (user, 09/12)
@@ -521,6 +579,13 @@ int SecondsOfDayNow()
 
 bool VillageActive() { return V.ok; }
 
+void VillageTownLoaded()
+{
+	if (!RetroHavenActive()) return;
+	VillageUpdate("town");
+	RetroCoreLogInfo("Village: town set before its first frame.");
+}
+
 const uint8_t *VillageDayTrn()
 {
 	if (!V.ok || !V.townNightRead || V.dayLevel <= 0 || leveltype != DTYPE_TOWN || setlevel) return nullptr;
@@ -658,7 +723,14 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 		if (!sprite) continue;
 		const Point at = target + Displacement { -CalculateWidth2(96), 0 } + Slide(live.pose) + DataOffset(live);
 		if (V.hoverId == live.actor->id) ClxDrawOutlineSkipColorZero(out, 166, at, *sprite);
-		ClxDrawLight(out, at, *sprite);
+		if (live.hasTrn) {
+			// Its colours, then the light of the room (like a unique monster).
+			std::array<uint8_t, 256> lit;
+			for (int i = 0; i < 256; ++i) lit[i] = LightTables[LightTableIndex][live.trn[i]];
+			ClxDrawTRN(out, at, *sprite, lit.data());
+		} else {
+			ClxDrawLight(out, at, *sprite);
+		}
 	}
 	for (const SwapLive &s : V.swaps) {
 		if (s.shown < 0 || !s.idle) continue;
@@ -715,16 +787,46 @@ bool VillageOccupies(const char *place, Point tile)
 	return false;
 }
 
-bool VillageTalkInInterior(const char *place, Point hero, int range)
+bool VillageCanTalk(Point hero, Point folk)
+{
+	const int dx = folk.x - hero.x, dy = folk.y - hero.y;
+	if (std::max(std::abs(dx), std::abs(dy)) <= 1) return true;
+	if ((std::abs(dx) == 2 && dy == 0) || (dx == 0 && std::abs(dy) == 2)) return IsTileSolid(hero + Displacement { dx / 2, dy / 2 });
+	return false;
+}
+
+bool VillageNativeTalk(const std::string &id, Point tile)
+{
+	_talker_id type;
+	if (id == "gillian") type = TOWN_BMAID;
+	else if (id == "ogden") type = TOWN_TAVERN;
+	else if (id == "griswold") type = TOWN_SMITH;
+	else if (id == "pepin") type = TOWN_HEALER;
+	else if (id == "farnham") type = TOWN_DRUNK;
+	else if (id == "cain") type = TOWN_STORY;
+	else if (id == "wirt") type = TOWN_PEGBOY;
+	else if (id == "adria") type = TOWN_WITCH;
+	else return false;
+	Towner *towner = GetTowner(type);
+	if (towner == nullptr || towner->talk == nullptr || MyPlayer == nullptr) return false;
+	const Point home = towner->position;
+	towner->position = tile;
+	towner->talk(*MyPlayer, *towner);
+	towner->position = home;
+	return true;
+}
+
+bool VillageTalkInInterior(const char *place, Point hero)
 {
 	if (!V.ok) return false;
+	constexpr int range = 2;
 	// The nearest in tiles, then in straight line (behind a counter, two people
 	// two tiles away: the one in front of the hero).
 	auto weight = [&hero](Point p) { return TileDistance(hero, p) * 1000 + (p.x - hero.x) * (p.x - hero.x) + (p.y - hero.y) * (p.y - hero.y); };
 	Live *nearest = nullptr;
 	int best = (range + 1) * 1000;
 	for (Live &live : V.live) {
-		if (live.pose.place != place) continue;
+		if (live.pose.place != place || !VillageCanTalk(hero, P(live.pose.tile))) continue;
 		const int distance = weight(P(live.pose.tile));
 		if (distance < best) {
 			best = distance;
@@ -733,7 +835,7 @@ bool VillageTalkInInterior(const char *place, Point hero, int range)
 	}
 	const SwapLive *nearSwap = nullptr;
 	for (const SwapLive &s : V.swaps) {
-		if (s.shown < 0 || s.swap->spots[s.shown].place != place) continue;
+		if (s.shown < 0 || s.swap->spots[s.shown].place != place || !VillageCanTalk(hero, P(s.swap->spots[s.shown].tile))) continue;
 		const int distance = weight(P(s.swap->spots[s.shown].tile));
 		if (distance < best) {
 			best = distance;
@@ -753,6 +855,8 @@ bool VillageTalkTo(const char *place, const std::string &id, Point hero)
 		if (s.swap->id != id || s.shown < 0 || s.swap->spots[s.shown].place != place) continue;
 		MyPlayer->_pdir = GetDirection(hero, P(s.swap->spots[s.shown].tile));
 		V.talkingId = id;
+		// The way of the town (TalkToTowner -> talk()), quests included (user, 09/12).
+		if (VillageNativeTalk(id, P(s.swap->spots[s.shown].tile))) return true;
 		const TalkID talk = TalkOf(s.swap->talk);
 		if (talk != TalkID::None) StartStore(talk);
 		return true;
@@ -761,6 +865,7 @@ bool VillageTalkTo(const char *place, const std::string &id, Point hero)
 		if (live.actor->id != id || live.pose.place != place) continue;
 		MyPlayer->_pdir = GetDirection(hero, P(live.pose.tile));
 		V.talkingId = id;
+		if (VillageNativeTalk(id, P(live.pose.tile))) return true;
 		if (live.talk != TalkID::None) StartStore(live.talk);
 		else RetroFolkOpen(id);
 		return true;
