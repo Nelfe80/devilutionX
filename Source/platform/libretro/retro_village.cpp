@@ -402,10 +402,10 @@ SDL_Color DayColor(const SDL_Color &c, int level)
 	// Brighter and warmer by day (the night is the town as Diablo draws it).
 	auto mix = [level](int v, int day) { return static_cast<Uint8>(v + (std::min(255, day) - v) * level / 64); };
 	SDL_Color out = c;
-	// Full sunny day (user, 09/12): about twice the light of the night, a little warmer.
-	out.r = mix(c.r, c.r * 200 / 100 + 16);
-	out.g = mix(c.g, c.g * 185 / 100 + 10);
-	out.b = mix(c.b, c.b * 150 / 100 + 4);
+	// Full sunny day (user, 09/12): about two and a half times the light of the night, a little warmer.
+	out.r = mix(c.r, c.r * 240 / 100 + 20);
+	out.g = mix(c.g, c.g * 225 / 100 + 14);
+	out.b = mix(c.b, c.b * 180 / 100 + 6);
 	return out;
 }
 
