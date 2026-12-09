@@ -638,7 +638,7 @@ void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget)
 	};
 	if (inside("gillian", "gillian")) pools.push_back({ { 44, 66 }, 64 });
 	if (inside("griswold", "forge")) pools.push_back({ { 65, 65 }, 64 });
-	if (inside("pepin", "healer")) pools.push_back({ { 57, 80 }, 64 });
+	if (inside("pepin", "healer")) pools.push_back({ { 55, 80 }, 64 }); // before his doormat (v16)
 	static constexpr uint8_t Bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 	constexpr int Rx = 80, Ry = 40;
 	for (const Pool &pool : pools) {
