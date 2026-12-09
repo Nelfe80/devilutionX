@@ -178,14 +178,16 @@ void InitQTextLine(std::string_view text, SfxID sfx)
 	QuestLogIsOpen = false;
 	LoadText(text);
 	qtextflag = true;
-	if (sfx != SfxID::None) {
-		qtextSpd = CalculateTextSpeed(sfx);
-	} else {
-		// About 15 characters a second, like the voices of the game.
-		const uint32_t textHeight = LineHeight * static_cast<uint32_t>(TextLines.size() + 5);
-		qtextSpd = std::max<uint32_t>(1, static_cast<uint32_t>(text.size()) * 1000 / 15 / textHeight);
-	}
-	ScrollStart = GetMillisecondsSinceStartup();
+	// Our lines are short: the text is shown at once at the top of the window and
+	// rises out of it as the voice ends (at least 70 ms a character to read it),
+	// where a long line of the game enters from the bottom.
+	const uint32_t textHeight = LineHeight * static_cast<uint32_t>(TextLines.size());
+	uint32_t length = static_cast<uint32_t>(text.size()) * 70;
+#ifndef NOSOUND
+	if (sfx != SfxID::None) length = std::max<uint32_t>(length, static_cast<uint32_t>(GetSFXLength(sfx)));
+#endif
+	qtextSpd = std::max<uint32_t>(1, length / std::max<uint32_t>(1, textHeight));
+	ScrollStart = GetMillisecondsSinceStartup() - 260 * static_cast<uint32_t>(qtextSpd);
 	if (sfx != SfxID::None) PlaySFX(sfx);
 }
 #endif
