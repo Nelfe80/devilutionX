@@ -1007,9 +1007,9 @@ std::vector<RetroFolkQuestLine> RetroFolkQuestLines()
 	ReadTremain();
 	if (Tremain.dead) return lines;
 	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), from the caves on.
-	if (Tremain.depth >= 9 && !Tremain.lightforgeGiven) lines.push_back({ _("Archbishop Lazarus"), 1 });
+	if (Tremain.depth >= 9 && !Tremain.lightforgeGiven) lines.push_back({ std::string(_("Archbishop Lazarus")), 1 });
 	// Fleshdoom (lines 5, 6, 7), once Lazarus was spoken of and deeper.
-	if (Tremain.Said(1) && Tremain.depth >= 11) lines.push_back({ _("Fleshdoom"), 2 });
+	if (Tremain.Said(1) && Tremain.depth >= 11) lines.push_back({ std::string(_("Fleshdoom")), 2 });
 	return lines;
 }
 
