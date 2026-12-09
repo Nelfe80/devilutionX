@@ -4,6 +4,7 @@
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_village_core.h"
+#include "platform/libretro/retro_ville_jour.h"
 
 #include <algorithm>
 #include <array>
@@ -638,7 +639,7 @@ int DayLevel(int s)
 SDL_Color DayColor(const SDL_Color &c, int level)
 {
 	// Brighter and warmer by day (the night is the town as Diablo draws it).
-	auto mix = [level](int v, int day) { return static_cast<Uint8>(v + (std::min(255, day) - v) * level / 64); };
+	auto mix = [level](int v, int day) { return static_cast<Uint8>(v + (VilleJourSoftTop(day) - v) * level / 64); };
 	SDL_Color out = c;
 	// Full sunny day (user, 09/12): about two and a half times the light of the night, a little warmer.
 	out.r = mix(c.r, c.r * 240 / 100 + 20);
@@ -653,25 +654,9 @@ void LayDayLight(int level, bool show)
 	// Only the colours of the town tiles (1-127): the panel and the interface
 	// (128-255) keep theirs.
 	for (int i = 1; i < 128; ++i) orig_palette[i] = DayColor(V.townNight[i], level);
-	// The people of the town (128-255) are drawn through a translation: each
-	// colour toward the lit colour of the town nearest to its own colour in the
-	// sun (the curve of the town at 3/4), or itself when nothing is nearer (no
-	// jump of hue at dusk and dawn).
-	for (int i = 0; i < 128; ++i) V.dayTrn[i] = static_cast<uint8_t>(i);
-	for (int i = 128; i < 256; ++i) {
-		const SDL_Color want = DayColor(V.townNight[i], level * 3 / 4);
-		auto distance = [&want](const SDL_Color &d) {
-			return 3 * (d.r - want.r) * (d.r - want.r) + 4 * (d.g - want.g) * (d.g - want.g) + 2 * (d.b - want.b) * (d.b - want.b);
-		};
-		int best = distance(V.townNight[i]);
-		V.dayTrn[i] = static_cast<uint8_t>(i);
-		for (int j = 1; j < 128; ++j) {
-			if (const int e = distance(orig_palette[j]); e < best) {
-				best = e;
-				V.dayTrn[i] = static_cast<uint8_t>(j);
-			}
-		}
-	}
+	// The people of the town (128-255) are drawn through a translation toward
+	// their colour in the sun (retro_ville_jour.cpp: hue first, no yellow patches).
+	VilleJourPeopleTrn(V.townNight, orig_palette, DayColor, level, V.dayTrn);
 	if (!show) return;
 	ApplyGamma(logical_palette, orig_palette, 256);
 	system_palette = logical_palette;
