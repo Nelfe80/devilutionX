@@ -16,8 +16,9 @@ namespace devilution {
 // joins the day blocks of nelfeplay/ville_jour.npvj to the town tiles. Without
 // the file, or with another town.cel, the town stays as Diablo draws it.
 void VilleJourTiles();
-// The blocks drawn for a tile: by day (light of the town above half), the day
-// blocks of this tile when the town has some; otherwise the native ones.
+// The blocks drawn for a tile: above 16/64 of light, the day blocks of this
+// tile when the town has some (faded in by an ordered dither up to 48/64,
+// rewritten at each step of the light); otherwise the native ones.
 const MICROS &VilleJourMicros(Point tile, uint16_t piece);
 
 // The top of the day curve (a channel of the full day above 230) is eased
