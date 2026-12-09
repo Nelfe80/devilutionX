@@ -96,6 +96,8 @@ void RetroHavenHoverFolkGamepad();            // gamepad: the person the action 
 std::string RetroHavenFolkHoverName();        // translated, empty: none
 bool RetroHavenClickFolk();                   // left click on the person under the cursor
 bool RetroHavenWalkingToTalk();               // the hero walks to a person to talk to it (the gamepad lets him)
+// A value of haven\player.ini ("key=value"), empty when missing (state of the hero kept by the API).
+std::string RetroHavenIniValue(const std::string &key);
 // Renderer, interior decor of the layout (generic: any interior level built
 // from a layout). A void tile (megatile listed in "void", or outside the map)
 // is drawn black and holds nothing: the outside of the room never shows. The

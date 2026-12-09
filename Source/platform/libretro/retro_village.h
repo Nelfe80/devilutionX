@@ -76,6 +76,15 @@ void RetroFolkOpen(const std::string &id);
 std::string RetroFolkTitle();
 std::string RetroFolkName();
 void RetroFolkGossip();
+// The quest lines of its talk (Talk to <name>), like StartTalk: a title and an action.
+struct RetroFolkQuestLine {
+	std::string title; // translated
+	int action;
+};
+std::vector<RetroFolkQuestLine> RetroFolkQuestLines();
+void RetroFolkQuest(int action);
+// A person of ours who left the haven for good (Tremain died, lot 10).
+bool RetroFolkGone(const std::string &id);
 // The gossip of a townsperson of the game picked again each time it is asked.
 _speech_id RetroNextGossip(_talker_id talker, _speech_id previous);
 
