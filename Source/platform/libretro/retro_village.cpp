@@ -79,7 +79,7 @@ struct VillageState {
 	bool townNightRead = false;
 	int dayLevel = -1;  // 0 night .. 64 day
 	int lastSecondsOfDay = 0;
-	uint8_t warm = 0;   // palette index of the warm light
+	std::array<uint8_t, 256> warm {}; // each colour of the town a step warmer and brighter (0: none)
 };
 VillageState V;
 
@@ -411,7 +411,9 @@ SDL_Color DayColor(const SDL_Color &c, int level)
 void LayDayLight(int level, bool show)
 {
 	V.dayLevel = level;
-	for (int i = 1; i < 256; ++i) orig_palette[i] = DayColor(V.townNight[i], level);
+	// Only the colours of the town tiles (1-127): the panel, the heroes and the
+	// townspeople (128-255) keep theirs.
+	for (int i = 1; i < 128; ++i) orig_palette[i] = DayColor(V.townNight[i], level);
 	if (!show) return;
 	ApplyGamma(logical_palette, orig_palette, 256);
 	system_palette = logical_palette;
@@ -434,14 +436,19 @@ void VillageTownPalette()
 	if (!V.ok) return;
 	V.townNight = orig_palette;
 	V.townNightRead = true;
-	// The warm light: the colour of the palette nearest to a lantern.
-	int best = 1 << 30;
-	for (int i = 1; i < 255; ++i) {
-		const SDL_Color &c = orig_palette[i];
-		const int d = (c.r - 235) * (c.r - 235) + (c.g - 150) * (c.g - 150) + (c.b - 55) * (c.b - 55);
-		if (d < best) {
-			best = d;
-			V.warm = static_cast<uint8_t>(i);
+	// The warm light: each colour of the town tiles toward a lantern's, among the colours of the town.
+	V.warm.fill(0);
+	for (int i = 1; i < 128; ++i) {
+		const SDL_Color &c = V.townNight[i];
+		const int r = std::min(255, c.r * 125 / 100 + 26), g = std::min(255, c.g * 110 / 100 + 10), b = c.b * 85 / 100;
+		int best = 1 << 30;
+		for (int j = 1; j < 128; ++j) {
+			const SDL_Color &d = V.townNight[j];
+			const int e = 3 * (d.r - r) * (d.r - r) + 4 * (d.g - g) * (d.g - g) + 2 * (d.b - b) * (d.b - b);
+			if (e < best) {
+				best = e;
+				V.warm[i] = static_cast<uint8_t>(j);
+			}
 		}
 	}
 	LayDayLight(DayLevel(SecondsOfDayNow()), false);
@@ -450,15 +457,15 @@ void VillageTownPalette()
 
 void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget)
 {
-	if (!V.ok || leveltype != DTYPE_TOWN || setlevel || V.warm == 0) return;
+	if (!V.ok || leveltype != DTYPE_TOWN || setlevel || !V.townNightRead) return;
 	const int night = 64 - std::max(0, V.dayLevel);
 	if (night <= 0) return;
 	struct Pool {
 		Point tile;
 		int strength; // 0..64
 	};
+	// The tavern has its lit doorway painted in the town (native): no pool there.
 	std::vector<Pool> pools;
-	pools.push_back({ { 54, 63 }, 64 }); // lantern at the door of the tavern
 	auto inside = [](const char *id, const char *place) {
 		for (const Live &live : V.live)
 			if (live.actor->id == id && live.pose.place == place) return true;
@@ -466,9 +473,9 @@ void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget)
 			if (s.swap->id == id && s.shown >= 0 && s.swap->spots[s.shown].place == place) return true;
 		return false;
 	};
-	if (inside("gillian", "gillian")) pools.push_back({ { 44, 66 }, 48 });
-	if (inside("griswold", "forge")) pools.push_back({ { 65, 65 }, 48 });
-	if (inside("pepin", "healer")) pools.push_back({ { 57, 80 }, 48 });
+	if (inside("gillian", "gillian")) pools.push_back({ { 44, 66 }, 64 });
+	if (inside("griswold", "forge")) pools.push_back({ { 65, 65 }, 64 });
+	if (inside("pepin", "healer")) pools.push_back({ { 57, 80 }, 64 });
 	static constexpr uint8_t Bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 	constexpr int Rx = 80, Ry = 40;
 	for (const Pool &pool : pools) {
@@ -480,11 +487,11 @@ void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget)
 				const int ex = (x - center.x) * 64 / Rx, ey = (y - center.y) * 64 / Ry;
 				const int q = ex * ex + ey * ey; // 0 .. 4096 inside
 				if (q >= 4096) continue;
-				// Density of the warm pixels: up to 3/4 at the centre, none at the edge.
-				const int density = (4096 - q) * strength * 12 / (4096 * 64); // 0..12 of 16
-				if (density <= Bayer[y & 3][x & 3]) continue;
+				// One warm step over the whole pool (thinning out at its edge), a second one near its centre.
+				const int bayer = Bayer[y & 3][x & 3];
 				uint8_t *p = out.at(x, y);
-				*p = paletteTransparencyLookup[*p][V.warm];
+				if ((4096 - q) * strength * 28 / (4096 * 64) > bayer && *p < 128 && V.warm[*p] != 0) *p = V.warm[*p];
+				if ((4096 - 2 * q) * strength * 20 / (4096 * 64) > bayer && *p < 128 && V.warm[*p] != 0) *p = V.warm[*p];
 			}
 		}
 	}
