@@ -2156,6 +2156,11 @@ bool RetroHavenEdgeBlocks(Point from, Point to)
 	if (H.active && setlevel && from != to) {
 		const bool hero = MyPlayer != nullptr && from == MyPlayer->position.tile;
 		if (hero ? VillageBlocksHero(CurrentPlace(), to) : VillageOccupies(CurrentPlace(), to)) return true;
+		// A person of an interior (Tremain, Ogden) stands on his tile: nobody walks
+		// through him (user, 10/12: "je traverse le pretre"). He never moves, so the
+		// hero standing on his tile may always step off it.
+		for (const TavernNpc &npc : TavernFolk)
+			if (npc.tile == to && !RetroFolkGone(npc.id)) return true;
 	}
 	if (!EdgesActive) return false;
 	const int dx = to.x - from.x, dy = to.y - from.y;
