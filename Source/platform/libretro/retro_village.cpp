@@ -519,7 +519,7 @@ const Folk *FindFolk(const std::string &id)
 const Folk *TalkingFolk = nullptr;
 
 // ---------------------------------------------------------------- Tremain (lot 10a)
-// His 8 recorded lines (Tremain0..7 of the game, cut content: the game keeps them
+// His 8 lines (Tremain0..7 of the game, cut content: the game keeps them
 // commented in textdat.cpp, so they are ours here, translated in our .po).
 const char *const TremainText[8] = {
 	N_("All I can do now is pray for us all."),
@@ -589,7 +589,12 @@ void TremainSay(int k)
 	}
 	Tremain.saidThisVisit.push_back(k);
 	RetroCoreLogInfo("Village: tremain says line " + std::to_string(k) + ".");
-	InitQTextLine(_(TremainText[k]), static_cast<SfxID>(static_cast<int>(SfxID::Tremain0) + k));
+	// His voice made for NelfePlay (user, 10/12: the recorded ones replaced); the text
+	// scrolls at the pace of our file (lines 1 and 5 last 68 and 78 s).
+	const std::string voice = std::string("nelfeplay\\voices\\tremain_0") + std::to_string(k) + ".wav";
+	SfxID sfx = RetroStreamSfx(voice);
+	if (sfx == SfxID::None) sfx = static_cast<SfxID>(static_cast<int>(SfxID::Tremain0) + k);
+	InitQTextLine(_(TremainText[k]), sfx);
 }
 std::string LastLine; // never the same line twice in a row
 
