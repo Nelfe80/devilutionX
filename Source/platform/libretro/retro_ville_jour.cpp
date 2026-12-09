@@ -221,7 +221,10 @@ void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::arra
 	std::array<Lab, 255> cand;
 	for (int j = 1; j < 255; ++j) cand[j] = ToLab(j < 128 ? lit[j] : night[j]);
 	for (int i = 128; i < 255; ++i) {
-		const Lab want = ToLab(PeopleInTheSun(night[i], level * 3 / 4));
+		// Half the curve and 0.85 of the hue's strength (user, 10/12: "the people are a bit too saturated").
+		Lab want = ToLab(PeopleInTheSun(night[i], level / 2));
+		want.a *= 0.85F;
+		want.b *= 0.85F;
 		float best = 1e30F;
 		for (int j = 1; j < 255; ++j) {
 			const float dl = want.l - cand[j].l, da = want.a - cand[j].a, db = want.b - cand[j].b;
