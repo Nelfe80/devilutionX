@@ -12591,3 +12591,15 @@ msgstr "O rastro leva até a grade."
 
 msgid "The gate is closed."
 msgstr "A grade está fechada."
+
+msgid "Garda: The stew has been on the fire since dawn."
+msgstr "Garda: O ensopado está no fogo desde o amanhecer."
+
+msgid "Garda: Ogden counts the barrels. I count the bowls."
+msgstr "Garda: Ogden conta os barris. Eu conto as tigelas."
+
+msgid "Garda: Mind the floor, I have just scrubbed it."
+msgstr "Garda: Cuidado com o chão, acabei de esfregá-lo."
+
+msgid "Garda: Gillian works too hard. Somebody has to feed her."
+msgstr "Garda: Gillian trabalha demais. Alguém precisa alimentá-la."

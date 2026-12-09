@@ -12261,3 +12261,15 @@ msgstr "Die Spur führt zum Gitter."
 
 msgid "The gate is closed."
 msgstr "Das Gitter ist verschlossen."
+
+msgid "Garda: The stew has been on the fire since dawn."
+msgstr "Garda: Der Eintopf steht seit dem Morgengrauen auf dem Feuer."
+
+msgid "Garda: Ogden counts the barrels. I count the bowls."
+msgstr "Garda: Ogden zählt die Fässer. Ich zähle die Schüsseln."
+
+msgid "Garda: Mind the floor, I have just scrubbed it."
+msgstr "Garda: Vorsicht, ich habe gerade den Boden geschrubbt."
+
+msgid "Garda: Gillian works too hard. Somebody has to feed her."
+msgstr "Garda: Gillian arbeitet zu viel. Irgendwer muss ihr ja zu essen geben."

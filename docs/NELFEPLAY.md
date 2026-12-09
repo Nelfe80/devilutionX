@@ -615,6 +615,54 @@ de la ville, allure de la ville, aucun combat).
   (grille ouverte du cellier) ; le message s'affiche, rien n'est demandé
   (`portal.json` inchangé), le héros revient sur `back`.
 
+### Village vivant (havre, branche `feat/village-vivant`)
+
+Les habitants qui marchent (Gillian, Ogden, Garda, Griswold) vivent une journée
+à l'**heure de Paris**, la même sur toutes les bornes, sans réseau : chaque
+borne calcule seule où est chacun à cet instant (`retro_village_core.cpp`,
+pur, test `test/nelfeplay/retro_village_test.cpp`).
+
+- Heure de Paris tirée de l'heure UTC du système : UTC+2 du dernier dimanche de
+  mars 01:00 UTC au dernier dimanche d'octobre 01:00 UTC, UTC+1 sinon.
+- Données : `assets/nelfeplay/village.json` (`nelfeplay.village/1`), compilé par
+  le labo depuis une source lisible : pour chaque habitant, ses `spans`
+  (plages horaires et routine), ses `routines` (arrêts `[lieu, x, y, attente ms,
+  regard]`, attente `-1` = reste ; trajets précalculés `lieu:x,y x,y/ms|...`,
+  `h` = passage de service caché), ses `transfers` (trajet de chaque arrêt d'une
+  routine vers le premier de la suivante) ; `swaps` (Wirt : un endroit par
+  heure). Sans le fichier, le village reste natif.
+- Journée rejouée depuis l'ancre (04:00) : attentes variées de ±20 % par
+  hachage FNV-1a de (date, habitant, plage, cycle, arrêt), coupées à la fin de
+  leur plage ; marche 0,5 s par case (8 images de la marche native), porte 1 s.
+- En ville, l'habitant garde son entrée `Towners` (son menu natif) et suit sa
+  case dans `dMonster` ; ailleurs, il quitte la carte. Dans un intérieur, il est
+  dessiné à sa case et bloque la marche du héros (`RetroHavenEdgeBlocks`) ; il
+  remplace la copie de la disposition (`folk`).
+- Écart local : parler à un habitant l'arrête (tourné vers le héros) à la fin de
+  son pas ; un héros sur la case où il entre le fait attendre ; il rattrape son
+  retard en écourtant ses arrêts suivants (rien ne bouge pendant un arrêt).
+- Bascules (`swaps`, personnages sans marche) : Wirt (fontaine 59,71, croix de
+  Canace 37,23 : hh:00-hh:40 / hh:40-hh:00 de 07:00 à 23:00), Pepin (chez lui,
+  `healer` C3, de 22:00 à 07:00), Farnham (salle de la taverne H1 de 19:00 à
+  01:00) changent d'endroit à l'heure dite seulement si le joueur local ne voit
+  ni l'endroit quitté ni l'endroit d'arrivée (en ville : l'écran ; un intérieur :
+  le héros y est). Dans un intérieur, ils sont dessinés, bloquent et ont leur menu.
+- Garda (cuisinière, femme d'Ogden ; sprite de Gillian) : cuisine A2/B2, cellier
+  6 min à 11:00, 15:00, 19:00 (passage de service caché), chambre de l'étage la
+  nuit ; pas de menu : quatre répliques (`_()`, traduites).
+- Jour et nuit de la ville : la ville native est la NUIT ; le jour (07:30-18:30,
+  aube 06:00-07:30, crépuscule 18:30-20:00, en douceur) éclaircit et réchauffe les
+  couleurs 1-127 de `town.pal` (celles des tuiles de la ville ; le panneau, les
+  héros et les habitants n'emploient que 128-255), posé sur `orig_palette` dès son
+  chargement (`LoadRndLvlPal`, crochet `VillageTownPalette`) puis suivi à chaque
+  pas. La nuit (et au crépuscule), flaques de lumière chaude au sol devant les
+  maisons dont l'habitant est chez lui (Gillian, forge, Pepin), dessinées dans la
+  passe du sol (`VillageDrawTownGlow`) ; la porte de la taverne a déjà sa lumière
+  peinte. Les intérieurs gardent leur propre lumière.
+- Bancs : `NELFEPLAY_VILLAGE_HEURE=HH:MM[:SS]` (heure de Paris au départ),
+  `NELFEPLAY_VILLAGE_VITESSE=n` (horloge n fois plus rapide). Journal :
+  `Village: <id> in <lieu> x,y`, `waits for the hero`, `stops to talk`.
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les

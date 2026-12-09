@@ -11854,3 +11854,15 @@ msgstr "La traînée mène à la grille."
 
 msgid "The gate is closed."
 msgstr "La grille est fermée."
+
+msgid "Garda: The stew has been on the fire since dawn."
+msgstr "Garda : Le ragoût est sur le feu depuis l'aube."
+
+msgid "Garda: Ogden counts the barrels. I count the bowls."
+msgstr "Garda : Ogden compte les tonneaux. Moi, je compte les bols."
+
+msgid "Garda: Mind the floor, I have just scrubbed it."
+msgstr "Garda : Attention au sol, je viens de le frotter."
+
+msgid "Garda: Gillian works too hard. Somebody has to feed her."
+msgstr "Garda : Gillian travaille trop. Il faut bien que quelqu'un la nourrisse."
