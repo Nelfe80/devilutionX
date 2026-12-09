@@ -46,7 +46,6 @@ struct Live {
 	TalkID talk = TalkID::None;
 	bool talking = false;
 	bool still = false;  // did not move this frame (waits for the hero, about to talk): idle pose
-	uint32_t blockedSince = 0; // the hero holds the tile it walks into (0: free)
 	std::array<uint8_t, 256> trn {}; // its colours (recolor), identity without
 	bool hasTrn = false;
 	int faceHero = -1;  // facing while it talks
@@ -57,6 +56,10 @@ struct Live {
 	// What the journal said last (place, waiting for the hero, talking).
 	std::string loggedPlace = "?";
 	bool loggedWait = false, loggedTalk = false;
+	// Where it was drawn last frame: a tile changed without walking is a jump (journal).
+	std::string seenPlace = "?";
+	Point seenTile;
+	bool placed = false; // set on the common day this frame (start, new day, out of sight)
 };
 
 struct SwapLive {
@@ -81,6 +84,7 @@ struct VillageState {
 	std::string talkingId;
 	uint32_t talkUntil = 0;
 	std::string hoverId; // outlined (under the cursor or the gamepad target)
+	bool heroBoxed = false; // the hero has no free tile around him (this frame)
 	// Day light of the town: the palette of the file (night) and the level laid on it.
 	std::array<SDL_Color, 256> townNight {};
 	bool townNightRead = false;
@@ -214,6 +218,7 @@ void Rebuild(const std::string &date)
 		live.day = village::BuildDay(V.data, *live.actor, date, &error);
 		if (live.day.empty()) RetroCoreLogInfo("Village: day refused: " + error);
 		live.eff = -1;
+		live.seenPlace = "?";
 	}
 	RetroCoreLogInfo("Village: day of " + date + ".");
 }
@@ -253,54 +258,69 @@ bool WantsStop(const Live &live)
 	return live.towner >= 0 && MyPlayer != nullptr && MyPlayer->destAction == ACTION_TALK && MyPlayer->destParam1 == live.towner;
 }
 
+bool SeenInTown(Point tile, bool inTown);
+
+// The hero may see it: in his place, and in the town, on his screen (or a margin).
+bool InSight(const village::Pose &pose, const char *heroPlace)
+{
+	if (pose.place.empty() || std::strcmp(pose.place.c_str(), heroPlace) != 0) return false;
+	if (pose.place != "town") return true;
+	return SeenInTown(P(pose.tile), true) || (pose.walking && SeenInTown(P(pose.from), true));
+}
+
+// A townsperson never changes tile without walking (user, 10/12): blocked, it
+// waits in its rest pose; far off the common day, it goes back on it only out
+// of the hero's sight; beside a hero shut in, it leaves its stop and walks on
+// (interiors: the hero may also step through it, RetroHavenEdgeBlocks).
 void Advance(Live &live, int64_t now, int64_t dt, const char *heroPlace)
 {
 	if (live.day.empty()) return;
 	const int walkMs = V.data.walkMs;
-	// Ahead of the common day (it skipped a point): allowed, it waits there.
-	if (live.eff < 0 || now - live.eff > SnapMs || live.eff > now + SnapMs) live.eff = now;
+	if (live.eff < 0) {
+		live.eff = now;
+		live.placed = true;
+	}
+	if (now - live.eff > SnapMs || live.eff > now + SnapMs) {
+		village::Pose was, should;
+		village::PoseAt(V.data, *live.actor, live.day, live.eff, was);
+		village::PoseAt(V.data, *live.actor, live.day, now, should);
+		if (!InSight(was, heroPlace) && !InSight(should, heroPlace)) {
+			RetroCoreLogInfo("Village: " + live.actor->id + " back on the common day out of sight (lag " + std::to_string((now - live.eff) / 1000) + " s).");
+			live.eff = now;
+			live.placed = true;
+		}
+	}
 	int64_t eff = live.eff;
 	village::Pose here;
 	village::PoseAt(V.data, *live.actor, live.day, eff, here);
-	// Never the one who shuts the hero in (user, 09/12): beside a hero boxed in, it goes on to its next point.
-	if (dt > 0 && !here.place.empty() && std::strcmp(here.place.c_str(), heroPlace) == 0 && MyPlayer != nullptr && !live.talking
-	    && TileDistance(P(here.tile), MyPlayer->position.tile) <= 1 && HeroBoxedIn(heroPlace)) {
-		village::Pose next;
-		village::PoseAt(V.data, *live.actor, live.day, here.segmentEnd, next);
-		const int64_t skipTo = next.walking ? next.segmentEnd : here.segmentEnd;
-		RetroCoreLogInfo("Village: " + live.actor->id + " frees the hero, on to its next point.");
-		live.eff = eff = std::max(eff + 1, skipTo);
+	// Never the one who shuts the hero in (user, 09/12): at a stop beside him, it
+	// leaves now, from the same tile (ahead of the day, its next stops wait for it).
+	if (dt > 0 && V.heroBoxed && !here.walking && !here.place.empty() && std::strcmp(here.place.c_str(), heroPlace) == 0 && MyPlayer != nullptr
+	    && !live.talking && TileDistance(P(here.tile), MyPlayer->position.tile) <= 1 && here.segmentEnd > eff && here.segmentEnd - now <= SnapMs) {
+		RetroCoreLogInfo("Village: " + live.actor->id + " leaves its stop, the hero is shut in.");
+		eff = here.segmentEnd;
 		village::PoseAt(V.data, *live.actor, live.day, eff, here);
 	}
 	if (WantsStop(live)) {
 		// The first safe moment: the end of the step in progress.
 		if (here.walking) eff = std::min(eff + dt, eff - here.progressMs + walkMs - 1);
 	} else {
-		int64_t next = eff > now ? eff : std::min(eff + dt, now);
+		// Ahead of the common day: it walks on and waits at its stops.
+		int64_t next = eff > now ? (here.walking ? eff + dt : eff) : std::min(eff + dt, now);
 		village::Pose ahead;
 		village::PoseAt(V.data, *live.actor, live.day, next, ahead);
-		// The tile it would step into holds the hero: it waits at the end of its step.
+		// The tile it would step into holds the hero: it waits at the end of its step, in its rest pose, as long as he stays.
 		// Coming through a door onto the tile where the hero stands counts too: it waits behind the door.
 		const bool entering = here.place.empty() || here.place != ahead.place;
 		const bool blocked = ahead.walking && ((ahead.tile != here.tile && HeroIn(ahead.place.c_str(), P(ahead.tile), heroPlace))
 		                                          || (entering && HeroIn(ahead.place.c_str(), P(ahead.from), heroPlace)));
 		if (blocked) {
-			if (live.blockedSince == 0) live.blockedSince = SDL_GetTicks() | 1;
 			if (here.walking) next = std::min(next, eff - here.progressMs + walkMs - 1);
 			else next = eff;
-			// It does not wait for the hero (user, 09/12): after a moment it goes on to the point after.
-			if (SDL_GetTicks() - live.blockedSince > 1500) {
-				const int64_t skipTo = ahead.segmentEnd;
-				RetroCoreLogInfo("Village: " + live.actor->id + " cannot reach its point, on to the next one.");
-				next = std::max(next, skipTo);
-				live.blockedSince = 0;
-			}
-		} else {
-			live.blockedSince = 0;
 		}
 		if (dt > 0 && blocked != live.loggedWait) {
 			live.loggedWait = blocked;
-			if (blocked) RetroCoreLogInfo("Village: " + live.actor->id + " waits for the hero at " + std::to_string(ahead.tile.x) + "," + std::to_string(ahead.tile.y) + ".");
+			RetroCoreLogInfo("Village: " + live.actor->id + (blocked ? " waits for the hero at " + std::to_string(ahead.tile.x) + "," + std::to_string(ahead.tile.y) : std::string(" walks on")) + ".");
 		}
 		eff = next;
 		// Late at a stop: the stop is shortened (it stands still, nothing shows).
@@ -311,6 +331,17 @@ void Advance(Live &live, int64_t now, int64_t dt, const char *heroPlace)
 	live.still = dt > 0 && eff == live.eff;
 	live.eff = eff;
 	village::PoseAt(V.data, *live.actor, live.day, eff, live.pose);
+	// Never a tile changed without walking (user, 10/12): one tile at most, a place only through a door.
+	if (!live.placed && live.seenPlace != "?") {
+		const bool samePlace = live.pose.place == live.seenPlace;
+		if ((samePlace && !live.pose.place.empty() && TileDistance(P(live.pose.tile), live.seenTile) > 1)
+		    || (!samePlace && !live.pose.place.empty() && !live.seenPlace.empty()))
+			RetroCoreLogInfo("Village: JUMP " + live.actor->id + " " + live.seenPlace + " " + std::to_string(live.seenTile.x) + "," + std::to_string(live.seenTile.y) + " -> " + live.pose.place + " "
+			    + std::to_string(live.pose.tile.x) + "," + std::to_string(live.pose.tile.y) + " (lag " + std::to_string((now - eff) / 1000) + " s).");
+	}
+	live.placed = false;
+	live.seenPlace = live.pose.place;
+	live.seenTile = P(live.pose.tile);
 	if (live.pose.place != live.loggedPlace) {
 		live.loggedPlace = live.pose.place;
 		RetroCoreLogInfo("Village: " + live.actor->id + (live.pose.place.empty() ? std::string(" passes a door") : " in " + live.pose.place + " " + std::to_string(live.pose.tile.x) + "," + std::to_string(live.pose.tile.y))
@@ -460,10 +491,10 @@ struct Folk {
 const std::vector<Folk> &FolkList()
 {
 	static const std::vector<Folk> list = {
-		// The priest (cut content of Diablo): his recorded line that stands without
-		// his cut quests (sfx\towners\priest00.wav of the player's MPQ).
+		// The priest (cut content of Diablo): his line that stands without his cut
+		// quests, in a voice made for NelfePlay (user, 10/12: the recorded ones replaced).
 		{ "tremain", N_("Tremain the Priest"), N_("Tremain"), {
-		      { N_("All I can do now is pray for us all."), SfxID::Tremain0, nullptr },
+		      { N_("All I can do now is pray for us all."), SfxID::None, "nelfeplay\\voices\\tremain_00.wav" },
 		  } },
 		// The cook of the Rising Sun (our own): voices made for NelfePlay (English).
 		{ "garda", N_("Garda the Cook"), N_("Garda"), {
@@ -746,7 +777,8 @@ void VillageUpdate(const char *place)
 		Tremain.saidThisVisit.clear();
 	}
 	const int64_t now = clock.msSinceAnchor;
-	const int64_t dt = V.last >= 0 && now >= V.last ? std::min<int64_t>(now - V.last, 1000) : 0;
+	// Half a step at most per frame: a slow frame never moves anyone two tiles (it lags, then catches up at its stops).
+	const int64_t dt = V.last >= 0 && now >= V.last ? std::min<int64_t>(now - V.last, std::max(50, V.data.walkMs / 2)) : 0;
 	V.last = now;
 	const bool inTown = std::strcmp(place, "town") == 0;
 	const bool menu = stextflag != TalkID::None || qtextflag || SDL_GetTicks() < V.talkUntil;
@@ -769,6 +801,9 @@ void VillageUpdate(const char *place)
 		const int level = DayLevel(clock.secondsOfDay);
 		if (level != V.dayLevel) LayDayLight(level, true);
 	}
+	// Computed with the townspeople blocking (the flag off), then the hero may step through them.
+	V.heroBoxed = false;
+	V.heroBoxed = HeroBoxedIn(place);
 	for (Live &live : V.live) {
 		live.towner = inTown ? TownerOf(live.actor->id) : -1;
 		live.talking = !V.talkingId.empty() && V.talkingId == live.actor->id;
@@ -855,6 +890,8 @@ const char *VillageFolkName(const std::string &id)
 	if (const Folk *folk = FindFolk(id)) return folk->title;
 	return nullptr;
 }
+
+bool VillageHeroBoxed() { return V.ok && V.heroBoxed; }
 
 bool VillageOccupies(const char *place, Point tile)
 {

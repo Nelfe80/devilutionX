@@ -29,6 +29,8 @@ bool VillageTownerSprite(int towner, ClxSprite &sprite, Displacement &offset);
 void VillageDrawInterior(const Surface &out, const char *place, Point tile, Point target);
 // A townsperson stands on (or walks into) this tile of an interior.
 bool VillageOccupies(const char *place, Point tile);
+// The hero has no free tile around him, townspeople counted (this frame): he may step through them.
+bool VillageHeroBoxed();
 // The hero may talk to a person on this tile (user, 09/12: like TalkToTowner,
 // one tile; across a counter, straight in front of him, counts as next to him).
 bool VillageCanTalk(Point hero, Point folk);

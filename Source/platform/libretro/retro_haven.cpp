@@ -309,6 +309,8 @@ struct HavenState {
 	// A store opened while the hero stood on this door: the door waits until he
 	// steps off it (he came to talk, not to enter).
 	Point doorHold { -1, -1 };
+	// Tile where the hero last stood (CheckTriggers): a way is taken only by stepping onto it.
+	Point standLast { -1, -1 };
 	// Interior seat reserved by the hero (walking to it, then seated).
 	int seatTable = -1;
 	int seatNumber = 0;
@@ -1618,6 +1620,11 @@ bool RetroHavenCheckDoors()
 	const char *place = CurrentPlace();
 	if (*place == '\0') return false;
 	const Point tile = MyPlayer->position.tile;
+	// A door, a stair or an exit is taken by stepping onto it, never by standing
+	// on it (user, 10/12: the tavern stairs looped): standing still, nothing.
+	const bool entered = tile != H.standLast;
+	H.standLast = tile;
+	if (!entered) return true;
 	// The ways down of an interior (the stairs of the cathedral): the request for
 	// the dungeon of the former church door, and the hero walks back (08/12).
 	if (const InteriorLayout *room = Here(); room != nullptr) {
@@ -2081,7 +2088,9 @@ int RetroHavenLightFloor()
 bool RetroHavenEdgeBlocks(Point from, Point to)
 {
 	// A townsperson of the living village stands on the tile (in the town, the Towners of dMonster block).
-	if (H.active && setlevel && from != to && VillageOccupies(CurrentPlace(), to)) return true;
+	// A hero shut in steps through them (user, 10/12: nobody jumps to free him).
+	if (H.active && setlevel && from != to && VillageOccupies(CurrentPlace(), to)
+	    && !(MyPlayer != nullptr && from == MyPlayer->position.tile && VillageHeroBoxed())) return true;
 	if (!EdgesActive) return false;
 	const int dx = to.x - from.x, dy = to.y - from.y;
 	if (std::abs(dx) > 1 || std::abs(dy) > 1) return false;
