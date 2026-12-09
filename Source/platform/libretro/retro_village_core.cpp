@@ -273,6 +273,14 @@ bool ParseVillage(const std::string &text, Village &out, std::string &error)
 				actor.offsets.push_back(offset);
 			}
 		}
+		if (const JsonValue *recolor = Field(a, "recolor", JsonValue::Array)) {
+			for (const JsonValue &r : recolor->items) {
+				if (r.kind != JsonValue::Array || r.items.size() != 2) continue;
+				const int from = static_cast<int>(r.items[0].number), to = static_cast<int>(r.items[1].number);
+				if (from < 0 || to < 0 || from + 16 > 256 || to + 16 > 256) continue;
+				actor.recolor.emplace_back(from, to);
+			}
+		}
 		const JsonValue *routines = Field(a, "routines", JsonValue::Array);
 		if (routines == nullptr || routines->items.empty()) {
 			error = who + "no routines";

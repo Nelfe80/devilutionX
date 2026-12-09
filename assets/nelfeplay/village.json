@@ -12,6 +12,7 @@
    "walk": "towners\\townwmn1\\wmnw",
    "talk": "barmaid",
    "offsets": [],
+   "recolor": [],
    "spans": [
     [
      "00:30",
@@ -359,6 +360,7 @@
      5
     ]
    ],
+   "recolor": [],
    "spans": [
     [
      "01:00",
@@ -424,9 +426,9 @@
       [
        "tavern",
        20,
-       22,
-       2083,
-       ""
+       23,
+       3333,
+       "SE"
       ],
       [
        "tavern",
@@ -439,22 +441,14 @@
        "tavern",
        20,
        23,
-       1667,
+       2917,
        "SE"
-      ],
-      [
-       "tavern",
-       20,
-       22,
-       2500,
-       ""
       ]
      ],
      "routes": [
-      "tavern:20,22",
-      "tavern:20,22 20,23",
       "tavern:20,23 20,22",
-      "tavern:20,22"
+      "tavern:20,22 20,23",
+      "tavern:20,23"
      ]
     }
    ],
@@ -470,18 +464,17 @@
      "from": 1,
      "to": 2,
      "routes": [
-      "town:55,62 54,63/15000h|tavern:20,21/500h|tavern:20,22",
-      "town:57,64 56,64 55,64 54,63/15000h|tavern:20,21/500h|tavern:20,22"
+      "town:55,62 54,63/15000h|tavern:20,21/500h|tavern:20,22 20,23",
+      "town:57,64 56,64 55,64 54,63/15000h|tavern:20,21/500h|tavern:20,22 20,23"
      ]
     },
     {
      "from": 2,
      "to": 0,
      "routes": [
-      "tavern:20,22/500h|tavern:20,21/20000h|upstairs:21,25 21,24",
-      "tavern:20,22/500h|tavern:20,21/20000h|upstairs:21,25 21,24",
       "tavern:20,23 20,22/500h|tavern:20,21/20000h|upstairs:21,25 21,24",
-      "tavern:20,22/500h|tavern:20,21/20000h|upstairs:21,25 21,24"
+      "tavern:20,22/500h|tavern:20,21/20000h|upstairs:21,25 21,24",
+      "tavern:20,23 20,22/500h|tavern:20,21/20000h|upstairs:21,25 21,24"
      ]
     }
    ]
@@ -499,6 +492,16 @@
      21,
      20,
      -4
+    ]
+   ],
+   "recolor": [
+    [
+     176,
+     240
+    ],
+    [
+     160,
+     208
     ]
    ],
    "spans": [
@@ -641,6 +644,7 @@
    "walk": "towners\\smith\\smithw",
    "talk": "smith",
    "offsets": [],
+   "recolor": [],
    "spans": [
     [
      "23:30",

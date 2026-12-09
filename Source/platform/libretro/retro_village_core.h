@@ -72,6 +72,9 @@ struct Span {
 struct Actor {
 	std::string id, name, idle, walk, talk;
 	std::vector<Offset> offsets;
+	// Colour translation of its sprites (like the unique monsters of the game):
+	// ramps of 16 colours, [first of the ramp, first of its replacement].
+	std::vector<std::pair<int, int>> recolor;
 	std::vector<Span> spans;
 	std::vector<Routine> routines;
 	std::vector<Transfer> transfers;
