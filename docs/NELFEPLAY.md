@@ -560,8 +560,24 @@ pur, test `test/nelfeplay/retro_village_test.cpp`).
 - Écart local : parler à un habitant l'arrête (tourné vers le héros) à la fin de
   son pas ; un héros sur la case où il entre le fait attendre ; il rattrape son
   retard en écourtant ses arrêts suivants (rien ne bouge pendant un arrêt).
-- Wirt change d'endroit à l'heure dite seulement si le joueur local ne voit
-  aucun des deux endroits.
+- Bascules (`swaps`, personnages sans marche) : Wirt (fontaine 59,71, croix de
+  Canace 37,23 : hh:00-hh:40 / hh:40-hh:00 de 07:00 à 23:00), Pepin (chez lui,
+  `healer` C3, de 22:00 à 07:00), Farnham (salle de la taverne H1 de 19:00 à
+  01:00) changent d'endroit à l'heure dite seulement si le joueur local ne voit
+  ni l'endroit quitté ni l'endroit d'arrivée (en ville : l'écran ; un intérieur :
+  le héros y est). Dans un intérieur, ils sont dessinés, bloquent et ont leur menu.
+- Garda (cuisinière, femme d'Ogden ; sprite de Gillian) : cuisine A2/B2, cellier
+  6 min à 11:00, 15:00, 19:00 (passage de service caché), chambre de l'étage la
+  nuit ; pas de menu : quatre répliques (`_()`, traduites).
+- Jour et nuit de la ville : la ville native est la NUIT ; le jour (07:30-18:30,
+  aube 06:00-07:30, crépuscule 18:30-20:00, en douceur) éclaircit et réchauffe les
+  couleurs 1-127 de `town.pal` (celles des tuiles de la ville ; le panneau, les
+  héros et les habitants n'emploient que 128-255), posé sur `orig_palette` dès son
+  chargement (`LoadRndLvlPal`, crochet `VillageTownPalette`) puis suivi à chaque
+  pas. La nuit (et au crépuscule), flaques de lumière chaude au sol devant les
+  maisons dont l'habitant est chez lui (Gillian, forge, Pepin), dessinées dans la
+  passe du sol (`VillageDrawTownGlow`) ; la porte de la taverne a déjà sa lumière
+  peinte. Les intérieurs gardent leur propre lumière.
 - Bancs : `NELFEPLAY_VILLAGE_HEURE=HH:MM[:SS]` (heure de Paris au départ),
   `NELFEPLAY_VILLAGE_VITESSE=n` (horloge n fois plus rapide). Journal :
   `Village: <id> in <lieu> x,y`, `waits for the hero`, `stops to talk`.
