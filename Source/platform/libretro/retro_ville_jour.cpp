@@ -139,7 +139,9 @@ void VilleJourTiles()
 			const int x = static_cast<int>(e[0]), y = static_cast<int>(e[1]), k = static_cast<int>(e[2]);
 			const uint16_t expected = Le16(e + 4), block = Le16(e + 6);
 			if (x >= MAXDUNX || y >= MAXDUNY || k >= 16 || block >= blocks || expected >= MAXTILES) throw std::runtime_error("placement out of range");
-			if (dPiece[x][y] != expected) continue; // the town was changed there (a quest): native blocks
+			// dPiece is not set yet (the town is made after its tiles are loaded): the piece is checked
+			// when the tile is drawn (a quest that changed the town there keeps the native blocks).
+			if (cell[x][y] >= 0 && piece[x][y] != expected) throw std::runtime_error("two pieces for one tile");
 			if (cell[x][y] < 0) {
 				cell[x][y] = static_cast<int16_t>(micros.size());
 				piece[x][y] = expected;
