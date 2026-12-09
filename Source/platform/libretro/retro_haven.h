@@ -86,6 +86,15 @@ void RetroHavenInteriorTiles();
 Point RetroHavenInteriorReturn(); // town tile in front of the door (house of an interior)
 // Gamepad action in an interior: seat, folk or ghost. Always consumes the action.
 bool RetroHavenInteriorAction();
+// Lot 11 (user: as close as possible to the game): the people of an interior
+// (tavern folk, Tremain, townspeople of the village) are shown like the
+// townspeople of the game: their name in the panel when under the cursor (or
+// the gamepad target), outline 166, no floating name. A click talks to them.
+void RetroHavenClearFolkHover();
+bool RetroHavenHoverFolkAt(Point cursorTile); // mouse: true when a person is under the cursor
+void RetroHavenHoverFolkGamepad();            // gamepad: the person the action would talk to
+std::string RetroHavenFolkHoverName();        // translated, empty: none
+bool RetroHavenClickFolk();                   // left click on the person under the cursor
 // Renderer, interior decor of the layout (generic: any interior level built
 // from a layout). A void tile (megatile listed in "void", or outside the map)
 // is drawn black and holds nothing: the outside of the room never shows. The

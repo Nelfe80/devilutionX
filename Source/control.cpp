@@ -58,6 +58,9 @@
 #include "utils/sdl_ptrs.h"
 #include "utils/str_case.hpp"
 #include "utils/str_cat.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 #include "utils/string_or_view.hpp"
 #include "utils/utf8.hpp"
 
@@ -1225,6 +1228,15 @@ void DrawInfoBox(const Surface &out)
 				InfoString = std::string_view(Towners[pcursmonst].name);
 			}
 		}
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay haven: a person of an interior, named like the townspeople of the game.
+		if (pcursmonst == -1 && pcursitem == -1 && ObjectUnderCursor == nullptr && PlayerUnderCursor == nullptr) {
+			if (std::string name = RetroHavenFolkHoverName(); !name.empty()) {
+				InfoColor = UiFlags::ColorWhite;
+				InfoString = std::move(name);
+			}
+		}
+#endif
 		if (PlayerUnderCursor != nullptr) {
 			InfoColor = UiFlags::ColorWhitegold;
 			auto &target = *PlayerUnderCursor;

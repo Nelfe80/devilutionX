@@ -1835,6 +1835,9 @@ void plrctrls_after_check_curs_move()
 	// Clear focuse set by cursor
 	PlayerUnderCursor = nullptr;
 	pcursmonst = -1;
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenClearFolkHover();
+#endif
 	pcursitem = -1;
 	ObjectUnderCursor = nullptr;
 
@@ -1853,6 +1856,10 @@ void plrctrls_after_check_curs_move()
 		FindActor();
 		FindItemOrObject();
 		FindTrigger();
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay haven: the person of an interior the action would talk to (name in the panel, outline).
+		RetroHavenHoverFolkGamepad();
+#endif
 	}
 }
 

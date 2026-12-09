@@ -75,6 +75,7 @@ struct VillageState {
 	int speed = 1;
 	std::string talkingId;
 	uint32_t talkUntil = 0;
+	std::string hoverId; // outlined (under the cursor or the gamepad target)
 	// Day light of the town: the palette of the file (night) and the level laid on it.
 	std::array<SDL_Color, 256> townNight {};
 	bool townNightRead = false;
@@ -655,7 +656,9 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 		if (live.pose.place != place || P(live.pose.tile) != tile) continue;
 		const std::optional<ClxSprite> sprite = PoseSprite(live, false);
 		if (!sprite) continue;
-		ClxDrawLight(out, target + Displacement { -CalculateWidth2(96), 0 } + Slide(live.pose) + DataOffset(live), *sprite);
+		const Point at = target + Displacement { -CalculateWidth2(96), 0 } + Slide(live.pose) + DataOffset(live);
+		if (V.hoverId == live.actor->id) ClxDrawOutlineSkipColorZero(out, 166, at, *sprite);
+		ClxDrawLight(out, at, *sprite);
 	}
 	for (const SwapLive &s : V.swaps) {
 		if (s.shown < 0 || !s.idle) continue;
@@ -664,8 +667,42 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 		const ClxSpriteList list = *s.idle;
 		const uint32_t count = std::max<uint32_t>(1, list.numSprites());
 		const uint32_t step = (SDL_GetTicks() / 150U) % (2 * count);
-		ClxDrawLight(out, target + Displacement { -CalculateWidth2(96), 0 }, list[step < count ? step : 2 * count - 1 - step]);
+		const ClxSprite sprite = list[step < count ? step : 2 * count - 1 - step];
+		const Point at = target + Displacement { -CalculateWidth2(96), 0 };
+		if (V.hoverId == s.swap->id) ClxDrawOutlineSkipColorZero(out, 166, at, sprite);
+		ClxDrawLight(out, at, sprite);
 	}
+}
+
+std::vector<VillageFolk> VillageFolkIn(const char *place)
+{
+	std::vector<VillageFolk> out;
+	if (!V.ok) return out;
+	for (const Live &live : V.live)
+		if (live.pose.place == place) out.push_back({ live.actor->id, P(live.pose.tile) });
+	for (const SwapLive &s : V.swaps)
+		if (s.shown >= 0 && s.swap->spots[s.shown].place == place) out.push_back({ s.swap->id, P(s.swap->spots[s.shown].tile) });
+	return out;
+}
+
+void VillageSetHover(const std::string &id)
+{
+	V.hoverId = id;
+}
+
+const char *VillageFolkName(const std::string &id)
+{
+	// The names of the game (towners.cpp), and ours in the same manner.
+	if (id == "gillian") return N_("Gillian the Barmaid");
+	if (id == "ogden") return N_("Ogden the Tavern owner");
+	if (id == "griswold") return N_("Griswold the Blacksmith");
+	if (id == "pepin") return N_("Pepin the Healer");
+	if (id == "farnham") return N_("Farnham the Drunk");
+	if (id == "cain") return N_("Cain the Elder");
+	if (id == "wirt") return N_("Wirt the Peg-legged boy");
+	if (id == "adria") return N_("Adria the Witch");
+	if (const Folk *folk = FindFolk(id)) return folk->title;
+	return nullptr;
 }
 
 bool VillageOccupies(const char *place, Point tile)
@@ -704,19 +741,31 @@ bool VillageTalkInInterior(const char *place, Point hero, int range)
 			nearest = nullptr;
 		}
 	}
-	if (nearSwap != nullptr) {
-		MyPlayer->_pdir = GetDirection(hero, P(nearSwap->swap->spots[nearSwap->shown].tile));
-		V.talkingId = nearSwap->swap->id;
-		const TalkID talk = TalkOf(nearSwap->swap->talk);
+	if (nearSwap != nullptr) return VillageTalkTo(place, nearSwap->swap->id, hero);
+	if (nearest == nullptr) return false;
+	return VillageTalkTo(place, nearest->actor->id, hero);
+}
+
+bool VillageTalkTo(const char *place, const std::string &id, Point hero)
+{
+	if (!V.ok || MyPlayer == nullptr) return false;
+	for (const SwapLive &s : V.swaps) {
+		if (s.swap->id != id || s.shown < 0 || s.swap->spots[s.shown].place != place) continue;
+		MyPlayer->_pdir = GetDirection(hero, P(s.swap->spots[s.shown].tile));
+		V.talkingId = id;
+		const TalkID talk = TalkOf(s.swap->talk);
 		if (talk != TalkID::None) StartStore(talk);
 		return true;
 	}
-	if (nearest == nullptr) return false;
-	MyPlayer->_pdir = GetDirection(hero, P(nearest->pose.tile));
-	V.talkingId = nearest->actor->id;
-	if (nearest->talk != TalkID::None) StartStore(nearest->talk);
-	else RetroFolkOpen(nearest->actor->id);
-	return true;
+	for (const Live &live : V.live) {
+		if (live.actor->id != id || live.pose.place != place) continue;
+		MyPlayer->_pdir = GetDirection(hero, P(live.pose.tile));
+		V.talkingId = id;
+		if (live.talk != TalkID::None) StartStore(live.talk);
+		else RetroFolkOpen(id);
+		return true;
+	}
+	return false;
 }
 
 bool VillageOwnerAtDoor(const char *interior, Point door)

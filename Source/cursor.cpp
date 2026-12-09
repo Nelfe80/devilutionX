@@ -36,6 +36,9 @@
 #include "utils/sdl_bilinear_scale.hpp"
 #include "utils/surface_to_clx.hpp"
 #include "utils/utf8.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 namespace {
@@ -776,6 +779,9 @@ void CheckCursMove()
 
 	pcurstemp = pcursmonst;
 	pcursmonst = -1;
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenClearFolkHover();
+#endif
 	ObjectUnderCursor = nullptr;
 	pcursitem = -1;
 	if (pcursinvitem != -1) {
@@ -824,6 +830,13 @@ void CheckCursMove()
 		return;
 	}
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a person of an interior under the cursor, like a townsperson of the game.
+	if (RetroHavenHoverFolkAt(currentTile)) {
+		cursPosition = currentTile;
+		return;
+	}
+#endif
 	if (TrySelectPixelBased(currentTile))
 		return;
 
