@@ -2070,7 +2070,9 @@ int RetroHavenLightFloor()
 bool RetroHavenEdgeBlocks(Point from, Point to)
 {
 	// A townsperson of the living village stands on the tile (in the town, the Towners of dMonster block).
-	if (H.active && setlevel && from != to && VillageOccupies(CurrentPlace(), to)) return true;
+	// A hero shut in steps through them (user, 10/12: nobody jumps to free him).
+	if (H.active && setlevel && from != to && VillageOccupies(CurrentPlace(), to)
+	    && !(MyPlayer != nullptr && from == MyPlayer->position.tile && VillageHeroBoxed())) return true;
 	if (!EdgesActive) return false;
 	const int dx = to.x - from.x, dy = to.y - from.y;
 	if (std::abs(dx) > 1 || std::abs(dy) > 1) return false;
