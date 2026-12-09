@@ -98,6 +98,9 @@ bool RetroHavenClickFolk();                   // left click on the person under 
 bool RetroHavenWalkingToTalk();               // the hero walks to a person to talk to it (the gamepad lets him)
 // A value of haven\player.ini ("key=value"), empty when missing (state of the hero kept by the API).
 std::string RetroHavenIniValue(const std::string &key);
+// The facts of the haven for the API (CONTRAT_ETAT_HAVRE.md 4.1): haven\state.out.json, the WHOLE set of keys
+// the haven owns, rewritten atomically at each change: {"t": <ms epoch>, "keys": {...}}.
+void RetroHavenWriteState(const std::string &keysJson);
 // Renderer, interior decor of the layout (generic: any interior level built
 // from a layout). A void tile (megatile listed in "void", or outside the map)
 // is drawn black and holds nothing: the outside of the room never shows. The

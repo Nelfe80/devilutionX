@@ -533,19 +533,36 @@ void ReadTremain()
 	    + ", lines said " + said + ".");
 }
 
-// Provisional event of the state (until the API contract): one line of the journal.
+// The keys the haven owns (CONTRAT_ETAT_HAVRE.md 3), written whole to haven\state.out.json at each
+// change (the API merges them, monotonic) ; the journal line is a diagnostic only.
 void EmitState(const std::string &key, const std::string &value)
 {
 	RetroCoreLogInfo("Haven: state " + key + "=" + value);
+	std::vector<int> quest;
+	for (const int s : Tremain.said)
+		if (s == 1 || s == 3 || s == 4 || s == 5 || s == 7) quest.push_back(s);
+	std::sort(quest.begin(), quest.end());
+	quest.erase(std::unique(quest.begin(), quest.end()), quest.end());
+	std::string said;
+	for (const int s : quest) said += (said.empty() ? "" : ",") + std::to_string(s);
+	std::string json = "{";
+	auto add = [&json](const char *k, const std::string &v) {
+		if (json.size() > 1) json += ",";
+		json += std::string("\"") + k + "\":\"" + v + "\"";
+	};
+	if (Tremain.dead) add("tremain", "mort");
+	if (!said.empty()) add("tremain.dites", said);
+	if (Tremain.lightforgeGiven) add("lightforge", "donnee");
+	if (Tremain.dead) add("state.cathedral", "apres_tremain");
+	json += "}";
+	RetroHavenWriteState(json);
 }
 
 void TremainSay(int k)
 {
 	if (!Tremain.Said(k)) {
 		Tremain.said.push_back(k);
-		std::string list;
-		for (const int s : Tremain.said) list += (list.empty() ? "" : ",") + std::to_string(s);
-		EmitState("tremain.dites", list);
+		if (k == 1 || k == 3 || k == 4 || k == 5 || k == 7) EmitState("tremain.dites", std::to_string(k));
 	}
 	Tremain.saidThisVisit.push_back(k);
 	RetroCoreLogInfo("Village: tremain says line " + std::to_string(k) + ".");
@@ -1023,7 +1040,7 @@ void RetroFolkQuest(int action)
 			TremainSay(7);
 			Tremain.dead = true;
 			EmitState("tremain", "mort");
-			EmitState("shadowfang", "rendue"); // the sword back to the hero: lot 10b
+			RetroCoreLogInfo("Haven: shadowfang back to the hero (lot 10b)."); // not a key of the contract
 		} else if (Tremain.fleshdoomDead) TremainSay(6);
 		else TremainSay(5);
 	}
