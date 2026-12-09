@@ -1,0 +1,632 @@
+// NelfePlay haven: the living village in the game. Modified from upstream DevilutionX: see docs/NELFEPLAY.md.
+#include "platform/libretro/retro_village.h"
+
+#include "platform/libretro/retro_frontend.h"
+#include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_village_core.h"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <optional>
+#include <vector>
+
+#include "diablo.h"
+#include "diablo_msg.hpp"
+#include "engine.h"
+#include "engine/assets.hpp"
+#include "engine/load_cel.hpp"
+#include "engine/load_file.hpp"
+#include "engine/palette.h"
+#include "engine/render/clx_render.hpp"
+#include "levels/gendung.h"
+#include "minitext.h"
+#include "player.h"
+#include "stores.h"
+#include "towners.h"
+#include "utils/language.h"
+#include "utils/ui_fwd.h"
+
+namespace devilution {
+namespace {
+
+constexpr const char *VillageAsset = "nelfeplay\\village.json";
+constexpr int64_t SnapMs = 10 * 60 * 1000; // farther behind than this: back on the common day
+
+struct Live {
+	const village::Actor *actor = nullptr;
+	std::vector<village::Segment> day;
+	int64_t eff = -1;   // ms since the anchor where the actor is (the common day minus its lag)
+	village::Pose pose;
+	int towner = -1;    // its Towners entry in the town, -1: none
+	TalkID talk = TalkID::None;
+	bool talking = false;
+	int faceHero = -1;  // facing while it talks
+	std::optional<OwnedClxSpriteList> idle;
+	std::optional<OwnedClxSpriteSheet> walk;
+	bool spritesTried = false;
+	int line = 0;       // next line of a person without a store menu
+	// What the journal said last (place, waiting for the hero, talking).
+	std::string loggedPlace = "?";
+	bool loggedWait = false, loggedTalk = false;
+};
+
+struct SwapLive {
+	const village::Swap *swap = nullptr;
+	int shown = -1; // spot where the person is drawn
+	std::optional<OwnedClxSpriteList> idle; // drawn in an interior
+	bool spritesTried = false;
+};
+
+struct VillageState {
+	bool read = false;
+	bool ok = false;
+	village::Village data;
+	std::vector<Live> live;
+	std::vector<SwapLive> swaps;
+	std::string date;
+	int64_t last = -1;  // ms since the anchor at the previous update
+	// Clock: forced hour and speed for the test benches.
+	bool clockSet = false;
+	int64_t realStart = 0, virtualStart = 0;
+	int speed = 1;
+	std::string talkingId;
+	uint32_t talkUntil = 0;
+	// Day light of the town: the palette of the file (night) and the level laid on it.
+	std::array<SDL_Color, 256> townNight {};
+	bool townNightRead = false;
+	int dayLevel = -1;  // 0 night .. 64 day
+	int lastSecondsOfDay = 0;
+	uint8_t warm = 0;   // palette index of the warm light
+};
+VillageState V;
+
+int64_t RealUnixMs()
+{
+	using namespace std::chrono;
+	return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
+
+// UTC ms of the village clock. NELFEPLAY_VILLAGE_HEURE=HH:MM[:SS] sets the
+// hour of Paris at the start (the day stays today), NELFEPLAY_VILLAGE_VITESSE=n
+// runs it n times faster (benches only).
+int64_t VillageUnixMs()
+{
+	if (!V.clockSet) {
+		V.clockSet = true;
+		V.realStart = RealUnixMs();
+		V.virtualStart = V.realStart;
+		if (const char *text = std::getenv("NELFEPLAY_VILLAGE_HEURE"); text != nullptr && *text != '\0') {
+			int h = 0, m = 0, s = 0;
+			if (std::sscanf(text, "%d:%d:%d", &h, &m, &s) >= 2 && h >= 0 && h < 24 && m >= 0 && m < 60) {
+				const village::Clock now = village::ParisClock(V.realStart / 1000);
+				const int64_t delta = static_cast<int64_t>(h * 3600 + m * 60 + s) - now.secondsOfDay;
+				V.virtualStart = V.realStart - V.realStart % 1000 + delta * 1000;
+				RetroCoreLogInfo(std::string("Village: clock forced to ") + text + " (Paris).");
+			}
+		}
+		if (const char *text = std::getenv("NELFEPLAY_VILLAGE_VITESSE"); text != nullptr && *text != '\0') {
+			V.speed = std::clamp(std::atoi(text), 1, 600);
+			RetroCoreLogInfo("Village: clock speed x" + std::to_string(V.speed) + ".");
+		}
+	}
+	return V.virtualStart + (RealUnixMs() - V.realStart) * V.speed;
+}
+
+TalkID TalkOf(const std::string &text)
+{
+	if (text == "barmaid") return TalkID::Barmaid;
+	if (text == "smith") return TalkID::Smith;
+	if (text == "tavern") return TalkID::Tavern;
+	if (text == "healer") return TalkID::Healer;
+	if (text == "witch") return TalkID::Witch;
+	return TalkID::None;
+}
+
+int TownerOf(const std::string &id)
+{
+	_talker_id type;
+	if (id == "gillian") type = TOWN_BMAID;
+	else if (id == "ogden") type = TOWN_TAVERN;
+	else if (id == "griswold") type = TOWN_SMITH;
+	else return -1;
+	const Towner *towner = GetTowner(type);
+	return towner != nullptr ? static_cast<int>(towner - Towners) : -1;
+}
+
+void Read()
+{
+	V.read = true;
+	try {
+		if (!FindAsset(VillageAsset).ok()) {
+			RetroCoreLogInfo("Village: no village.json, the townspeople stay in their places.");
+			return;
+		}
+		size_t size = 0;
+		auto data = LoadFileInMem<char>(VillageAsset, &size);
+		std::string error;
+		if (!village::ParseVillage(std::string(data.get(), size), V.data, error)) {
+			RetroCoreLogInfo("Village: village.json refused: " + error);
+			return;
+		}
+	} catch (const std::exception &e) {
+		RetroCoreLogInfo(std::string("Village: village.json unreadable: ") + e.what());
+		return;
+	}
+	for (const village::Actor &actor : V.data.actors) {
+		Live live;
+		live.actor = &actor;
+		live.talk = TalkOf(actor.talk);
+		V.live.push_back(std::move(live));
+	}
+	for (const village::Swap &swap : V.data.swaps) {
+		SwapLive live;
+		live.swap = &swap;
+		V.swaps.push_back(std::move(live));
+	}
+	V.ok = true;
+	RetroCoreLogInfo("Village: " + std::to_string(V.live.size()) + " townspeople, " + std::to_string(V.swaps.size()) + " out of sight.");
+}
+
+void LoadSprites(Live &live)
+{
+	if (live.spritesTried || HeadlessMode) return;
+	live.spritesTried = true;
+	try {
+		if (!live.actor->idle.empty()) live.idle = LoadCel(live.actor->idle.c_str(), 96);
+		if (!live.actor->walk.empty()) live.walk = LoadCelSheet(live.actor->walk.c_str(), 96);
+	} catch (const std::exception &e) {
+		RetroCoreLogInfo("Village: sprites of " + live.actor->id + " not loaded: " + e.what());
+	}
+}
+
+// The day changes at the anchor: every actor back on the common day.
+void Rebuild(const std::string &date)
+{
+	V.date = date;
+	for (Live &live : V.live) {
+		std::string error;
+		live.day = village::BuildDay(V.data, *live.actor, date, &error);
+		if (live.day.empty()) RetroCoreLogInfo("Village: day refused: " + error);
+		live.eff = -1;
+	}
+	RetroCoreLogInfo("Village: day of " + date + ".");
+}
+
+bool HeroIn(const char *place, Point tile, const char *heroPlace)
+{
+	if (MyPlayer == nullptr || std::strcmp(place, heroPlace) != 0) return false;
+	return MyPlayer->position.tile == tile || MyPlayer->position.future == tile;
+}
+
+Point P(const village::Tile &t) { return { t.x, t.y }; }
+
+int TileDistance(Point a, Point b) { return std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)); }
+
+// Wants to stop where it is: it talks with the hero, or the hero walks to it to talk.
+bool WantsStop(const Live &live)
+{
+	if (live.talking) return true;
+	return live.towner >= 0 && MyPlayer != nullptr && MyPlayer->destAction == ACTION_TALK && MyPlayer->destParam1 == live.towner;
+}
+
+void Advance(Live &live, int64_t now, int64_t dt, const char *heroPlace)
+{
+	if (live.day.empty()) return;
+	const int walkMs = V.data.walkMs;
+	if (live.eff < 0 || now - live.eff > SnapMs || live.eff > now) live.eff = now;
+	int64_t eff = live.eff;
+	village::Pose here;
+	village::PoseAt(V.data, *live.actor, live.day, eff, here);
+	if (WantsStop(live)) {
+		// The first safe moment: the end of the step in progress.
+		if (here.walking) eff = std::min(eff + dt, eff - here.progressMs + walkMs - 1);
+	} else {
+		int64_t next = std::min(eff + dt, now);
+		village::Pose ahead;
+		village::PoseAt(V.data, *live.actor, live.day, next, ahead);
+		// The tile it would step into holds the hero: it waits at the end of its step.
+		// Coming through a door onto the tile where the hero stands counts too: it waits behind the door.
+		const bool entering = here.place.empty() || here.place != ahead.place;
+		const bool blocked = ahead.walking && ((ahead.tile != here.tile && HeroIn(ahead.place.c_str(), P(ahead.tile), heroPlace))
+		                                          || (entering && HeroIn(ahead.place.c_str(), P(ahead.from), heroPlace)));
+		if (blocked) {
+			if (here.walking) next = std::min(next, eff - here.progressMs + walkMs - 1);
+			else next = eff;
+		}
+		if (dt > 0 && blocked != live.loggedWait) {
+			live.loggedWait = blocked;
+			if (blocked) RetroCoreLogInfo("Village: " + live.actor->id + " waits for the hero at " + std::to_string(ahead.tile.x) + "," + std::to_string(ahead.tile.y) + ".");
+		}
+		eff = next;
+		// Late at a stop: the stop is shortened (it stands still, nothing shows).
+		village::Pose at;
+		village::PoseAt(V.data, *live.actor, live.day, eff, at);
+		if (!at.walking && !at.place.empty() && eff < now) eff += std::min(now - eff, std::max<int64_t>(0, at.segmentEnd - 1000 - eff));
+	}
+	live.eff = eff;
+	village::PoseAt(V.data, *live.actor, live.day, eff, live.pose);
+	if (live.pose.place != live.loggedPlace) {
+		live.loggedPlace = live.pose.place;
+		RetroCoreLogInfo("Village: " + live.actor->id + (live.pose.place.empty() ? std::string(" passes a door") : " in " + live.pose.place + " " + std::to_string(live.pose.tile.x) + "," + std::to_string(live.pose.tile.y))
+		    + " (lag " + std::to_string((now - eff) / 1000) + " s).");
+	}
+	if (live.talking != live.loggedTalk) {
+		live.loggedTalk = live.talking;
+		RetroCoreLogInfo("Village: " + live.actor->id + (live.talking ? " stops to talk" : " goes on") + " at " + std::to_string(live.pose.tile.x) + "," + std::to_string(live.pose.tile.y)
+		    + " (lag " + std::to_string((now - eff) / 1000) + " s).");
+	}
+}
+
+// A Towners entry moved to a tile of the town (or out of the map).
+void PlaceTowner(int index, bool shown, Point want)
+{
+	Towner &towner = Towners[index];
+	const int mark = index + 1;
+	if (!shown) want = { 0, 0 };
+	if (towner.position == want) return;
+	if (InDungeonBounds(towner.position) && dMonster[towner.position.x][towner.position.y] == mark)
+		dMonster[towner.position.x][towner.position.y] = 0;
+	if (shown && InDungeonBounds(want) && dMonster[want.x][want.y] == 0) {
+		dMonster[want.x][want.y] = mark;
+		towner.position = want;
+	} else {
+		towner.position = { 0, 0 };
+	}
+}
+
+// Its Towners entry follows it in the town; away, it leaves the map.
+void SyncTowner(const Live &live)
+{
+	if (live.towner >= 0) PlaceTowner(live.towner, live.pose.place == "town", P(live.pose.tile));
+}
+
+// A tile of the town the local hero may see (screen and a margin for tall sprites).
+bool SeenInTown(Point tile, bool inTown)
+{
+	if (!inTown) return false;
+	const int dx = tile.x - ViewPosition.x, dy = tile.y - ViewPosition.y;
+	const int sx = (dx - dy) * 32, sy = (dx + dy) * 16;
+	return std::abs(sx) <= gnScreenWidth / 2 + 96 && sy >= -static_cast<int>(gnViewportHeight) / 2 - 160 && sy <= gnViewportHeight / 2 + 96;
+}
+
+int SwapTowner(const std::string &id)
+{
+	_talker_id type;
+	if (id == "wirt") type = TOWN_PEGBOY;
+	else if (id == "pepin") type = TOWN_HEALER;
+	else if (id == "farnham") type = TOWN_DRUNK;
+	else return -1;
+	const Towner *towner = GetTowner(type);
+	return towner != nullptr ? static_cast<int>(towner - Towners) : -1;
+}
+
+bool SpotSeen(const village::SwapSpot &spot, const char *heroPlace, bool inTown)
+{
+	if (spot.place == "town") return SeenInTown(P(spot.tile), inTown);
+	return spot.place == heroPlace;
+}
+
+void UpdateSwaps(int secondsOfDay, const char *heroPlace, bool inTown)
+{
+	for (SwapLive &s : V.swaps) {
+		const int want = village::SwapSpotAt(*s.swap, secondsOfDay);
+		if (want < 0) continue;
+		if (s.shown < 0) s.shown = want;
+		if (want != s.shown && V.talkingId != s.swap->id && !SpotSeen(s.swap->spots[s.shown], heroPlace, inTown)
+		    && !SpotSeen(s.swap->spots[want], heroPlace, inTown)) {
+			RetroCoreLogInfo("Village: " + s.swap->id + " goes to the " + s.swap->spots[want].name + " (" + s.swap->spots[want].place + ").");
+			s.shown = want;
+		}
+		const village::SwapSpot &spot = s.swap->spots[s.shown];
+		if (inTown) {
+			const int index = SwapTowner(s.swap->id);
+			if (index >= 0) PlaceTowner(index, spot.place == "town", P(spot.tile));
+		} else if (spot.place == heroPlace && !s.spritesTried && !HeadlessMode) {
+			s.spritesTried = true;
+			try {
+				s.idle = LoadCel(s.swap->idle.c_str(), 96);
+			} catch (const std::exception &e) {
+				RetroCoreLogInfo("Village: sprite of " + s.swap->id + " not loaded: " + e.what());
+			}
+		}
+	}
+}
+
+Displacement Slide(const village::Pose &pose)
+{
+	if (!pose.walking) return { 0, 0 };
+	const int dx = pose.tile.x - pose.from.x, dy = pose.tile.y - pose.from.y;
+	const int left = V.data.walkMs - pose.progressMs;
+	return { -(dx - dy) * 32 * left / V.data.walkMs, -(dx + dy) * 16 * left / V.data.walkMs };
+}
+
+std::optional<ClxSprite> PoseSprite(const Live &live, bool idleNative)
+{
+	const village::Pose &pose = live.pose;
+	const int dir = live.talking && live.faceHero >= 0 ? live.faceHero : pose.dir;
+	if (live.walk && dir >= 0) {
+		const ClxSpriteList list = (*live.walk)[static_cast<size_t>(dir)];
+		uint32_t frame = 0;
+		if (pose.walking && !live.talking) frame = static_cast<uint32_t>(pose.progressMs) * list.numSprites() / static_cast<uint32_t>(V.data.walkMs);
+		return list[std::min(frame, list.numSprites() - 1)];
+	}
+	if (idleNative || !live.idle) return std::nullopt;
+	const ClxSpriteList list = *live.idle;
+	const uint32_t count = std::max<uint32_t>(1, list.numSprites());
+	const uint32_t step = (SDL_GetTicks() / 150U) % (2 * count);
+	return list[step < count ? step : 2 * count - 1 - step];
+}
+
+Displacement DataOffset(const Live &live)
+{
+	if (live.pose.walking) return { 0, 0 };
+	for (const village::Offset &o : live.actor->offsets)
+		if (o.place == live.pose.place && o.tile == live.pose.tile) return { o.dx, o.dy };
+	return { 0, 0 };
+}
+
+const char *Lines(const std::string &id, int index)
+{
+	if (id == "garda") {
+		static const char *const Garda[] = {
+			N_("Garda: The stew has been on the fire since dawn."),
+			N_("Garda: Ogden counts the barrels. I count the bowls."),
+			N_("Garda: Mind the floor, I have just scrubbed it."),
+			N_("Garda: Gillian works too hard. Somebody has to feed her."),
+		};
+		return Garda[index % 4];
+	}
+	return nullptr;
+}
+
+// Day light of the town from the hour of Paris, 0 (night, the native town) to
+// 64 (day): night until 06:00, dawn until 07:30, day until 18:30, dusk until 20:00.
+int DayLevel(int s)
+{
+	constexpr int DawnFrom = 6 * 3600, DawnTo = 7 * 3600 + 1800, DuskFrom = 18 * 3600 + 1800, DuskTo = 20 * 3600;
+	auto ramp = [](int x, int a, int b) {
+		const int t = (x - a) * 64 / (b - a);
+		return t * t * (3 * 64 - 2 * t) / (64 * 64); // smoothstep on 0..64
+	};
+	if (s < DawnFrom || s >= DuskTo) return 0;
+	if (s < DawnTo) return ramp(s, DawnFrom, DawnTo);
+	if (s < DuskFrom) return 64;
+	return 64 - ramp(s, DuskFrom, DuskTo);
+}
+
+SDL_Color DayColor(const SDL_Color &c, int level)
+{
+	// Brighter and warmer by day (the night is the town as Diablo draws it).
+	auto mix = [level](int v, int day) { return static_cast<Uint8>(v + (std::min(255, day) - v) * level / 64); };
+	SDL_Color out = c;
+	out.r = mix(c.r, c.r * 140 / 100 + 18);
+	out.g = mix(c.g, c.g * 130 / 100 + 12);
+	out.b = mix(c.b, c.b * 108 / 100 + 6);
+	return out;
+}
+
+void LayDayLight(int level, bool show)
+{
+	V.dayLevel = level;
+	for (int i = 1; i < 256; ++i) orig_palette[i] = DayColor(V.townNight[i], level);
+	if (!show) return;
+	ApplyGamma(logical_palette, orig_palette, 256);
+	system_palette = logical_palette;
+	palette_update();
+}
+
+int SecondsOfDayNow()
+{
+	return village::ParisClock(VillageUnixMs() / 1000).secondsOfDay;
+}
+
+} // namespace
+
+bool VillageActive() { return V.ok; }
+
+void VillageTownPalette()
+{
+	if (!RetroHavenActive() || HeadlessMode) return;
+	if (!V.read) Read();
+	if (!V.ok) return;
+	V.townNight = orig_palette;
+	V.townNightRead = true;
+	// The warm light: the colour of the palette nearest to a lantern.
+	int best = 1 << 30;
+	for (int i = 1; i < 255; ++i) {
+		const SDL_Color &c = orig_palette[i];
+		const int d = (c.r - 235) * (c.r - 235) + (c.g - 150) * (c.g - 150) + (c.b - 55) * (c.b - 55);
+		if (d < best) {
+			best = d;
+			V.warm = static_cast<uint8_t>(i);
+		}
+	}
+	LayDayLight(DayLevel(SecondsOfDayNow()), false);
+	RetroCoreLogInfo("Village: town light " + std::to_string(V.dayLevel) + "/64.");
+}
+
+void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget)
+{
+	if (!V.ok || leveltype != DTYPE_TOWN || setlevel || V.warm == 0) return;
+	const int night = 64 - std::max(0, V.dayLevel);
+	if (night <= 0) return;
+	struct Pool {
+		Point tile;
+		int strength; // 0..64
+	};
+	std::vector<Pool> pools;
+	pools.push_back({ { 54, 63 }, 64 }); // lantern at the door of the tavern
+	auto inside = [](const char *id, const char *place) {
+		for (const Live &live : V.live)
+			if (live.actor->id == id && live.pose.place == place) return true;
+		for (const SwapLive &s : V.swaps)
+			if (s.swap->id == id && s.shown >= 0 && s.swap->spots[s.shown].place == place) return true;
+		return false;
+	};
+	if (inside("gillian", "gillian")) pools.push_back({ { 44, 66 }, 48 });
+	if (inside("griswold", "forge")) pools.push_back({ { 65, 65 }, 48 });
+	if (inside("pepin", "healer")) pools.push_back({ { 57, 80 }, 48 });
+	static constexpr uint8_t Bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+	constexpr int Rx = 80, Ry = 40;
+	for (const Pool &pool : pools) {
+		const int dx = pool.tile.x - firstTile.x, dy = pool.tile.y - firstTile.y;
+		const Point center = firstTarget + Displacement { (dx - dy) * 32 + 32, (dx + dy) * 16 - 16 };
+		const int strength = pool.strength * night / 64;
+		for (int y = std::max(0, center.y - Ry); y < std::min(out.h(), center.y + Ry); ++y) {
+			for (int x = std::max(0, center.x - Rx); x < std::min(out.w(), center.x + Rx); ++x) {
+				const int ex = (x - center.x) * 64 / Rx, ey = (y - center.y) * 64 / Ry;
+				const int q = ex * ex + ey * ey; // 0 .. 4096 inside
+				if (q >= 4096) continue;
+				// Density of the warm pixels: up to 3/4 at the centre, none at the edge.
+				const int density = (4096 - q) * strength * 12 / (4096 * 64); // 0..12 of 16
+				if (density <= Bayer[y & 3][x & 3]) continue;
+				uint8_t *p = out.at(x, y);
+				*p = paletteTransparencyLookup[*p][V.warm];
+			}
+		}
+	}
+}
+
+void VillageUpdate(const char *place)
+{
+	if (!V.read) Read();
+	if (!V.ok) return;
+	const int64_t unixMs = VillageUnixMs();
+	const village::Clock clock = village::ParisClock(unixMs / 1000);
+	const std::string date = village::AnchorDate(clock, V.data.anchorS);
+	if (date != V.date) Rebuild(date);
+	const int64_t now = village::MsSinceAnchor(clock, static_cast<int>(unixMs % 1000), V.data.anchorS);
+	const int64_t dt = V.last >= 0 && now >= V.last ? std::min<int64_t>(now - V.last, 1000) : 0;
+	V.last = now;
+	const bool inTown = std::strcmp(place, "town") == 0;
+	const bool menu = stextflag != TalkID::None || qtextflag || SDL_GetTicks() < V.talkUntil;
+	if (!menu) V.talkingId.clear();
+	// A store or a quest text opened in the town: the nearest townsperson talks.
+	if (menu && V.talkingId.empty() && inTown && MyPlayer != nullptr) {
+		int best = 3;
+		for (Live &live : V.live) {
+			if (live.pose.place != "town") continue;
+			const int distance = TileDistance(MyPlayer->position.tile, P(live.pose.tile));
+			if (distance < best) {
+				best = distance;
+				V.talkingId = live.actor->id;
+			}
+		}
+	}
+	UpdateSwaps(clock.secondsOfDay, place, inTown);
+	// The light of the town follows the hour (a step of 1/64 at most every frame).
+	if (inTown && V.townNightRead && !HeadlessMode) {
+		const int level = DayLevel(clock.secondsOfDay);
+		if (level != V.dayLevel) LayDayLight(level, true);
+	}
+	for (Live &live : V.live) {
+		live.towner = inTown ? TownerOf(live.actor->id) : -1;
+		live.talking = !V.talkingId.empty() && V.talkingId == live.actor->id;
+		Advance(live, now, dt, place);
+		if (live.talking && MyPlayer != nullptr) live.faceHero = village::DirectionOf(MyPlayer->position.tile.x - live.pose.tile.x, MyPlayer->position.tile.y - live.pose.tile.y);
+		if (live.pose.place == place && !live.spritesTried) LoadSprites(live);
+		if (inTown) SyncTowner(live);
+	}
+}
+
+bool VillageTownerSprite(int towner, ClxSprite &sprite, Displacement &offset)
+{
+	if (!V.ok) return false;
+	for (const Live &live : V.live) {
+		if (live.towner != towner || live.pose.place != "town") continue;
+		const std::optional<ClxSprite> chosen = PoseSprite(live, true);
+		if (!chosen) return false;
+		sprite = *chosen;
+		offset = Displacement { -CalculateWidth2(96), 0 } + Slide(live.pose);
+		return true;
+	}
+	return false;
+}
+
+void VillageDrawInterior(const Surface &out, const char *place, Point tile, Point target)
+{
+	if (!V.ok) return;
+	for (const Live &live : V.live) {
+		if (live.pose.place != place || P(live.pose.tile) != tile) continue;
+		const std::optional<ClxSprite> sprite = PoseSprite(live, false);
+		if (!sprite) continue;
+		ClxDrawLight(out, target + Displacement { -CalculateWidth2(96), 0 } + Slide(live.pose) + DataOffset(live), *sprite);
+	}
+	for (const SwapLive &s : V.swaps) {
+		if (s.shown < 0 || !s.idle) continue;
+		const village::SwapSpot &spot = s.swap->spots[s.shown];
+		if (spot.place != place || P(spot.tile) != tile) continue;
+		const ClxSpriteList list = *s.idle;
+		const uint32_t count = std::max<uint32_t>(1, list.numSprites());
+		const uint32_t step = (SDL_GetTicks() / 150U) % (2 * count);
+		ClxDrawLight(out, target + Displacement { -CalculateWidth2(96), 0 }, list[step < count ? step : 2 * count - 1 - step]);
+	}
+}
+
+bool VillageOccupies(const char *place, Point tile)
+{
+	if (!V.ok) return false;
+	for (const Live &live : V.live)
+		if (live.pose.place == place && (P(live.pose.tile) == tile || (live.pose.walking && P(live.pose.from) == tile))) return true;
+	for (const SwapLive &s : V.swaps)
+		if (s.shown >= 0 && s.swap->spots[s.shown].place == place && P(s.swap->spots[s.shown].tile) == tile) return true;
+	return false;
+}
+
+bool VillageTalkInInterior(const char *place, Point hero, int range)
+{
+	if (!V.ok) return false;
+	Live *nearest = nullptr;
+	int best = range + 1;
+	for (Live &live : V.live) {
+		if (live.pose.place != place) continue;
+		const int distance = TileDistance(hero, P(live.pose.tile));
+		if (distance < best) {
+			best = distance;
+			nearest = &live;
+		}
+	}
+	const SwapLive *nearSwap = nullptr;
+	for (const SwapLive &s : V.swaps) {
+		if (s.shown < 0 || s.swap->spots[s.shown].place != place) continue;
+		const int distance = TileDistance(hero, P(s.swap->spots[s.shown].tile));
+		if (distance < best) {
+			best = distance;
+			nearSwap = &s;
+			nearest = nullptr;
+		}
+	}
+	if (nearSwap != nullptr) {
+		MyPlayer->_pdir = GetDirection(hero, P(nearSwap->swap->spots[nearSwap->shown].tile));
+		V.talkingId = nearSwap->swap->id;
+		const TalkID talk = nearSwap->swap->talk == "drunk" ? TalkID::Drunk : nearSwap->swap->talk == "boy" ? TalkID::Boy : TalkOf(nearSwap->swap->talk);
+		if (talk != TalkID::None) StartStore(talk);
+		return true;
+	}
+	if (nearest == nullptr) return false;
+	MyPlayer->_pdir = GetDirection(hero, P(nearest->pose.tile));
+	V.talkingId = nearest->actor->id;
+	if (nearest->talk != TalkID::None) {
+		StartStore(nearest->talk);
+	} else if (const char *line = Lines(nearest->actor->id, nearest->line++)) {
+		InitDiabloMsg(_(line));
+		V.talkUntil = SDL_GetTicks() + 4000;
+	}
+	return true;
+}
+
+bool VillageReplacesFolk(const std::string &id)
+{
+	if (!V.read) Read();
+	if (!V.ok) return false;
+	for (const Live &live : V.live)
+		if (live.actor->id == id) return true;
+	for (const SwapLive &s : V.swaps)
+		if (s.swap->id == id) return true;
+	return false;
+}
+
+} // namespace devilution

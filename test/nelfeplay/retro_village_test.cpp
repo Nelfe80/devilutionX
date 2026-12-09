@@ -59,6 +59,14 @@ void TestDay(const char *villagePath, const char *expectedPath)
 	std::string error;
 	Check(ParseVillage(text.str(), village, error), "parse village: " + error);
 	if (village.actors.empty()) return;
+	for (const Swap &swap : village.swaps) {
+		if (swap.id == "wirt")
+			Check(SwapSpotAt(swap, 7 * 3600 + 600) == 0 && SwapSpotAt(swap, 7 * 3600 + 45 * 60) == 1 && SwapSpotAt(swap, 3 * 3600) == 0,
+			    "hours of wirt (fountain at 07:10, cross at 07:45, fountain at night)");
+		if (swap.id == "pepin")
+			Check(SwapSpotAt(swap, 12 * 3600) == 0 && SwapSpotAt(swap, 23 * 3600) == 1 && SwapSpotAt(swap, 3 * 3600) == 1 && swap.spots[1].place == "healer",
+			    "hours of pepin (outside by day, at home at night)");
+	}
 	std::ifstream expected(expectedPath);
 	std::string line, date;
 	std::getline(expected, line);

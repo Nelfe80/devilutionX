@@ -4,6 +4,7 @@
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_party.h"
 #include "platform/libretro/retro_party_codec.h"
+#include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_json.hpp"
 
 #include <algorithm>
@@ -617,6 +618,8 @@ void LoadTavernFolk(const FolkList &folk)
 	for (const auto &f : folk) {
 		TavernNpc npc;
 		if (!NpcKind(f.id, npc)) continue;
+		// A person the living village moves is drawn by the village, never twice.
+		if (VillageReplacesFolk(f.id)) continue;
 		npc.tile = f.tile;
 		npc.offset = f.offset;
 		try {
@@ -1205,6 +1208,7 @@ void RetroHavenUpdate()
 		UpdateSeat(now);
 		UpdateViewLight(now);
 	}
+	VillageUpdate(H.place.c_str());
 	// A door held by a talk opens again once the hero has stepped off it.
 	if (H.doorHold.x >= 0 && MyPlayer->position.tile != H.doorHold) H.doorHold = { -1, -1 };
 	if (!H.inGame) {
@@ -1332,7 +1336,10 @@ bool RetroHavenPortal(int dungeonLevel, Point stepBack)
 void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBufferPosition)
 {
 	const char *place = CurrentPlace();
-	if (Here() != nullptr) DrawTavernFolk(out, tilePosition, targetBufferPosition);
+	if (Here() != nullptr) {
+		DrawTavernFolk(out, tilePosition, targetBufferPosition);
+		VillageDrawInterior(out, place, tilePosition, targetBufferPosition);
+	}
 	if (!H.active || H.ghosts.empty() || *place == '\0') return;
 	const uint32_t now = SDL_GetTicks();
 	for (const Ghost &ghost : H.ghosts) {
@@ -1874,6 +1881,8 @@ int RetroHavenLightFloor()
 
 bool RetroHavenEdgeBlocks(Point from, Point to)
 {
+	// A townsperson of the living village stands on the tile (in the town, the Towners of dMonster block).
+	if (H.active && setlevel && from != to && VillageOccupies(CurrentPlace(), to)) return true;
 	if (!EdgesActive) return false;
 	const int dx = to.x - from.x, dy = to.y - from.y;
 	if (std::abs(dx) > 1 || std::abs(dy) > 1) return false;
@@ -2138,6 +2147,7 @@ bool RetroHavenInteriorAction()
 		// From a seat, the action speaks to a nearby ghost, then to the tavern
 		// folk across the table or the counter, or stands up.
 		if (RetroHavenInteract(99)) return true;
+		if (VillageTalkInInterior(CurrentPlace(), hero, 3)) return true;
 		if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
 			StartStore(npc->talk);
 			return true;
@@ -2183,6 +2193,7 @@ bool RetroHavenInteriorAction()
 			return true;
 		}
 	}
+	if (VillageTalkInInterior(CurrentPlace(), hero, 3)) return true;
 	if (const TavernNpc *npc = NpcNear(hero, 3); npc != nullptr) {
 		MyPlayer->_pdir = GetDirection(hero, npc->tile);
 		StartStore(npc->talk);

@@ -19,6 +19,10 @@
 #include "utils/display.h"
 #include "utils/sdl_compat.h"
 
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_village.h"
+#endif
+
 namespace devilution {
 
 std::array<SDL_Color, 256> logical_palette;
@@ -223,6 +227,10 @@ void LoadRndLvlPal(dungeon_type l)
 
 	if (l == DTYPE_TOWN) {
 		LoadPalette("levels\\towndata\\town.pal");
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay haven: the light of the hour of Paris on the town.
+		VillageTownPalette();
+#endif
 		return;
 	}
 

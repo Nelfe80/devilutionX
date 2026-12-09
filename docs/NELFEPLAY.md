@@ -534,6 +534,38 @@ de la ville, allure de la ville, aucun combat).
   piliers ordinaires. Une flamme attend sur une case tenue par une cloison en
   trame. Les piliers de rechange bloquent comme ceux qu'ils remplacent.
 
+### Village vivant (havre, branche `feat/village-vivant`)
+
+Les habitants qui marchent (Gillian, Ogden, Garda, Griswold) vivent une journée
+à l'**heure de Paris**, la même sur toutes les bornes, sans réseau : chaque
+borne calcule seule où est chacun à cet instant (`retro_village_core.cpp`,
+pur, test `test/nelfeplay/retro_village_test.cpp`).
+
+- Heure de Paris tirée de l'heure UTC du système : UTC+2 du dernier dimanche de
+  mars 01:00 UTC au dernier dimanche d'octobre 01:00 UTC, UTC+1 sinon.
+- Données : `assets/nelfeplay/village.json` (`nelfeplay.village/1`), compilé par
+  le labo depuis une source lisible : pour chaque habitant, ses `spans`
+  (plages horaires et routine), ses `routines` (arrêts `[lieu, x, y, attente ms,
+  regard]`, attente `-1` = reste ; trajets précalculés `lieu:x,y x,y/ms|...`,
+  `h` = passage de service caché), ses `transfers` (trajet de chaque arrêt d'une
+  routine vers le premier de la suivante) ; `swaps` (Wirt : un endroit par
+  heure). Sans le fichier, le village reste natif.
+- Journée rejouée depuis l'ancre (04:00) : attentes variées de ±20 % par
+  hachage FNV-1a de (date, habitant, plage, cycle, arrêt), coupées à la fin de
+  leur plage ; marche 0,5 s par case (8 images de la marche native), porte 1 s.
+- En ville, l'habitant garde son entrée `Towners` (son menu natif) et suit sa
+  case dans `dMonster` ; ailleurs, il quitte la carte. Dans un intérieur, il est
+  dessiné à sa case et bloque la marche du héros (`RetroHavenEdgeBlocks`) ; il
+  remplace la copie de la disposition (`folk`).
+- Écart local : parler à un habitant l'arrête (tourné vers le héros) à la fin de
+  son pas ; un héros sur la case où il entre le fait attendre ; il rattrape son
+  retard en écourtant ses arrêts suivants (rien ne bouge pendant un arrêt).
+- Wirt change d'endroit à l'heure dite seulement si le joueur local ne voit
+  aucun des deux endroits.
+- Bancs : `NELFEPLAY_VILLAGE_HEURE=HH:MM[:SS]` (heure de Paris au départ),
+  `NELFEPLAY_VILLAGE_VITESSE=n` (horloge n fois plus rapide). Journal :
+  `Village: <id> in <lieu> x,y`, `waits for the hero`, `stops to talk`.
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les

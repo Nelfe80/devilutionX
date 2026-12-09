@@ -62,6 +62,7 @@
 
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_village.h"
 #endif
 
 #ifdef DUN_RENDER_STATS
@@ -703,8 +704,12 @@ void DrawMonsterHelper(const Surface &out, Point tilePosition, Point targetBuffe
 		if (isNegativeMonster)
 			return;
 		auto &towner = Towners[mi];
-		const Point position = targetBufferPosition + towner.getRenderingOffset();
-		const ClxSprite sprite = towner.currentSprite();
+		Point position = targetBufferPosition + towner.getRenderingOffset();
+		ClxSprite sprite = towner.currentSprite();
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay haven: a townsperson of the living village walks or turns.
+		if (Displacement offset; VillageTownerSprite(mi, sprite, offset)) position = targetBufferPosition + offset;
+#endif
 		if (mi == pcursmonst) {
 			ClxDrawOutlineSkipColorZero(out, 166, position, sprite);
 		}
@@ -948,6 +953,7 @@ void DrawFloor(const Surface &out, Point tilePosition, Point targetBufferPositio
 	// NelfePlay interiors: rugs and other floor decor, over the whole floor
 	// and under everything else.
 	RetroHavenDrawFloorDecor(out, firstTile, firstTarget);
+	VillageDrawTownGlow(out, firstTile, firstTarget);
 #endif
 }
 

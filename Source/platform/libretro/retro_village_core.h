@@ -76,11 +76,25 @@ struct Actor {
 	std::vector<Routine> routines;
 	std::vector<Transfer> transfers;
 };
+// A person who changes place at fixed hours, only out of sight (Wirt).
+struct SwapSpot {
+	std::string name;
+	std::string place;
+	Tile tile;
+};
+struct Swap {
+	std::string id, talk, idle;
+	std::vector<SwapSpot> spots;
+	std::vector<Span> hours; // Span::routine = index of the spot
+};
+int SwapSpotAt(const Swap &swap, int secondsOfDay); // -1: none
+
 struct Village {
 	int anchorS = 4 * 3600;
 	int varyPermille = 200;
 	int walkMs = 500;
 	std::vector<Actor> actors;
+	std::vector<Swap> swaps;
 };
 
 // Reads the compiled village (assets nelfeplay/village.json); false and a

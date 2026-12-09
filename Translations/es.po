@@ -12420,3 +12420,15 @@ msgstr "Casa de Gillian"
 
 msgid "The gate is closed."
 msgstr "La reja está cerrada."
+
+msgid "Garda: The stew has been on the fire since dawn."
+msgstr "Garda: El guiso está al fuego desde el amanecer."
+
+msgid "Garda: Ogden counts the barrels. I count the bowls."
+msgstr "Garda: Ogden cuenta los barriles. Yo cuento los cuencos."
+
+msgid "Garda: Mind the floor, I have just scrubbed it."
+msgstr "Garda: Cuidado con el suelo, acabo de fregarlo."
+
+msgid "Garda: Gillian works too hard. Somebody has to feed her."
+msgstr "Garda: Gillian trabaja demasiado. Alguien tiene que darle de comer."

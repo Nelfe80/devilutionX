@@ -340,7 +340,53 @@ bool ParseVillage(const std::string &text, Village &out, std::string &error)
 		}
 		out.actors.push_back(std::move(actor));
 	}
+	if (const JsonValue *swaps = Field(root, "swaps", JsonValue::Array)) {
+		for (const JsonValue &w : swaps->items) {
+			Swap swap;
+			swap.id = Text(w, "id");
+			swap.talk = Text(w, "talk");
+			swap.idle = Text(w, "idle");
+			const JsonValue *spots = Field(w, "spots", JsonValue::Array);
+			const JsonValue *hours = Field(w, "hours", JsonValue::Array);
+			if (swap.id.empty() || spots == nullptr || hours == nullptr) {
+				error = "bad swap";
+				return false;
+			}
+			for (const JsonValue &s : spots->items) {
+				if (s.kind != JsonValue::Array || s.items.size() != 4 || s.items[0].kind != JsonValue::String || s.items[1].kind != JsonValue::String) {
+					error = swap.id + ": bad spot";
+					return false;
+				}
+				swap.spots.push_back({ s.items[0].text, s.items[1].text, { static_cast<int>(s.items[2].number), static_cast<int>(s.items[3].number) } });
+			}
+			for (const JsonValue &h : hours->items) {
+				Span span;
+				if (h.kind != JsonValue::Array || h.items.size() != 3 || h.items[0].kind != JsonValue::String || h.items[1].kind != JsonValue::String
+				    || !TimeOfDay(h.items[0].text, span.fromS) || !TimeOfDay(h.items[1].text, span.toS)) {
+					error = swap.id + ": bad hours";
+					return false;
+				}
+				span.routine = static_cast<int>(h.items[2].number);
+				if (span.routine < 0 || span.routine >= static_cast<int>(swap.spots.size())) {
+					error = swap.id + ": bad spot index";
+					return false;
+				}
+				swap.hours.push_back(span);
+			}
+			out.swaps.push_back(std::move(swap));
+		}
+	}
 	return true;
+}
+
+int SwapSpotAt(const Swap &swap, int secondsOfDay)
+{
+	for (const Span &span : swap.hours) {
+		const bool inside = span.fromS <= span.toS ? secondsOfDay >= span.fromS && secondsOfDay < span.toS
+		                                           : secondsOfDay >= span.fromS || secondsOfDay < span.toS;
+		if (inside) return span.routine;
+	}
+	return -1;
 }
 
 std::vector<Segment> BuildDay(const Village &village, const Actor &actor, const std::string &date, std::string *error)
