@@ -77,6 +77,7 @@ constexpr uint32_t MeIntervalMs = 250;
 constexpr uint32_t GhostPollMs = 100;
 constexpr uint32_t HeroCheckMs = 250;
 constexpr uint32_t HeroSettleMs = 1000;
+constexpr uint32_t ExpeditionExportMs = 10000; // en expedition, hero.out au plus toutes les 10 s (la vie change sans cesse au combat)
 constexpr size_t MaxGhosts = 64;
 constexpr float GhostSpeed = 2.5F; // tiles per second, the town walking speed
 constexpr float GhostSnap = 6.0F;  // farther than this: jump
@@ -318,6 +319,7 @@ struct HavenState {
 	uint64_t heroPrint = 0;
 	bool heroDirty = false;
 	uint32_t heroChangedAt = 0;
+	uint32_t lastHeroExport = 0;
 	std::filesystem::file_time_type ghostsTime {};
 	uintmax_t ghostsSize = 0;
 	std::vector<Ghost> ghosts;
@@ -1720,7 +1722,9 @@ void CheckHeroChange(uint32_t now)
 		if (!H.heroDirty || print != H.heroPrint) H.heroChangedAt = now;
 		H.heroDirty = true;
 		H.heroPrint = print;
-	} else if (H.heroDirty && now - H.heroChangedAt >= HeroSettleMs && MyPlayer->HoldItem.isEmpty()) {
+	} else if (H.heroDirty && now - H.heroChangedAt >= HeroSettleMs && MyPlayer->HoldItem.isEmpty()
+	    && (!RetroExpeditionUnderway() || now - H.lastHeroExport >= ExpeditionExportMs)) {
+		H.lastHeroExport = now;
 		try {
 			ExportHero("change");
 		} catch (const std::exception &e) {
