@@ -1237,6 +1237,11 @@ void DrawInfoBox(const Surface &out)
 				}
 			} else if (pcursitem == -1) {
 				InfoString = std::string_view(Towners[pcursmonst].name);
+#ifdef DEVILUTIONX_LIBRETRO
+				// NelfePlay haven: under the name, « Needs help » or « Awaits your return » (10/12).
+				if (std::string quest = RetroHavenUiHoverQuest(RetroHavenTownerId(Towners[pcursmonst]._ttype)); !quest.empty())
+					AddPanelString(std::move(quest));
+#endif
 			}
 		}
 #ifdef DEVILUTIONX_LIBRETRO
@@ -1245,6 +1250,8 @@ void DrawInfoBox(const Surface &out)
 			if (std::string name = RetroHavenFolkHoverName(); !name.empty()) {
 				InfoColor = UiFlags::ColorWhite;
 				InfoString = std::move(name);
+				if (std::string quest = RetroHavenUiHoverQuest(RetroHavenFolkHoverId()); !quest.empty())
+					AddPanelString(std::move(quest));
 			}
 		}
 #endif

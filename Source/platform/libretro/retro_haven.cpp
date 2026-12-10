@@ -737,9 +737,8 @@ void DrawTavernFolk(const Surface &out, Point tilePosition, Point targetBufferPo
 		const uint32_t frame = step < count ? step : 2 * count - 1 - step;
 		const Point at = targetBufferPosition + Displacement { -CalculateWidth2(96), 0 } + npc.offset;
 		// Under the cursor or targeted: the outline of the townspeople of the game (no floating name, lot 11).
-		if (H.hoverFolk == npc.id) ClxDrawOutlineSkipColorZero(out, 166, at, list[frame]);
+		if (H.hoverFolk == npc.id) ClxDrawOutlineSkipColorZero(out, RetroHavenUiOutline(npc.id, 166), at, list[frame]);
 		ClxDrawLight(out, at, list[frame]);
-		RetroHavenUiFolkDrawn(npc.id, at + Displacement { 48, -list[frame].height() }); // interfaces du havre : marqueur ! ou ?
 	}
 }
 
@@ -1371,18 +1370,26 @@ int GillianNumber(const std::string &key)
 // Level asked of the heroes of a group for the gallery (door proposed by the leader).
 constexpr int GalleryRequiredLevel = 5;
 
-// Gillian sends the hero to the gallery (step 5, approach not chosen yet, captains left): dialogue with
-// a choice of the haven interfaces, the option kept in gillian.approche (quiet or answer).
-bool GillianProposes(const std::string &id)
+// Gillian's quest (HAV-GIL-01, the opening of a story chain: gold), a topic of her talk from level 1 (user, 10/12):
+// the steps 1 to 4 of her story (G3 of the plan of lot 10) were never written, nothing ever set gillian.etape on a
+// borne, so the quest could not be had. To take until she sent the hero (gillian.approche), taken until the ten
+// captains, then to return; given back, the topic stays in grey (state.gillian.rendue).
+RetroFolkQuestLine GillianTopic()
 {
-	return id == "gillian" && GillianNumber("gillian.etape") >= 5 && RetroHavenStateValue("gillian.approche").empty()
-	    && GillianNumber("gillian.capitaines") < 10;
+	RetroFolkQuestLine line { RetroHavenUiText("q_gillian"), 1, HavenQuestKind::Story, HavenQuestState::ToTake, "gil01" };
+	if (GillianNumber("gillian.capitaines") >= 10)
+		line.state = RetroHavenStateValue("state.gillian.rendue") == "1" ? HavenQuestState::Done : HavenQuestState::ToReturn;
+	else if (!RetroHavenStateValue("gillian.approche").empty())
+		line.state = HavenQuestState::Taken;
+	return line;
 }
 
 void GillianChoice(const std::string &id, const std::string &option)
 {
 	if (id != "gillian.approche" || (option != "quiet" && option != "answer")) return;
 	RetroHavenSetState("gillian.approche", option);
+	// Her story reaches its step 5 with the expedition accepted (what the gate of the cellar asked before).
+	if (GillianNumber("gillian.etape") < 5) RetroHavenSetState("gillian.etape", "5");
 	RetroCoreLogInfo("Haven: Gillian's expedition accepted, approach " + option + ".");
 }
 
@@ -1393,7 +1400,8 @@ bool GalleryGateOpens(Point gate)
 	if (std::strcmp(CurrentPlace(), "cellar") != 0) return false;
 	const int step = GillianNumber("gillian.etape");
 	const int gallery = InteriorIndex(std::string_view("galerie"));
-	if (step < 5 || gallery < 0 || !InteriorAvailable(static_cast<size_t>(gallery))) return false;
+	// Only gillian.approche (her topic, accepted) opens it: gillian.etape is no longer asked (10/12).
+	if (gallery < 0 || !InteriorAvailable(static_cast<size_t>(gallery))) return false;
 	if (RetroHavenStateValue("gillian.approche").empty()) {
 		RetroCoreLogInfo("Haven: the gate stays closed, Gillian has not sent the hero yet (gillian.approche).");
 		return false;
@@ -2662,13 +2670,7 @@ bool TalkToFolk(const std::string &id, Point tile)
 {
 	if (MyPlayer == nullptr) return false;
 	const Point hero = MyPlayer->position.tile;
-	if (GillianProposes(id)) {
-		MyPlayer->_pdir = GetDirection(hero, tile);
-		RetroHavenUiOnChoice(GillianChoice); // set each time: the interfaces restart their state when the haven starts
-		RetroHavenUiOpenChoice("gillian.approche");
-		RetroCoreLogInfo("Haven: Gillian proposes the expedition (gillian.approche).");
-		return true;
-	}
+	// Gillian's expedition is no longer offered at the first word: a topic of her talk (10/12).
 	if (VillageTalkTo(CurrentPlace(), id, hero)) return true;
 	for (const TavernNpc &npc : TavernFolk) {
 		if (npc.id != id || npc.tile != tile) continue;
@@ -2783,6 +2785,92 @@ std::string RetroHavenFolkHoverName()
 	if (H.hoverFolk.empty()) return {};
 	const char *name = VillageFolkName(H.hoverFolk);
 	return name != nullptr ? std::string(_(name)) : std::string();
+}
+
+std::string RetroHavenFolkHoverId()
+{
+	return H.hoverFolk;
+}
+
+std::vector<RetroFolkQuestLine> RetroHavenTopicsOf(const std::string &id)
+{
+	if (!H.active) return {};
+	if (id == "gillian") return { GillianTopic() };
+	return RetroFolkQuestLinesOf(id);
+}
+
+void RetroHavenTopicChosen(const std::string &id, int action)
+{
+	if (!H.active || MyPlayer == nullptr) return;
+	if (id != "gillian") {
+		RetroFolkQuest(action);
+		return;
+	}
+	const RetroFolkQuestLine topic = GillianTopic();
+	const int level = MyPlayer->getCharacterLevel();
+	switch (topic.state) {
+	case HavenQuestState::ToTake:
+		stextflag = TalkID::None;
+		// Below the level of her gallery she says so, the topic stays (user, 10/12: « reviens au niveau 5 »).
+		if (level < GalleryRequiredLevel) {
+			InitDiabloMsg(RetroHavenUiGillianLow(GalleryRequiredLevel));
+			RetroCoreLogInfo("Haven: Gillian's topic, level " + std::to_string(level) + " below " + std::to_string(GalleryRequiredLevel) + ": come back later.");
+			return;
+		}
+		RetroHavenUiOnChoice(GillianChoice); // set each time: the interfaces restart their state when the haven starts
+		RetroHavenUiOpenChoice("gillian.approche");
+		RetroCoreLogInfo("Haven: Gillian proposes the expedition (gillian.approche).");
+		return;
+	case HavenQuestState::Taken:
+		stextflag = TalkID::None;
+		InitDiabloMsg(RetroHavenUiHailText("gillian", 'c'));
+		RetroCoreLogInfo("Haven: Gillian's topic, expedition under way (" + std::to_string(std::min(10, GillianNumber("gillian.capitaines"))) + "/10 captains).");
+		return;
+	case HavenQuestState::ToReturn:
+		stextflag = TalkID::None;
+		InitDiabloMsg(RetroHavenUiText("gillian_thanks"));
+		RetroHavenSetState("state.gillian.rendue", "1");
+		RetroCoreLogInfo("Haven: Gillian's quest given back (state.gillian.rendue).");
+		return;
+	case HavenQuestState::Done:
+		return;
+	}
+}
+
+std::string RetroHavenTownerId(int towner)
+{
+	switch (towner) {
+	case TOWN_SMITH: return "griswold";
+	case TOWN_HEALER: return "pepin";
+	case TOWN_TAVERN: return "ogden";
+	case TOWN_STORY: return "cain";
+	case TOWN_DRUNK: return "farnham";
+	case TOWN_WITCH: return "adria";
+	case TOWN_BMAID: return "gillian";
+	case TOWN_PEGBOY: return "wirt";
+	case TOWN_GIRL: return "celia";
+	default: return {};
+	}
+}
+
+std::vector<HavenFolkAt> RetroHavenFolkAround()
+{
+	std::vector<HavenFolkAt> out;
+	if (!H.active) return out;
+	if (Here() != nullptr) {
+		for (const FolkSpot &f : FolkHere()) out.push_back({ f.id, f.tile });
+		return out;
+	}
+	if (leveltype != DTYPE_TOWN || setlevel) return out;
+	for (const VillageFolk &f : VillageFolkIn("town")) out.push_back({ f.id, f.tile });
+	// The townspeople of the game the village does not move (Adria, Celia): where the town put them.
+	for (const Towner &towner : Towners) {
+		const std::string id = RetroHavenTownerId(towner._ttype);
+		if (id.empty() || towner.position == Point { 0, 0 } || VillageReplacesFolk(id)) continue;
+		if (std::any_of(out.begin(), out.end(), [&id](const HavenFolkAt &f) { return f.id == id; })) continue;
+		out.push_back({ id, towner.position });
+	}
+	return out;
 }
 
 bool RetroHavenClickFolk()

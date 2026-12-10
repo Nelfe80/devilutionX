@@ -32,6 +32,7 @@
 #ifdef DEVILUTIONX_LIBRETRO
 #include "diablo_msg.hpp"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village.h"
 #endif
 
@@ -86,6 +87,10 @@ struct STextStruct {
 	uint8_t _syoff;
 	int cursId;
 	bool cursIndent;
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the pentagrams of a quest topic in the color of its kind (nullptr: the red of the game).
+	const uint8_t *pentTrn = nullptr;
+#endif
 
 	[[nodiscard]] bool isDivider() const
 	{
@@ -1233,6 +1238,91 @@ void StartStorytellerIdentifyShow(Item &item)
 	AddSText(0, 18, _("Done"), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+/** NelfePlay haven: the quests of the game this townsperson speaks of (as StartTalk lists them). */
+std::vector<int> TalkQuests()
+{
+	std::vector<int> quests;
+	for (auto &quest : Quests)
+		if (quest._qactive == QUEST_ACTIVE && QuestDialogTable[talker][quest._qidx] != TEXT_NONE && quest._qlog)
+			quests.push_back(quest._qidx);
+	return quests;
+}
+
+/** NelfePlay haven: rows of a talk with its quest topics ABOVE Gossip (user, 10/12), n entries, Gossip last. */
+int HavenTalkFirstRow(int n, int &step)
+{
+	if (n > 7) {
+		step = 1;
+		return 12 - (n - 1) / 2;
+	}
+	step = 2;
+	return 14 - n;
+}
+
+/** NelfePlay haven: a quest topic of the haven, its pentagrams in the color of its kind, in grey once finished. */
+void AddHavenTopic(int row, const RetroFolkQuestLine &topic)
+{
+	const bool done = topic.state == HavenQuestState::Done;
+	AddSText(0, row, topic.title, (done ? UiFlags::ColorUiSilverDark : UiFlags::ColorWhite) | UiFlags::AlignCenter, !done);
+	stext[row].pentTrn = RetroHavenUiPentTrn(topic.kind, topic.state);
+}
+
+/** NelfePlay haven: the talk of a townsperson of the game with topics of the haven (Gillian). */
+bool StartHavenTalk()
+{
+	if (!RetroHavenActive()) return false;
+	const std::vector<RetroFolkQuestLine> topics = RetroHavenTopicsOf(RetroHavenTownerId(talker));
+	if (topics.empty()) return false;
+	const std::vector<int> quests = TalkQuests();
+	int step = 2;
+	int row = HavenTalkFirstRow(static_cast<int>(topics.size() + quests.size()) + 1, step);
+	for (const RetroFolkQuestLine &topic : topics) {
+		AddHavenTopic(row, topic);
+		row += step;
+	}
+	for (const int q : quests) {
+		AddSText(0, row, _(QuestsData[q]._qlstr), UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+		row += step;
+	}
+	AddSText(0, row, _("Gossip"), UiFlags::ColorBlue | UiFlags::AlignCenter, true);
+	AddOptionsBackButton();
+	return true;
+}
+
+bool HavenTalkEnter()
+{
+	if (!RetroHavenActive()) return false;
+	const std::string id = RetroHavenTownerId(talker);
+	const std::vector<RetroFolkQuestLine> topics = RetroHavenTopicsOf(id);
+	if (topics.empty()) return false;
+	const std::vector<int> quests = TalkQuests();
+	int step = 2;
+	int row = HavenTalkFirstRow(static_cast<int>(topics.size() + quests.size()) + 1, step);
+	for (const RetroFolkQuestLine &topic : topics) {
+		if (stextsel == row) {
+			RetroHavenTopicChosen(id, topic.action);
+			return true;
+		}
+		row += step;
+	}
+	for (const int q : quests) {
+		if (stextsel == row) {
+			InitQTextMsg(QuestDialogTable[talker][q]);
+			return true;
+		}
+		row += step;
+	}
+	if (stextsel == row) {
+		Towner *target = GetTowner(talker);
+		assert(target != nullptr);
+		target->gossip = RetroNextGossip(talker, target->gossip);
+		InitQTextMsg(target->gossip);
+	}
+	return true;
+}
+#endif
+
 void StartTalk()
 {
 	int la;
@@ -1249,6 +1339,9 @@ void StartTalk()
 		AddOptionsBackButton();
 		return;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	if (StartHavenTalk()) return;
+#endif
 
 	int sn = 0;
 	for (auto &quest : Quests) {
@@ -1337,12 +1430,15 @@ void StartNelfeFolkTalk()
 	stextscrl = false;
 	AddSText(0, 2, fmt::format(fmt::runtime(_("Talk to {:s}")), RetroFolkName()), UiFlags::ColorWhitegold | UiFlags::AlignCenter, false);
 	AddSLine(5);
-	// Its quest lines (white), then Gossip (blue), placed like StartTalk.
+	// Its quest topics (white, pentagrams of their kind, grey once finished), then Gossip (blue) last (user, 10/12).
 	const std::vector<RetroFolkQuestLine> lines = RetroFolkQuestLines();
-	const int sn = 15 - static_cast<int>(lines.size());
-	AddSText(0, sn - 2, _("Gossip"), UiFlags::ColorBlue | UiFlags::AlignCenter, true);
-	for (size_t k = 0; k < lines.size(); ++k)
-		AddSText(0, sn + 2 * static_cast<int>(k), lines[k].title, UiFlags::ColorWhite | UiFlags::AlignCenter, true);
+	int step = 2;
+	int row = HavenTalkFirstRow(static_cast<int>(lines.size()) + 1, step);
+	for (const RetroFolkQuestLine &line : lines) {
+		AddHavenTopic(row, line);
+		row += step;
+	}
+	AddSText(0, row, _("Gossip"), UiFlags::ColorBlue | UiFlags::AlignCenter, true);
 	AddOptionsBackButton();
 }
 
@@ -1368,13 +1464,16 @@ void NelfeFolkTalkEnter()
 		return;
 	}
 	const std::vector<RetroFolkQuestLine> lines = RetroFolkQuestLines();
-	const int sn = 15 - static_cast<int>(lines.size());
-	if (stextsel == sn - 2) {
-		RetroFolkGossip();
-		return;
+	int step = 2;
+	int row = HavenTalkFirstRow(static_cast<int>(lines.size()) + 1, step);
+	for (const RetroFolkQuestLine &line : lines) {
+		if (stextsel == row) {
+			RetroFolkQuest(line.action);
+			return;
+		}
+		row += step;
 	}
-	for (size_t k = 0; k < lines.size(); ++k)
-		if (stextsel == sn + 2 * static_cast<int>(k)) RetroFolkQuest(lines[k].action);
+	if (stextsel == row) RetroFolkGossip();
 }
 #endif
 
@@ -2073,6 +2172,9 @@ void TalkEnter()
 		stextsel = stextlhold;
 		return;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	if (HavenTalkEnter()) return;
+#endif
 
 	int sn = 0;
 	for (auto &quest : Quests) {
@@ -2195,7 +2297,7 @@ int TakeGold(Player &player, int cost, bool skipMaxPiles)
 	return cost;
 }
 
-void DrawSelector(const Surface &out, const Rectangle &rect, std::string_view text, UiFlags flags)
+void DrawSelector(const Surface &out, const Rectangle &rect, std::string_view text, UiFlags flags, const uint8_t *trn = nullptr)
 {
 	int lineWidth = GetLineWidth(text);
 
@@ -2203,13 +2305,19 @@ void DrawSelector(const Surface &out, const Rectangle &rect, std::string_view te
 	if (HasAnyOf(flags, UiFlags::AlignCenter))
 		x1 += (rect.size.width - lineWidth) / 2;
 
-	ClxDraw(out, { x1, rect.position.y + 13 }, (*pSPentSpn2Cels)[PentSpn2Spin()]);
+	if (trn != nullptr)
+		ClxDrawTRN(out, { x1, rect.position.y + 13 }, (*pSPentSpn2Cels)[PentSpn2Spin()], trn);
+	else
+		ClxDraw(out, { x1, rect.position.y + 13 }, (*pSPentSpn2Cels)[PentSpn2Spin()]);
 
 	int x2 = rect.position.x + rect.size.width + 5;
 	if (HasAnyOf(flags, UiFlags::AlignCenter))
 		x2 = rect.position.x + (rect.size.width - lineWidth) / 2 + lineWidth + 5;
 
-	ClxDraw(out, { x2, rect.position.y + 13 }, (*pSPentSpn2Cels)[PentSpn2Spin()]);
+	if (trn != nullptr)
+		ClxDrawTRN(out, { x2, rect.position.y + 13 }, (*pSPentSpn2Cels)[PentSpn2Spin()], trn);
+	else
+		ClxDraw(out, { x2, rect.position.y + 13 }, (*pSPentSpn2Cels)[PentSpn2Spin()]);
 }
 
 } // namespace
@@ -2339,7 +2447,11 @@ void PrintSString(const Surface &out, int margin, int line, std::string_view tex
 		DrawString(out, FormatInteger(price), rect, { .flags = flags | UiFlags::AlignRight });
 
 	if (stextsel == line) {
+#ifdef DEVILUTIONX_LIBRETRO
+		DrawSelector(out, rect, text, flags, stext[line].pentTrn);
+#else
 		DrawSelector(out, rect, text, flags);
+#endif
 	}
 }
 
@@ -2377,6 +2489,9 @@ void ClearSText(int s, int e)
 		stext[i].flags = UiFlags::None;
 		stext[i].type = STextStruct::Label;
 		stext[i]._sval = 0;
+#ifdef DEVILUTIONX_LIBRETRO
+		stext[i].pentTrn = nullptr;
+#endif
 	}
 }
 

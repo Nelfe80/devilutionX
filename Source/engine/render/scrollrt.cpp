@@ -735,7 +735,12 @@ void DrawMonsterHelper(const Surface &out, Point tilePosition, Point targetBuffe
 		if (Displacement offset; VillageTownerSprite(mi, sprite, offset)) position = targetBufferPosition + offset;
 #endif
 		if (mi == pcursmonst) {
+#ifdef DEVILUTIONX_LIBRETRO
+			// NelfePlay haven: the outline takes the color of the kind of its quest to take or to return (10/12).
+			ClxDrawOutlineSkipColorZero(out, RetroHavenUiOutline(RetroHavenTownerId(towner._ttype), 166), position, sprite);
+#else
 			ClxDrawOutlineSkipColorZero(out, 166, position, sprite);
+#endif
 		}
 #ifdef DEVILUTIONX_LIBRETRO
 		// NelfePlay haven: the townspeople take the light of the hour, like the town.

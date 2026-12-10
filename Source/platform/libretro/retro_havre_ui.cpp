@@ -9,7 +9,9 @@
 #include "platform/libretro/retro_party_codec.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <climits>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -32,7 +34,9 @@
 #include "diablo.h"
 #include "diablo_msg.hpp"
 #include "engine.h"
+#include "engine/assets.hpp"
 #include "engine/load_clx.hpp"
+#include "engine/load_file.hpp"
 #include "engine/palette.h"
 #include "engine/render/clx_render.hpp"
 #include "engine/render/text_render.hpp"
@@ -131,6 +135,12 @@ constexpr Text Texts[] = {
 	{ "gillian_low", "Gillian: Come back when you are level {}. What lurks under the tavern is not for you yet.",
 	    "Gillian : Reviens quand tu auras le niveau {}. Ce qui rôde sous la taverne n'est pas encore pour toi.",
 	    "Gillian: Vuelve cuando tengas el nivel {}. Lo que acecha bajo la taberna aún no es para ti." },
+	// Signaux des quetes (10/12) : reponse de Gillian a la quete rendue, ligne sous le nom au survol, sous-titre d'un salut.
+	{ "gillian_thanks", "Gillian: The whispers are gone. Thank you, from the bottom of my heart.",
+	    "Gillian : Les murmures se sont tus. Merci, du fond du cœur.", "Gillian: Los susurros han cesado. Gracias, de todo corazón." },
+	{ "hover_needs", "Needs help", "A besoin d'aide", "Necesita ayuda" },
+	{ "hover_waits", "Awaits your return", "Attend ton retour", "Espera tu regreso" },
+	{ "hail_fmt", "{}: {}", "{} : {}", "{}: {}" },
 	{ "social_hint", "START+Y: PARTY AND CHAT", "START+Y : GROUPE ET DISCUSSION", "START+Y: GRUPO Y CHAT" },
 	{ "door", "DOOR: {}", "PORTE : {}", "PUERTA: {}" },
 	{ "door_title", "DOOR:", "PORTE :", "PUERTA:" },
@@ -189,6 +199,13 @@ constexpr Text Texts[] = {
 	{ "q_fleshdoom_back", "Bring Shadowfang back to Tremain in the cathedral.", "Rapportez Shadowfang à Tremain, à la cathédrale.",
 	    "Lleva Shadowfang a Tremain, en la catedral." },
 	{ "q_fleshdoom_done", "Tremain has found peace.", "Tremain a trouvé la paix.", "Tremain ha encontrado la paz." },
+	{ "q_gillian", "The Whispers Beneath the Haven", "Les murmures sous le Havre", "Los susurros bajo el Refugio" },
+	{ "q_gillian_go", "Gillian hears whispers under the tavern. Go down through the gate of the cellar and silence the ten skeleton captains ({}/10).",
+	    "Gillian entend des murmures sous la taverne. Descendez par la grille du cellier et faites taire les dix capitaines squelettes ({}/10).",
+	    "Gillian oye susurros bajo la taberna. Baja por la reja de la bodega y silencia a los diez capitanes esqueleto ({}/10)." },
+	{ "q_gillian_back", "The captains are silent. Go back to Gillian.", "Les capitaines se sont tus. Retournez voir Gillian.",
+	    "Los capitanes callan. Vuelve con Gillian." },
+	{ "q_gillian_done", "Gillian sleeps again.", "Gillian dort de nouveau.", "Gillian vuelve a dormir." },
 	{ "q_done_header", "COMPLETED", "TERMINÉES", "TERMINADAS" },
 	{ "q_none", "No quest yet.", "Aucune quête pour l'instant.", "Ninguna misión por ahora." },
 	// Reponses de l'API (last_result, lignes systeme haven.*.result.*).
@@ -1925,6 +1942,8 @@ struct JournalEntry {
 	std::string objective;
 	bool done = false;
 	int native = -1; // quete du jeu (indice de Quests)
+	bool haven = false;    // quete du havre : pentacles de son genre (chaines d'histoire : or)
+	bool toReturn = false; // a rendre : pleine clarte
 };
 
 std::vector<JournalEntry> JournalEntries()
@@ -1939,6 +1958,8 @@ std::vector<JournalEntry> JournalEntries()
 			e.objective = T("q_lazarus_done");
 			e.done = true;
 		}
+		e.haven = true;
+		e.toReturn = Facts.lazarusDead && !e.done;
 		entries.push_back(e);
 	}
 	if (Facts.Said('5')) {
@@ -1946,6 +1967,23 @@ std::vector<JournalEntry> JournalEntries()
 		if (Facts.fleshdoomDead || Facts.shadowfang) e.objective = T("q_fleshdoom_back");
 		if (Facts.tremainDead) {
 			e.objective = T("q_fleshdoom_done");
+			e.done = true;
+		}
+		e.haven = true;
+		e.toReturn = Facts.shadowfang && !e.done;
+		entries.push_back(e);
+	}
+	// Gillian (HAV-GIL-01), des que son expedition est acceptee : meme etat que son sujet (retro_haven.cpp).
+	for (const RetroFolkQuestLine &topic : RetroHavenTopicsOf("gillian")) {
+		if (topic.state == HavenQuestState::ToTake) continue;
+		const int captains = std::clamp(std::atoi(RetroHavenStateValue("gillian.capitaines").c_str()), 0, 10);
+		JournalEntry e { topic.title, Tf("q_gillian_go", captains), false };
+		e.haven = true;
+		if (topic.state == HavenQuestState::ToReturn) {
+			e.objective = T("q_gillian_back");
+			e.toReturn = true;
+		} else if (topic.state == HavenQuestState::Done) {
+			e.objective = T("q_gillian_done");
 			e.done = true;
 		}
 		entries.push_back(e);
@@ -1962,36 +2000,244 @@ std::vector<JournalEntry> JournalEntries()
 
 int JournalSelected = 0;
 
-// Marqueur au-dessus d'un habitant : '!' une quete a prendre, '?' une quete a rendre (style WoW).
-char MarkerFor(const std::string &folk)
+// ---------------------------------------------------------------- signaux des quetes (10/12)
+// Decision du user : plus AUCUN marqueur flottant (« trop WoW »). Couleurs des objets de Diablo : histoire or, simple
+// bleu, classe violet, journaliere vert, evenement orange feu (Potins restent rouges). Indices de la palette existante
+// seulement : les rampes fixes du jeu (or, bleu, orange, gris : 16 nuances, +0 la plus claire) ; violet et vert, que
+// ces rampes n'ont pas, pris dans la palette du lieu (la couleur la plus proche de la nuance voulue).
+uint8_t NearestOf(int r, int g, int b)
 {
-	ReadFacts();
-	if (folk == "tremain" && !Facts.tremainDead) {
-		if ((Facts.Said('1') && Facts.lazarusDead && !Facts.lightforge) || (Facts.Said('5') && Facts.shadowfang)) return '?';
-		if ((Facts.depth >= 9 && !Facts.Said('1') && !Facts.lightforge) || (Facts.Said('1') && Facts.depth >= 11 && !Facts.Said('5'))) return '!';
+	int best = 1;
+	int bestDistance = INT_MAX;
+	for (int i = 1; i < 256; i++) {
+		const SDL_Color &c = orig_palette[i];
+		const int distance = (c.r - r) * (c.r - r) + (c.g - g) * (c.g - g) + (c.b - b) * (c.b - b);
+		if (distance < bestDistance) {
+			bestDistance = distance;
+			best = i;
+		}
 	}
-	return '\0';
+	return static_cast<uint8_t>(best);
 }
 
-struct Marker {
-	Point at;
-	char mark;
-};
-std::vector<Marker> Markers;
-
-void DrawMarkers(const Surface &out)
+uint8_t QuestShade(HavenQuestKind kind, int shade)
 {
-	for (const Marker &marker : Markers) {
-		Point at = marker.at;
-		if (*sgOptions.Graphics.zoom) at = { at.x * 2, at.y * 2 };
-		// Habitant tout en haut de la vue (Tremain au fond du choeur) : le marqueur reste visible, colle au bord.
-		at.y = std::max(at.y, 2);
-		if (at.y > out.h() - 24 || at.x < 10 || at.x > out.w() - 10) continue;
-		const std::string text(1, marker.mark);
-		DrawString(out, text, Rectangle { at + Displacement { -20, 0 }, Size { 40, 24 } },
-		    { .flags = UiFlags::FontSize24 | UiFlags::ColorGold | UiFlags::AlignCenter | UiFlags::Outlined });
+	shade = std::clamp(shade, 0, 15);
+	switch (kind) {
+	case HavenQuestKind::Story: return static_cast<uint8_t>(PAL16_YELLOW + shade);
+	case HavenQuestKind::Simple: return static_cast<uint8_t>(PAL16_BLUE + shade);
+	case HavenQuestKind::Event: return static_cast<uint8_t>(PAL16_ORANGE + shade);
+	case HavenQuestKind::Class: {
+		const int v = 255 - shade * 13;
+		return NearestOf(v * 3 / 4, v * 2 / 5, v);
 	}
-	Markers.clear();
+	case HavenQuestKind::Daily: {
+		const int v = 255 - shade * 13;
+		return NearestOf(v / 4, v, v / 4);
+	}
+	}
+	return static_cast<uint8_t>(PAL16_YELLOW + shade);
+}
+
+// Le sujet qui signale un habitant : a rendre d'abord, puis a prendre (une quete prise ne signale rien : son rappel
+// parle). Relu toutes les 500 ms au plus (l'etat vient de player.ini, relu sur le disque).
+struct Signal {
+	uint32_t at = 0;
+	bool any = false;
+	HavenQuestKind kind = HavenQuestKind::Story;
+	HavenQuestState state = HavenQuestState::ToTake;
+};
+std::map<std::string, Signal> Signals;
+
+const Signal &SignalOf(const std::string &npc)
+{
+	Signal &signal = Signals[npc];
+	const uint32_t now = SDL_GetTicks();
+	if (signal.at != 0 && now - signal.at < 500) return signal;
+	signal = Signal {};
+	signal.at = now == 0 ? 1 : now;
+	for (const RetroFolkQuestLine &topic : RetroHavenTopicsOf(npc)) {
+		if (topic.state == HavenQuestState::ToReturn || (topic.state == HavenQuestState::ToTake && !signal.any)) {
+			signal.any = true;
+			signal.kind = topic.kind;
+			signal.state = topic.state;
+		}
+		if (topic.state == HavenQuestState::ToReturn) break;
+	}
+	return signal;
+}
+
+// Les saluts a l'approche (havre_saluts.tsv : cle, pnj, genre, voix_en, fr, en, es) : a = quelque chose pour toi
+// (quete a rendre), b = besoin d'aide (a prendre), c = rappel d'une quete prise. Sous-titres seuls tant que les voix
+// n'existent pas.
+struct HailLine {
+	std::string key;
+	std::string npc;
+	char kind = '?';
+	std::array<std::string, 3> text; // en, fr, es
+};
+std::vector<HailLine> HailLines;
+bool HailsRead = false;
+constexpr const char *HailAsset = "nelfeplay\\havre_saluts.tsv";
+constexpr int HailReach = 4; // cases autour de l'habitant
+
+void ReadHails()
+{
+	if (HailsRead) return;
+	HailsRead = true;
+	try {
+		if (!FindAsset(HailAsset).ok()) {
+			RetroCoreLogInfo("Haven UI: no havre_saluts.tsv, no hail.");
+			return;
+		}
+		size_t size = 0;
+		auto data = LoadFileInMem<char>(HailAsset, &size);
+		const std::string all(data.get(), size);
+		size_t start = 0;
+		while (start < all.size()) {
+			size_t end = all.find('\n', start);
+			if (end == std::string::npos) end = all.size();
+			std::string line = all.substr(start, end - start);
+			start = end + 1;
+			if (!line.empty() && line.back() == '\r') line.pop_back();
+			if (line.empty() || line[0] == '#') continue;
+			std::vector<std::string> fields;
+			size_t from = 0;
+			while (true) {
+				const size_t tab = line.find('\t', from);
+				fields.push_back(line.substr(from, tab == std::string::npos ? std::string::npos : tab - from));
+				if (tab == std::string::npos) break;
+				from = tab + 1;
+			}
+			if (fields.size() < 7 || fields[0] == "cle" || fields[2].size() != 1) continue;
+			HailLines.push_back({ fields[0], fields[1], fields[2][0], { fields[5], fields[4], fields[6] } });
+		}
+	} catch (const std::exception &e) {
+		RetroCoreLogInfo(std::string("Haven UI: havre_saluts.tsv unreadable: ") + e.what());
+	}
+	RetroCoreLogInfo("Haven UI: " + std::to_string(HailLines.size()) + " hail lines.");
+}
+
+uint32_t HailPick(uint32_t count)
+{
+	static uint32_t state = SDL_GetTicks() | 1U;
+	state ^= state << 13;
+	state ^= state >> 17;
+	state ^= state << 5;
+	return count == 0 ? 0 : state % count;
+}
+
+std::string FolkShortName(const std::string &npc)
+{
+	std::string name = npc;
+	if (!name.empty() && name[0] >= 'a' && name[0] <= 'z') name[0] = static_cast<char>(name[0] - 'a' + 'A');
+	return name;
+}
+
+// Une replique au hasard de cet habitant et de ce genre, « Nom : texte » dans la langue du jeu ; vide sinon.
+std::string HailFor(const std::string &npc, char kind, std::string *key = nullptr)
+{
+	ReadHails();
+	std::vector<const HailLine *> matching;
+	for (const HailLine &line : HailLines)
+		if (line.npc == npc && line.kind == kind) matching.push_back(&line);
+	if (matching.empty()) return {};
+	const HailLine &line = *matching[HailPick(static_cast<uint32_t>(matching.size()))];
+	if (key != nullptr) *key = line.key;
+	const std::string &text = line.text[LanguageIndex()].empty() ? line.text[0] : line.text[LanguageIndex()];
+	return fmt::format(fmt::runtime(T("hail_fmt")), FolkShortName(npc), text);
+}
+
+bool ListHas(const std::string &list, const std::string &item)
+{
+	size_t start = 0;
+	while (start <= list.size()) {
+		size_t end = list.find(',', start);
+		if (end == std::string::npos) end = list.size();
+		if (list.compare(start, end - start, item) == 0) return true;
+		start = end + 1;
+	}
+	return false;
+}
+
+struct HailShow {
+	std::string text;
+	uint32_t until = 0;
+	uint32_t last = 0;
+	std::string place;
+	uint32_t placeSince = 0;
+};
+HailShow Hail;
+
+// A l'approche (4 cases) d'un habitant qui a une quete pour CE heros : il interpelle, une fois par quete et par heros
+// (state.salut.<pnj> : « gil01b,tre02a »), le rappel d'une quete prise au plus une fois par jour de jeu
+// (state.rappel.<pnj> : le jour de l'horloge commune ; le jour ou la quete est prise ne compte pas).
+void UpdateHails(uint32_t now)
+{
+	const std::string place = RetroHavenPlaceId();
+	if (place != Hail.place) {
+		Hail.place = place;
+		Hail.placeSince = now;
+	}
+	if (now - Hail.placeSince < 2500 || (Hail.last != 0 && now - Hail.last < 12000)) return;
+	if (MyPlayer == nullptr || stextflag != TalkID::None || qtextflag || U.dialog) return;
+	const Point hero = MyPlayer->position.tile;
+	for (const HavenFolkAt &folk : RetroHavenFolkAround()) {
+		if (std::max(std::abs(folk.tile.x - hero.x), std::abs(folk.tile.y - hero.y)) > HailReach) continue;
+		const std::vector<RetroFolkQuestLine> topics = RetroHavenTopicsOf(folk.id);
+		const RetroFolkQuestLine *chosen = nullptr;
+		char kind = 0;
+		for (const auto &[state, k] : { std::pair { HavenQuestState::ToReturn, 'a' }, std::pair { HavenQuestState::ToTake, 'b' }, std::pair { HavenQuestState::Taken, 'c' } }) {
+			for (const RetroFolkQuestLine &topic : topics)
+				if (topic.state == state) {
+					chosen = &topic;
+					kind = k;
+					break;
+				}
+			if (chosen != nullptr) break;
+		}
+		if (chosen == nullptr) continue;
+		std::string memoryKey;
+		std::string memory;
+		if (kind == 'c') {
+			memoryKey = "state.rappel." + folk.id;
+			memory = VillageGameDay();
+			const std::string before = RetroHavenStateValue(memoryKey);
+			if (memory.empty() || before == memory) continue;
+			if (before.empty()) { // la quete vient d'etre prise : premier rappel au jour de jeu suivant
+				RetroHavenSetState(memoryKey, memory);
+				continue;
+			}
+		} else {
+			memoryKey = "state.salut." + folk.id;
+			memory = RetroHavenStateValue(memoryKey);
+			const std::string mark = chosen->quest + kind;
+			if (ListHas(memory, mark)) continue;
+			memory = memory.empty() ? mark : memory + "," + mark;
+			if (memory.size() > 64) memory = mark;
+		}
+		std::string lineKey;
+		std::string text = HailFor(folk.id, kind, &lineKey);
+		if (text.empty()) continue;
+		RetroHavenSetState(memoryKey, memory);
+		Hail.text = std::move(text);
+		Hail.until = now + 6000 + 40 * static_cast<uint32_t>(Hail.text.size());
+		Hail.last = now;
+		RetroCoreLogInfo("Haven UI: hail " + folk.id + " " + std::string(1, kind) + " " + chosen->quest + " (" + lineKey + ").");
+		return;
+	}
+}
+
+// Le sous-titre du salut, centre aux trois quarts de la vue (au-dessus de la discussion).
+void DrawHail(const Surface &view)
+{
+	if (Hail.text.empty() || SDL_GetTicks() > Hail.until) return;
+	const int width = std::min(460, view.w() - 40);
+	const std::string text = WordWrapString(Hail.text, static_cast<unsigned>(width));
+	const int lines = static_cast<int>(std::count(text.begin(), text.end(), '\n')) + 1;
+	const int y = view.h() * 3 / 4 - lines * 14;
+	DrawString(view, text, Rectangle { Point { (view.w() - width) / 2, y }, Size { width, lines * 14 + 4 } },
+	    { .flags = UiFlags::ColorWhitegold | UiFlags::AlignCenter | UiFlags::Outlined, .lineHeight = 14 });
 }
 
 void Start()
@@ -2105,14 +2351,15 @@ void RetroHavenUiUpdate()
 		U.chatUserSet = true;
 	}
 	if (U.chatShown || talkflag) U.unread = 0;
+	UpdateHails(now);
 }
 
 void RetroHavenUiDraw(const Surface &out)
 {
 	if (!RetroHavenActive() || !U.started || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
 	const Surface view = out.subregionY(0, std::min(out.h(), GetMainPanel().position.y));
+	DrawHail(view);
 	if (NativeScreenOpen() && !U.dialog) return;
-	DrawMarkers(view);
 	if (U.dialog) {
 		DrawCounters(view);
 		DrawDialog(view);
@@ -2479,18 +2726,67 @@ void RetroHavenUiOnChoice(std::function<void(const std::string &id, const std::s
 	U.onChoice = std::move(callback);
 }
 
-// ---------------------------------------------------------------- journal (bouton QUETES natif)
-void RetroHavenUiFolkDrawn(const std::string &id, Point head)
+// ---------------------------------------------------------------- signaux des quetes (10/12)
+std::string RetroHavenUiText(std::string_view key)
 {
-	if (!RetroHavenActive()) return;
-	const char mark = MarkerFor(id);
-	if (mark != '\0' && Markers.size() < 16) Markers.push_back({ head + Displacement { 0, -26 }, mark });
-	static bool logged = false;
-	if (mark != '\0' && !logged) {
-		logged = true;
-		RetroCoreLogInfo(std::string("Haven UI: marker ") + mark + " over " + id + ".");
-	}
+	return T(key);
 }
+
+std::string RetroHavenUiHailText(const std::string &npc, char kind)
+{
+	return HailFor(npc, kind);
+}
+
+const uint8_t *RetroHavenUiPentTrn(HavenQuestKind kind, HavenQuestState state)
+{
+	// Les pentacles rouges du jeu (tout indice a dominante rouge) pris dans la rampe du genre, nuance pour nuance ;
+	// a rendre : pleine clarte, a prendre ou prise : trois nuances plus sombres ; sujet epuise : gris.
+	static std::array<std::array<uint8_t, 256>, 20> tables;
+	std::array<uint8_t, 256> &trn = tables[static_cast<size_t>(kind) * 4 + static_cast<size_t>(state)];
+	const int dim = state == HavenQuestState::ToReturn ? 0 : 3;
+	for (int i = 0; i < 256; i++) {
+		trn[i] = static_cast<uint8_t>(i);
+		int shade = -1;
+		if (i >= PAL16_RED && i < PAL16_RED + 16) shade = i - PAL16_RED;
+		else if (i >= PAL8_RED && i < PAL8_RED + 8) shade = 2 * (i - PAL8_RED);
+		else if (i > 0 && i < 128) {
+			const SDL_Color &c = orig_palette[i];
+			if (c.r > 40 && c.r * 2 > c.g * 3 && c.r * 2 > c.b * 3) shade = (255 - c.r) * 16 / 256;
+		}
+		if (shade < 0) continue;
+		trn[i] = state == HavenQuestState::Done ? static_cast<uint8_t>(PAL16_GRAY + std::clamp(shade + 2, 0, 15)) : QuestShade(kind, shade + dim);
+	}
+	return trn.data();
+}
+
+uint8_t RetroHavenUiOutline(const std::string &npc, uint8_t native)
+{
+	if (!RetroHavenActive() || npc.empty()) return native;
+	const Signal &signal = SignalOf(npc);
+	if (!signal.any) return native;
+	return QuestShade(signal.kind, signal.state == HavenQuestState::ToReturn ? 0 : 3);
+}
+
+std::string RetroHavenUiHoverQuest(const std::string &npc)
+{
+	if (!RetroHavenActive() || npc.empty()) return {};
+	const Signal &signal = SignalOf(npc);
+	if (!signal.any) return {};
+	return T(signal.state == HavenQuestState::ToReturn ? "hover_waits" : "hover_needs");
+}
+
+std::vector<RetroHavenRune> RetroHavenUiRunes()
+{
+	std::vector<RetroHavenRune> runes;
+	if (!RetroHavenActive()) return runes;
+	for (const HavenFolkAt &folk : RetroHavenFolkAround()) {
+		const Signal &signal = SignalOf(folk.id);
+		if (signal.any) runes.push_back({ folk.tile, QuestShade(signal.kind, signal.state == HavenQuestState::ToReturn ? 0 : 4) });
+	}
+	return runes;
+}
+
+// ---------------------------------------------------------------- journal (bouton QUETES natif)
 
 void RetroHavenUiQuestlogStart()
 {
@@ -2543,10 +2839,16 @@ bool RetroHavenUiDrawQuestLog(const Surface &out)
 		const int width = GetLineWidth(title);
 		const int x = X + std::max((Width - width) / 2, 0);
 		const bool marked = i == JournalSelected;
-		if (marked && pSPentSpn2Cels) ClxDraw(out, GetPanelPosition(UiPanels::Quest, { x - 20, y + 13 }), (*pSPentSpn2Cels)[PentSpn2Spin()]);
+		// Pentacles d'une quete du havre a la couleur de son genre (chaines d'histoire : or ; a rendre : pleine clarte).
+		const uint8_t *trn = entries[i].haven ? RetroHavenUiPentTrn(HavenQuestKind::Story, entries[i].toReturn ? HavenQuestState::ToReturn : HavenQuestState::Taken) : nullptr;
+		const auto pent = [&](Point at) {
+			if (trn != nullptr) ClxDrawTRN(out, at, (*pSPentSpn2Cels)[PentSpn2Spin()], trn);
+			else ClxDraw(out, at, (*pSPentSpn2Cels)[PentSpn2Spin()]);
+		};
+		if (marked && pSPentSpn2Cels) pent(GetPanelPosition(UiPanels::Quest, { x - 20, y + 13 }));
 		DrawString(out, title, { GetPanelPosition(UiPanels::Quest, { x, y }), { Width, 0 } },
 		    { .flags = entries[i].done ? UiFlags::ColorWhitegold : UiFlags::ColorWhite });
-		if (marked && pSPentSpn2Cels) ClxDraw(out, GetPanelPosition(UiPanels::Quest, { x + width + 7, y + 13 }), (*pSPentSpn2Cels)[PentSpn2Spin()]);
+		if (marked && pSPentSpn2Cels) pent(GetPanelPosition(UiPanels::Quest, { x + width + 7, y + 13 }));
 		if (!wraps[i].empty()) {
 			y += 14;
 			const int n = static_cast<int>(std::count(wraps[i].begin(), wraps[i].end(), '\n')) + 1;

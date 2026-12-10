@@ -18,6 +18,7 @@
 
 #include "engine/displacement.hpp"
 #include "engine/point.hpp"
+#include "platform/libretro/retro_village.h"
 
 namespace devilution {
 
@@ -97,6 +98,7 @@ void RetroHavenClearFolkHover();
 bool RetroHavenHoverFolkAt(Point cursorTile); // mouse: true when a person is under the cursor
 void RetroHavenHoverFolkGamepad();            // gamepad: the person the action would talk to
 std::string RetroHavenFolkHoverName();        // translated, empty: none
+std::string RetroHavenFolkHoverId();          // id of the person under the cursor ("tremain"), empty: none
 bool RetroHavenClickFolk();                   // left click on the person under the cursor
 bool RetroHavenWalkingToTalk();               // the hero walks to a person to talk to it (the gamepad lets him)
 // A value of haven\player.ini ("key=value"), empty when missing (state of the hero kept by the API).
@@ -160,5 +162,16 @@ std::string RetroHavenStateValue(const std::string &key); // cle de la session (
 std::vector<RetroHavenGhostView> RetroHavenGhostsHere(); // fantomes du meme lieu que le heros
 // Portrait de classe (sprite du jeu, debout, vers le sud) dans un carre ; false : rien dessine.
 bool RetroHavenDrawPortrait(const Surface &out, Point topLeft, int size, int heroClass, int gfx, int headDrop);
+// Signaux des quetes du havre (10/12) : sujets de quete d'un habitant (Parler a X, au-dessus de Potins), Tremain
+// (retro_village) et Gillian ; sujet choisi (le menu natif se ferme sur la reponse du havre).
+std::vector<RetroFolkQuestLine> RetroHavenTopicsOf(const std::string &id);
+void RetroHavenTopicChosen(const std::string &id, int action);
+// Les habitants du lieu du heros (interieur, ou village : ceux du village vivant et ceux du jeu), avec leur case.
+struct HavenFolkAt {
+	std::string id;
+	Point tile;
+};
+std::vector<HavenFolkAt> RetroHavenFolkAround();
+std::string RetroHavenTownerId(int towner); // "gillian" pour TOWN_BMAID, vide sinon
 
 } // namespace devilution

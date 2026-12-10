@@ -22,6 +22,9 @@
 #include "utils/language.h"
 #include "utils/ui_fwd.h"
 #include "utils/utf8.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_havre_ui.h"
+#endif
 
 #ifdef _DEBUG
 #include "debug.h"
@@ -1312,6 +1315,37 @@ void SearchAutomapItem(const Surface &out, const Displacement &myPlayerOffset, i
 	}
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+/**
+ * @brief NelfePlay haven (10/12): a rune at the place of a townsperson with a quest to take or to return, in the color
+ * of its kind (a circled pentagram, like the one of the game, smaller); nothing is drawn in the world.
+ */
+void DrawHavenRunes(const Surface &out, const Displacement &myPlayerOffset)
+{
+	const int scale = (GetAutomapType() == AutomapType::Minimap) ? MinimapScale : AutoMapScale;
+	for (const RetroHavenRune &rune : RetroHavenUiRunes()) {
+		const int px = rune.tile.x - 2 * AutomapOffset.deltaX - ViewPosition.x;
+		const int py = rune.tile.y - 2 * AutomapOffset.deltaY - ViewPosition.y;
+		Point screen = {
+			(myPlayerOffset.deltaX * scale / 100 / 2) + (px - py) * AmLine(AmLineLength::DoubleTile) + gnScreenWidth / 2,
+			(myPlayerOffset.deltaY * scale / 100 / 2) + (px + py) * AmLine(AmLineLength::FullTile) + (gnScreenHeight - GetMainPanel().size.height) / 2
+		};
+		if (CanPanelsCoverView()) {
+			if (IsRightPanelOpen())
+				screen.x -= 160;
+			if (IsLeftPanelOpen())
+				screen.x += 160;
+		}
+		screen.y -= AmLine(AmLineLength::FullTile);
+		const int radius = std::max(AmLine(AmLineLength::DoubleTile) * 3 / 2, 6);
+		DrawMapEllipse(out, screen + Displacement { 0, 1 }, radius, 0); // shadow
+		DrawMapStar(out, screen + Displacement { 0, 1 }, radius, 0);
+		DrawMapEllipse(out, screen, radius, rune.color);
+		DrawMapStar(out, screen, radius, rune.color);
+	}
+}
+#endif
+
 /**
  * @brief Renders an arrow on the automap, centered on and facing the direction of the player.
  */
@@ -1841,6 +1875,9 @@ void DrawAutomap(const Surface &out)
 
 	if (AutoMapShowItems)
 		SearchAutomapItem(out, myPlayerOffset, 8, [](Point position) { return dItem[position.x][position.y] != 0; });
+#ifdef DEVILUTIONX_LIBRETRO
+	DrawHavenRunes(out, myPlayerOffset);
+#endif
 #ifdef _DEBUG
 	if (IsDebugAutomapHighlightNeeded())
 		SearchAutomapItem(out, myPlayerOffset, std::max(MAXDUNX, MAXDUNY), ShouldHighlightDebugAutomapTile);

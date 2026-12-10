@@ -17,13 +17,17 @@
 // START + B replie ou deplie la discussion. Clavier : O = mode social,
 // ENTREE = ecrire, TAB = canal, ECHAP = replier.
 
+#include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <SDL.h>
 
 #include "controls/controller_buttons.h"
 #include "engine/point.hpp"
+#include "platform/libretro/retro_village.h"
 
 namespace devilution {
 
@@ -67,7 +71,20 @@ void RetroHavenUiQuestlogStart();
 bool RetroHavenUiDrawQuestLog(const Surface &out); // true : liste dessinee par le havre
 bool RetroHavenUiQuestlogMove(int step);
 bool RetroHavenUiQuestlogEnter();
-// Un habitant d'un interieur vient d'etre dessine (tete a l'ecran) : marqueur « ! » ou « ? » au-dessus.
-void RetroHavenUiFolkDrawn(const std::string &id, Point head);
+// Signaux des quetes (decision du user, 10/12 : AUCUN marqueur flottant « ! » ni « ? ») : sujets dans « Parler a X »
+// au-dessus de Potins (stores.cpp), salut a l'approche (sous-titre, une fois par quete et par heros ; rappel une fois
+// par jour de jeu), ligne sous le nom au survol, contour de survol et rune de la carte (TAB) a la couleur du genre.
+// Couleurs des objets de Diablo : histoire or, simple bleu, classe violet, journaliere vert, evenement orange feu ;
+// pleine clarte = a rendre ; sujet epuise en gris. Indices de la palette existante seulement.
+std::string RetroHavenUiText(std::string_view key);                        // un texte de l'interface, dans la langue du jeu
+std::string RetroHavenUiHailText(const std::string &npc, char kind);       // « Gillian : ... », genre a, b ou c (havre_saluts.tsv)
+const uint8_t *RetroHavenUiPentTrn(HavenQuestKind kind, HavenQuestState state); // pentacles d'un sujet
+uint8_t RetroHavenUiOutline(const std::string &npc, uint8_t native);       // contour de survol d'un habitant
+std::string RetroHavenUiHoverQuest(const std::string &npc);                // « A besoin d'aide » / « Attend ton retour », vide sinon
+struct RetroHavenRune {
+	Point tile;
+	uint8_t color;
+};
+std::vector<RetroHavenRune> RetroHavenUiRunes(); // carte (TAB) : habitants du lieu avec une quete a prendre ou a rendre
 
 } // namespace devilution
