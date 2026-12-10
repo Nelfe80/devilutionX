@@ -1393,13 +1393,25 @@ bool GalleryGateOpens(Point gate)
 	return true;
 }
 
+// The skeletons of the gallery, of the level it asks (floor 4 to 5, like a WoW dungeon, 10/12): the
+// captains (targets) are of the captain family, their escort of the axe family; the map says which ones.
+bool IsGalleryCaptain(_monster_id type)
+{
+	return type == MT_WSKELSD || type == MT_TSKELSD || type == MT_RSKELSD || type == MT_XSKELSD;
+}
+
+bool IsGalleryEscort(_monster_id type)
+{
+	return type == MT_WSKELAX || type == MT_TSKELAX || type == MT_RSKELAX || type == MT_XSKELAX;
+}
+
 // A monster of the map taken off before the hero sees it (a target killed at an earlier visit).
-bool TakeOffMap(Point at, _monster_id type)
+bool TakeOffMap(Point at, bool (*family)(_monster_id))
 {
 	const int id = dMonster[at.x][at.y];
 	if (id <= 0) return false;
 	Monster &monster = Monsters[id - 1];
-	if (monster.type().type != type || monster.isInvalid) return false;
+	if (!family(monster.type().type) || monster.isInvalid) return false;
 	M_ClearSquares(monster);
 	monster.isInvalid = true;
 	return true;
@@ -1421,11 +1433,11 @@ void PrepareGallery(const InteriorLayout &layout)
 	for (const InteriorLayout::GalleryRoom &room : layout.rooms) {
 		bool empty = true;
 		for (const Point at : room.targets) {
-			if (left > 0 && TakeOffMap(at, MT_WSKELSD)) left--;
+			if (left > 0 && TakeOffMap(at, IsGalleryCaptain)) left--;
 			else empty = false;
 		}
 		for (const auto &[at, from] : room.escorts) {
-			if ((empty || from > players) && TakeOffMap(at, MT_WSKELAX)) continue;
+			if ((empty || from > players) && TakeOffMap(at, IsGalleryEscort)) continue;
 			escorts++;
 		}
 	}
@@ -1440,7 +1452,7 @@ int CaptainsAlive()
 	int alive = 0;
 	for (size_t i = 0; i < ActiveMonsterCount; i++) {
 		const Monster &monster = Monsters[ActiveMonsters[i]];
-		if (monster.type().type == MT_WSKELSD && !monster.isInvalid && monster.hitPoints > 0 && monster.mode != MonsterMode::Death) alive++;
+		if (IsGalleryCaptain(monster.type().type) && !monster.isInvalid && monster.hitPoints > 0 && monster.mode != MonsterMode::Death) alive++;
 	}
 	return alive;
 }
