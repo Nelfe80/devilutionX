@@ -1387,7 +1387,7 @@ bool GalleryGateOpens(Point gate)
 		RetroCoreLogInfo("Haven: the gate stays closed, Gillian has not sent the hero yet (gillian.approche).");
 		return false;
 	}
-	if (RetroHavenUiProposeDoor("gillian_galerie", GalleryRequiredLevel)) return true; // with a group: proposed to the group
+	if (RetroHavenUiProposeDoor("gillian", GalleryRequiredLevel)) return true; // with a group: proposed to the group
 	RetroCoreLogInfo("Haven: the gate at " + std::to_string(gate.x) + "," + std::to_string(gate.y) + " opens on Gillian's gallery (step " + std::to_string(step) + ").");
 	EnterInterior(static_cast<size_t>(gallery), std::nullopt);
 	return true;
