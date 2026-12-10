@@ -1815,6 +1815,7 @@ void RetroHavenGameEnded()
 void RetroHavenStopping()
 {
 	RetroPartySoloHeroExit();
+	if (H.active && H.inGame) RetroExpeditionGameEnded(); // RetroArch ferme pendant une expedition : expedition.json abandoned
 	ExitExport();
 }
 
