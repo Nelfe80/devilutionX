@@ -3310,6 +3310,11 @@ void InitLevelMonsters()
 void GetLevelMTypes()
 {
 	AddMonsterType(MT_GOLEM, PLACE_SPECIAL);
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: the number of an interior is no dungeon depth (Gillian's gallery is 18,
+	// the level of Hellfire's Hork Spawn): its monsters come from its map only.
+	if (setlevel && IsNelfeInterior(setlvlnum)) return;
+#endif
 	if (currlevel == 16) {
 		AddMonsterType(MT_ADVOCATE, PLACE_SCATTER);
 		AddMonsterType(MT_RBLACK, PLACE_SCATTER);

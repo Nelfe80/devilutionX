@@ -27,6 +27,8 @@
 #include "cursor.h"
 #include "diablo.h"
 #include "diablo_msg.hpp"
+#include "engine/backbuffer_state.hpp"
+#include "gamemenu.h"
 #include "engine.h"
 #include "engine/render/clx_render.hpp"
 #include "engine/render/text_render.hpp"
@@ -44,6 +46,7 @@
 #include "objects.h"
 #include "lighting.h"
 #include "minitext.h"
+#include "monster.h"
 #include "msg.h"
 #include "pack.h"
 #include "pfile.h"
@@ -159,6 +162,13 @@ struct InteriorLayout {
 		Displacement offset { 0, 0 }; // "offset" [dx, dy] : screen pixels from the tile (a barman pressed to his counter)
 	};
 	std::vector<Folk> folk; // interior folk: id ("ogden", "gillian", "farnham"), tile and offset
+	// Rooms of a quest gallery (layout "rooms", lot 10b): the targets of each room, taken off the map
+	// at the next visit once killed (in this order), and its escort, each one from a number of players.
+	struct GalleryRoom {
+		std::vector<Point> targets;
+		std::vector<std::pair<Point, int>> escorts;
+	};
+	std::vector<GalleryRoom> rooms;
 	// Own tiles of the room: <tiles>.cel (new blocks) + <tiles>.min (pieces of
 	// the cathedral redrawn with them). Empty or missing: the cathedral's.
 	std::string tiles;
@@ -272,6 +282,7 @@ constexpr InteriorDef InteriorDefs[] = {
 	{ SL_NELFE_CELLAR, "cellar", "nelfeplay\\rising_sun_cellar.json" },
 	{ SL_NELFE_CATHEDRAL, "cathedral", "nelfeplay\\tristram_cathedral.json" },
 	{ SL_NELFE_ADRIA_CELLAR, "adria_cellar", "nelfeplay\\adria_cellar.json" },
+	{ SL_NELFE_GALERIE, "galerie", "nelfeplay\\gillian_galerie.json" },
 };
 constexpr size_t InteriorCount = std::size(InteriorDefs);
 static_assert(InteriorCount == SL_NELFE_LAST_INTERIOR - SL_NELFE_FIRST_INTERIOR + 1, "one layout per interior level");
@@ -316,6 +327,13 @@ struct HavenState {
 	int seatNumber = 0;
 	bool seated = false;
 	uint32_t seatReservedAt = 0;
+	// Gillian's gallery (lot 10b): skeleton captains on the map at this visit (-1: not there yet), those
+	// killed at earlier visits (taken off the map), the most killed in all.
+	int galleryPlaced = -1;
+	int galleryBase = 0;
+	int galleryKilled = 0;
+	// The hero fell in the haven: when he wakes up in the tavern (0: he did not).
+	uint32_t reviveAt = 0;
 	// Person of an interior under the cursor or targeted by the gamepad (its id).
 	std::string hoverFolk;
 	Point hoverTile { -1, -1 };
@@ -778,6 +796,18 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 			throw std::runtime_error("spawn or door missing");
 		layout.ambientLight = std::clamp(NumberOr(root, "ambient_light", 3), 0, 15);
 		if (const JsonValue *c = root.Get("combat"); c != nullptr && c->kind == JsonValue::Bool) layout.combat = c->boolean;
+		if (const JsonValue *rooms = root.Get("rooms"); rooms != nullptr && rooms->kind == JsonValue::Array) {
+			for (const auto &item : rooms->items) {
+				InteriorLayout::GalleryRoom room;
+				if (const JsonValue *t = item.Get("targets"); t != nullptr && t->kind == JsonValue::Array)
+					for (const auto &p : t->items)
+						if (Point at; PointFrom(&p, at)) room.targets.push_back(at);
+				if (const JsonValue *e = item.Get("escorts"); e != nullptr && e->kind == JsonValue::Array)
+					for (const auto &p : e->items)
+						if (Point at; PointFrom(&p, at)) room.escorts.push_back({ at, p.items.size() > 2 && p.items[2].kind == JsonValue::Number ? static_cast<int>(p.items[2].number) : 1 });
+				layout.rooms.push_back(std::move(room));
+			}
+		}
 		layout.palette = TextOr(root, "palette");
 		if (!layout.palette.empty() && !FindAsset(layout.palette).ok()) layout.palette.clear();
 		layout.tilesPalette = TextOr(root, "tiles_palette");
@@ -1312,6 +1342,134 @@ void UpdateViewLight(uint32_t now);
 
 void RetroHavenPendingTalk();
 
+// ---------------------------------------------------------------- Gillian's gallery (lot 10b, G1)
+namespace {
+std::string HavenIniValue(const std::string &key);
+void EnterInterior(size_t index, std::optional<Point> spawn);
+
+// A number of haven/player.ini or of this session (state.out.json), 0 if none.
+int GillianNumber(const std::string &key)
+{
+	int value = std::atoi(HavenIniValue(key).c_str());
+	if (const auto it = H.ownedKeys.find(key); it != H.ownedKeys.end()) value = std::max(value, std::atoi(it->second.c_str()));
+	return value;
+}
+
+// The gate of the tavern cellar opens on the gallery once Gillian's story reached its step 5
+// (the key of Ogden): the hero goes through. False: still closed.
+bool GalleryGateOpens(Point gate)
+{
+	if (std::strcmp(CurrentPlace(), "cellar") != 0) return false;
+	const int step = GillianNumber("gillian.etape");
+	const int gallery = InteriorIndex(std::string_view("galerie"));
+	if (step < 5 || gallery < 0 || !InteriorAvailable(static_cast<size_t>(gallery))) return false;
+	RetroCoreLogInfo("Haven: the gate at " + std::to_string(gate.x) + "," + std::to_string(gate.y) + " opens on Gillian's gallery (step " + std::to_string(step) + ").");
+	EnterInterior(static_cast<size_t>(gallery), std::nullopt);
+	return true;
+}
+
+// A monster of the map taken off before the hero sees it (a target killed at an earlier visit).
+bool TakeOffMap(Point at, _monster_id type)
+{
+	const int id = dMonster[at.x][at.y];
+	if (id <= 0) return false;
+	Monster &monster = Monsters[id - 1];
+	if (monster.type().type != type || monster.isInvalid) return false;
+	M_ClearSquares(monster);
+	monster.isInvalid = true;
+	return true;
+}
+
+// Players of the gallery: the haven is played alone today (its group is framed by the API, contract to come).
+int GalleryPlayers()
+{
+	return 1;
+}
+
+// The gallery as the hero finds it (WoW dungeon, 10/12): the captains killed at earlier visits are
+// gone, room by room, with the escort of a room left empty; each room keeps the escort of the players.
+void PrepareGallery(const InteriorLayout &layout)
+{
+	int left = H.galleryBase;
+	int escorts = 0;
+	const int players = GalleryPlayers();
+	for (const InteriorLayout::GalleryRoom &room : layout.rooms) {
+		bool empty = true;
+		for (const Point at : room.targets) {
+			if (left > 0 && TakeOffMap(at, MT_WSKELSD)) left--;
+			else empty = false;
+		}
+		for (const auto &[at, from] : room.escorts) {
+			if ((empty || from > players) && TakeOffMap(at, MT_WSKELAX)) continue;
+			escorts++;
+		}
+	}
+	RetroCoreLogInfo("Haven: gallery prepared, " + std::to_string(H.galleryBase) + " captains killed before, "
+	    + std::to_string(escorts) + " escorts for " + std::to_string(players) + " player(s).");
+}
+
+// The skeleton captains of the gallery: each one killed counts for the hero across visits
+// (gillian.capitaines, 0 to 10, never lower, state.out.json).
+int CaptainsAlive()
+{
+	int alive = 0;
+	for (size_t i = 0; i < ActiveMonsterCount; i++) {
+		const Monster &monster = Monsters[ActiveMonsters[i]];
+		if (monster.type().type == MT_WSKELSD && !monster.isInvalid && monster.hitPoints > 0 && monster.mode != MonsterMode::Death) alive++;
+	}
+	return alive;
+}
+
+void UpdateGallery()
+{
+	if (H.place != "galerie") {
+		H.galleryPlaced = -1;
+		return;
+	}
+	// The place changes before the level is loaded (StartNewLvl): wait for the monsters of the map.
+	if (H.galleryPlaced < 0) {
+		const InteriorLayout *layout = Here();
+		if (CaptainsAlive() == 0 || layout == nullptr) return;
+		H.galleryBase = H.galleryKilled = std::min(10, GillianNumber("gillian.capitaines"));
+		PrepareGallery(*layout);
+		H.galleryPlaced = CaptainsAlive(); // those taken off no longer count (isInvalid)
+		RetroCoreLogInfo("Haven: gallery, " + std::to_string(H.galleryPlaced) + " skeleton captains.");
+		return;
+	}
+	const int killed = std::min(10, H.galleryBase + H.galleryPlaced - CaptainsAlive());
+	if (killed <= H.galleryKilled) return;
+	H.galleryKilled = killed;
+	RetroCoreLogInfo("Haven: gallery, captain killed (" + std::to_string(killed) + "/10).");
+	RetroHavenSetState("gillian.capitaines", std::to_string(std::max(killed, GillianNumber("gillian.capitaines"))));
+	if (killed == 10) RetroCoreLogInfo("Haven: gallery cleared.");
+}
+
+// The hero fell in the haven (user, 10/12): he wakes up in the tavern, whole, with all he had.
+void ReviveInTavern(uint32_t now)
+{
+	if (H.reviveAt == 0 || now < H.reviveAt) return;
+	H.reviveAt = 0;
+	Player &player = *MyPlayer;
+	if (player._pHitPoints > 0) return;
+	MyPlayerIsDead = false;
+	gamemenu_off();
+	ClrPlrPath(player);
+	player.destAction = ACTION_NONE;
+	player._pInvincible = false;
+	dFlags[player.position.tile.x][player.position.tile.y] &= ~DungeonFlag::DeadPlayer;
+	SetPlayerHitPoints(player, player._pMaxHP);
+	player._pMana = player._pMaxMana;
+	player._pManaBase = player._pMaxManaBase;
+	player._pmode = PM_STAND;
+	CalcPlrInv(player, true);
+	StartStand(player, player._pdir);
+	RedrawEverything();
+	const int tavern = InteriorIndex(std::string_view("tavern"));
+	RetroCoreLogInfo("Haven: the hero wakes up in the tavern.");
+	if (tavern >= 0) EnterInterior(static_cast<size_t>(tavern), std::nullopt);
+}
+} // namespace
+
 void RetroHavenUpdate()
 {
 	if (!H.active || !gbRunGame || MyPlayer == nullptr || *CurrentPlace() == '\0') return;
@@ -1327,6 +1485,8 @@ void RetroHavenUpdate()
 		UpdateViewLight(now);
 	}
 	VillageUpdate(H.place.c_str());
+	UpdateGallery();
+	ReviveInTavern(now);
 	// A door held by a talk opens again once the hero has stepped off it.
 	if (H.doorHold.x >= 0 && MyPlayer->position.tile != H.doorHold) H.doorHold = { -1, -1 };
 	if (!H.inGame) {
@@ -2110,6 +2270,20 @@ bool RetroHavenEdgeBlocks(Point from, Point to)
 	return EdgeLine(x, y, 1) || EdgeLine(x, y + 1, 1) || EdgeLine(x, y, 2) || EdgeLine(x + 1, y, 2);
 }
 
+bool RetroHavenDeathKeepsAll(const Player &player)
+{
+	if (!H.active || gbIsMultiplayer) return false;
+	return player.isOnLevel(0) || (player.plrIsOnSetLevel && IsNelfeInterior(static_cast<_setlevels>(player.plrlevel)));
+}
+
+bool RetroHavenHeroFell()
+{
+	if (MyPlayer == nullptr || !RetroHavenDeathKeepsAll(*MyPlayer)) return false;
+	H.reviveAt = std::max<uint32_t>(1, SDL_GetTicks() + 1500);
+	RetroCoreLogInfo("Haven: the hero fell in the " + H.place + ", nothing lost.");
+	return true;
+}
+
 bool RetroHavenDiagonalPass(Point from, Point to)
 {
 	for (const auto &[a, b] : DiagonalPasses)
@@ -2653,10 +2827,11 @@ bool RetroHavenInteriorAction()
 			return true;
 		}
 	}
-	// A closed gate within reach.
+	// A closed gate within reach (the one of the tavern cellar opens on Gillian's gallery at step 5).
 	for (const Point &gate : room->gates) {
 		if (TileDistance(hero, gate) <= 1) {
 			MyPlayer->_pdir = GetDirection(hero, gate);
+			if (GalleryGateOpens(gate)) return true;
 			InitDiabloMsg(_("The gate is closed."));
 			return true;
 		}

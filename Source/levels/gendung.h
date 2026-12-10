@@ -65,8 +65,11 @@ enum _setlevels : int8_t {
 	// The hidden cellar under Adria's shack (two states of the same room, chosen
 	// when the hero enters: see the layout key "states").
 	SL_NELFE_ADRIA_CELLAR,
+	// Gillian's gallery behind the gate of the tavern cellar (lot 10b: a quest gallery
+	// with its own fixed map, decision of the user of 09/12).
+	SL_NELFE_GALERIE,
 	SL_NELFE_FIRST_INTERIOR = SL_NELFE_TAVERN,
-	SL_NELFE_LAST_INTERIOR = SL_NELFE_ADRIA_CELLAR,
+	SL_NELFE_LAST_INTERIOR = SL_NELFE_GALERIE,
 };
 
 /** NelfePlay haven: an interior of Tristram (tavern, its upstairs, a house). */
