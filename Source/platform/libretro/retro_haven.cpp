@@ -6,6 +6,7 @@
 #include "platform/libretro/retro_party.h"
 #include "platform/libretro/retro_party_codec.h"
 #include "platform/libretro/retro_village.h"
+#include "platform/libretro/retro_ambiance.h"
 #include "platform/libretro/retro_json.hpp"
 
 #include <algorithm>
@@ -1706,6 +1707,19 @@ void ReviveInTavern(uint32_t now)
 	RetroCoreLogInfo("Haven: the hero wakes up in the tavern.");
 	if (tavern >= 0) EnterInterior(static_cast<size_t>(tavern), std::nullopt);
 }
+// Distance (tiles, the larger of the two axes) from the hero to the nearest flame of the room, -1: none.
+int NearestFlame()
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr || !RetroHavenViewInterior() || MyPlayer == nullptr) return -1;
+	int best = -1;
+	for (const InteriorLayout::Flame &flame : room->flames) {
+		const Point hero = MyPlayer->position.tile;
+		const int d = std::max(std::abs(hero.x - flame.at.x), std::abs(hero.y - flame.at.y));
+		if (best < 0 || d < best) best = d;
+	}
+	return best;
+}
 } // namespace
 
 void RetroHavenUpdate()
@@ -1722,6 +1736,8 @@ void RetroHavenUpdate()
 		UpdateSeat(now);
 		UpdateViewLight(now);
 	}
+	// Ambience of the place (user, 10/12): the crackle of the nearest flame of a room (retro_ambiance.cpp).
+	RetroAmbianceFire(NearestFlame());
 	VillageUpdate(H.place.c_str());
 	UpdateGallery();
 	UpdateCrypt();

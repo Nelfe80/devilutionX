@@ -2904,6 +2904,11 @@ void RestoreDiabloSnapshotRuntime(const std::array<int32_t, 4> &state)
 
 bool diablo_is_focused()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay libretro: the core has no window of its own (SDL dummy video, no keyboard focus ever): the
+	// frontend owns the focus. Asked here, music_start muted every track (no music in the haven, 10/12).
+	return true;
+#endif
 #ifndef USE_SDL1
 	return SDL_GetKeyboardFocus() == ghMainWnd;
 #else
