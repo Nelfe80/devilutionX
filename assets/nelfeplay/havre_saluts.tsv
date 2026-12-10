@@ -1,6 +1,8 @@
 # Saluts a l'approche du havre de Diablo (10/12). genre : a = quelque chose pour toi (quete a rendre), b = besoin d'aide
-# (quete a prendre), c = rappel d'une quete prise et non rendue (une fois par jour de jeu au plus). voix_en : texte de la future
-# voix (anglais) ; fr, en, es : sous-titres. Une replique est tiree au hasard parmi celles d'un habitant et d'un genre.
+# (quete a prendre), c = rappel d'une quete prise et non rendue (une fois par jour de jeu au plus). Pas de sous-titre (user,
+# 10/12) : chaque replique a sa voix, nelfeplay\voices\salut_<cle>_<fr|en|es>.wav, ou salut_<cle>.wav pour toutes les
+# langues (WAV mono 16 bits 22050 Hz). voix_en, fr, en, es : textes des voix a generer. Sans voix, le salut se tait.
+# Une replique est tiree au hasard parmi celles d'un habitant et d'un genre qui ont une voix.
 cle	pnj	genre	voix_en	fr	en	es
 ogden_a1	ogden	a	There you are! I set something aside for you, friend.	Te voilà ! Je t'ai mis quelque chose de côté, l'ami.	There you are! I set something aside for you, friend.	¡Ahí estás! Te he guardado algo, amigo.
 ogden_a2	ogden	a	Come by the bar when you can. I owe you more than a drink.	Passe au comptoir quand tu peux. Je te dois plus qu'une chope.	Come by the bar when you can. I owe you more than a drink.	Pasa por la barra cuando puedas. Te debo más que una jarra.

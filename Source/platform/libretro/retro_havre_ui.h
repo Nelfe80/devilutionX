@@ -77,7 +77,7 @@ bool RetroHavenUiQuestlogEnter();
 // Couleurs des objets de Diablo : histoire or, simple bleu, classe violet, journaliere vert, evenement orange feu ;
 // pleine clarte = a rendre ; sujet epuise en gris. Indices de la palette existante seulement.
 std::string RetroHavenUiText(std::string_view key);                        // un texte de l'interface, dans la langue du jeu
-std::string RetroHavenUiHailText(const std::string &npc, char kind);       // « Gillian : ... », genre a, b ou c (havre_saluts.tsv)
+std::string RetroHavenUiGillianTaken(int captains);                     // reponse de Gillian, expedition en cours (n/10)
 const uint8_t *RetroHavenUiPentTrn(HavenQuestKind kind, HavenQuestState state); // pentacles d'un sujet
 uint8_t RetroHavenUiOutline(const std::string &npc, uint8_t native);       // contour de survol d'un habitant
 std::string RetroHavenUiHoverQuest(const std::string &npc);                // « A besoin d'aide » / « Attend ton retour », vide sinon

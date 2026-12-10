@@ -2823,7 +2823,7 @@ void RetroHavenTopicChosen(const std::string &id, int action)
 		return;
 	case HavenQuestState::Taken:
 		stextflag = TalkID::None;
-		InitDiabloMsg(RetroHavenUiHailText("gillian", 'c'));
+		InitDiabloMsg(RetroHavenUiGillianTaken(std::min(10, GillianNumber("gillian.capitaines"))));
 		RetroCoreLogInfo("Haven: Gillian's topic, expedition under way (" + std::to_string(std::min(10, GillianNumber("gillian.capitaines"))) + "/10 captains).");
 		return;
 	case HavenQuestState::ToReturn:

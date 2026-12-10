@@ -135,12 +135,15 @@ constexpr Text Texts[] = {
 	{ "gillian_low", "Gillian: Come back when you are level {}. What lurks under the tavern is not for you yet.",
 	    "Gillian : Reviens quand tu auras le niveau {}. Ce qui rôde sous la taverne n'est pas encore pour toi.",
 	    "Gillian: Vuelve cuando tengas el nivel {}. Lo que acecha bajo la taberna aún no es para ti." },
-	// Signaux des quetes (10/12) : reponse de Gillian a la quete rendue, ligne sous le nom au survol, sous-titre d'un salut.
+	// Signaux des quetes (10/12) : reponses de Gillian (quete rendue, expedition en cours), ligne sous le nom au survol.
+	// Les saluts a l'approche n'ont PAS de texte (user, 10/12) : seulement leur voix.
 	{ "gillian_thanks", "Gillian: The whispers are gone. Thank you, from the bottom of my heart.",
 	    "Gillian : Les murmures se sont tus. Merci, du fond du cœur.", "Gillian: Los susurros han cesado. Gracias, de todo corazón." },
 	{ "hover_needs", "Needs help", "A besoin d'aide", "Necesita ayuda" },
 	{ "hover_waits", "Awaits your return", "Attend ton retour", "Espera tu regreso" },
-	{ "hail_fmt", "{}: {}", "{} : {}", "{}: {}" },
+	{ "gillian_taken", "Gillian: The captains still whisper under the tavern ({}/10). Silence them, please.",
+	    "Gillian : Les capitaines murmurent encore sous la taverne ({}/10). Fais-les taire, je t'en prie.",
+	    "Gillian: Los capitanes aún susurran bajo la taberna ({}/10). Hazlos callar, por favor." },
 	{ "social_hint", "START+Y: PARTY AND CHAT", "START+Y : GROUPE ET DISCUSSION", "START+Y: GRUPO Y CHAT" },
 	{ "door", "DOOR: {}", "PORTE : {}", "PUERTA: {}" },
 	{ "door_title", "DOOR:", "PORTE :", "PUERTA:" },
@@ -2096,13 +2099,14 @@ const Signal &SignalOf(const std::string &npc)
 }
 
 // Les saluts a l'approche (havre_saluts.tsv : cle, pnj, genre, voix_en, fr, en, es) : a = quelque chose pour toi
-// (quete a rendre), b = besoin d'aide (a prendre), c = rappel d'une quete prise. Sous-titres seuls tant que les voix
-// n'existent pas.
+// (quete a rendre), b = besoin d'aide (a prendre), c = rappel d'une quete prise. Une voix par replique, SANS sous-titre
+// (user, 10/12) : nelfeplay\voices\salut_<cle>_<langue>.wav (fr, en, es) si elle existe, sinon salut_<cle>.wav ; WAV
+// mono 16 bits 22050 Hz comme les autres voix du havre. Sans voix, le salut se tait et ne compte pas (il viendra quand
+// la voix sera livree). Les colonnes de texte restent la source des voix a generer.
 struct HailLine {
 	std::string key;
 	std::string npc;
 	char kind = '?';
-	std::array<std::string, 3> text; // en, fr, es
 };
 std::vector<HailLine> HailLines;
 bool HailsRead = false;
@@ -2138,7 +2142,7 @@ void ReadHails()
 				from = tab + 1;
 			}
 			if (fields.size() < 7 || fields[0] == "cle" || fields[2].size() != 1) continue;
-			HailLines.push_back({ fields[0], fields[1], fields[2][0], { fields[5], fields[4], fields[6] } });
+			HailLines.push_back({ fields[0], fields[1], fields[2][0] });
 		}
 	} catch (const std::exception &e) {
 		RetroCoreLogInfo(std::string("Haven UI: havre_saluts.tsv unreadable: ") + e.what());
@@ -2155,25 +2159,31 @@ uint32_t HailPick(uint32_t count)
 	return count == 0 ? 0 : state % count;
 }
 
-std::string FolkShortName(const std::string &npc)
+// La voix d'une replique : d'abord celle de la langue du jeu, puis celle sans langue ; None si aucune (resultat garde :
+// une voix absente n'est pas recherchee a chaque image).
+SfxID HailVoice(const std::string &key)
 {
-	std::string name = npc;
-	if (!name.empty() && name[0] >= 'a' && name[0] <= 'z') name[0] = static_cast<char>(name[0] - 'a' + 'A');
-	return name;
+	static std::map<std::string, SfxID> known;
+	if (const auto it = known.find(key); it != known.end()) return it->second;
+	static constexpr std::array<const char *, 3> Codes { "en", "fr", "es" };
+	SfxID sfx = RetroStreamSfx("nelfeplay\\voices\\salut_" + key + "_" + Codes[LanguageIndex()] + ".wav");
+	if (sfx == SfxID::None) sfx = RetroStreamSfx("nelfeplay\\voices\\salut_" + key + ".wav");
+	known[key] = sfx;
+	return sfx;
 }
 
-// Une replique au hasard de cet habitant et de ce genre, « Nom : texte » dans la langue du jeu ; vide sinon.
-std::string HailFor(const std::string &npc, char kind, std::string *key = nullptr)
+// Une replique au hasard de cet habitant et de ce genre, parmi celles qui ont une voix ; None sinon.
+SfxID HailFor(const std::string &npc, char kind, std::string *key)
 {
 	ReadHails();
-	std::vector<const HailLine *> matching;
+	std::vector<std::pair<const HailLine *, SfxID>> voiced;
 	for (const HailLine &line : HailLines)
-		if (line.npc == npc && line.kind == kind) matching.push_back(&line);
-	if (matching.empty()) return {};
-	const HailLine &line = *matching[HailPick(static_cast<uint32_t>(matching.size()))];
-	if (key != nullptr) *key = line.key;
-	const std::string &text = line.text[LanguageIndex()].empty() ? line.text[0] : line.text[LanguageIndex()];
-	return fmt::format(fmt::runtime(T("hail_fmt")), FolkShortName(npc), text);
+		if (line.npc == npc && line.kind == kind)
+			if (const SfxID sfx = HailVoice(line.key); sfx != SfxID::None) voiced.emplace_back(&line, sfx);
+	if (voiced.empty()) return SfxID::None;
+	const auto &[line, sfx] = voiced[HailPick(static_cast<uint32_t>(voiced.size()))];
+	*key = line->key;
+	return sfx;
 }
 
 bool ListHas(const std::string &list, const std::string &item)
@@ -2189,11 +2199,10 @@ bool ListHas(const std::string &list, const std::string &item)
 }
 
 struct HailShow {
-	std::string text;
-	uint32_t until = 0;
 	uint32_t last = 0;
 	std::string place;
 	uint32_t placeSince = 0;
+	std::set<std::string> silentLogged; // un salut muet n'est journalise qu'une fois
 };
 HailShow Hail;
 
@@ -2208,7 +2217,7 @@ void UpdateHails(uint32_t now)
 		Hail.placeSince = now;
 	}
 	if (now - Hail.placeSince < 2500 || (Hail.last != 0 && now - Hail.last < 12000)) return;
-	if (MyPlayer == nullptr || stextflag != TalkID::None || qtextflag || U.dialog) return;
+	if (MyPlayer == nullptr || stextflag != TalkID::None || qtextflag || U.dialog || RetroStreamPlaying()) return;
 	const Point hero = MyPlayer->position.tile;
 	for (const HavenFolkAt &folk : RetroHavenFolkAround()) {
 		if (std::max(std::abs(folk.tile.x - hero.x), std::abs(folk.tile.y - hero.y)) > HailReach) continue;
@@ -2245,27 +2254,18 @@ void UpdateHails(uint32_t now)
 			if (memory.size() > 64) memory = mark;
 		}
 		std::string lineKey;
-		std::string text = HailFor(folk.id, kind, &lineKey);
-		if (text.empty()) continue;
+		const SfxID voice = HailFor(folk.id, kind, &lineKey);
+		if (voice == SfxID::None) { // muet tant que la voix n'est pas livree : rien ne compte
+			if (Hail.silentLogged.insert(folk.id + kind + chosen->quest).second)
+				RetroCoreLogInfo("Haven UI: hail " + folk.id + " " + std::string(1, kind) + " " + chosen->quest + " silent (no voice).");
+			continue;
+		}
 		RetroHavenSetState(memoryKey, memory);
-		Hail.text = std::move(text);
-		Hail.until = now + 6000 + 40 * static_cast<uint32_t>(Hail.text.size());
+		PlaySfxLoc(voice, folk.tile, false);
 		Hail.last = now;
-		RetroCoreLogInfo("Haven UI: hail " + folk.id + " " + std::string(1, kind) + " " + chosen->quest + " (" + lineKey + ").");
+		RetroCoreLogInfo("Haven UI: hail " + folk.id + " " + std::string(1, kind) + " " + chosen->quest + " (" + lineKey + ", voice).");
 		return;
 	}
-}
-
-// Le sous-titre du salut, centre aux trois quarts de la vue (au-dessus de la discussion).
-void DrawHail(const Surface &view)
-{
-	if (Hail.text.empty() || SDL_GetTicks() > Hail.until) return;
-	const int width = std::min(460, view.w() - 40);
-	const std::string text = WordWrapString(Hail.text, static_cast<unsigned>(width));
-	const int lines = static_cast<int>(std::count(text.begin(), text.end(), '\n')) + 1;
-	const int y = view.h() * 3 / 4 - lines * 14;
-	DrawString(view, text, Rectangle { Point { (view.w() - width) / 2, y }, Size { width, lines * 14 + 4 } },
-	    { .flags = UiFlags::ColorWhitegold | UiFlags::AlignCenter | UiFlags::Outlined, .lineHeight = 14 });
 }
 
 void Start()
@@ -2386,7 +2386,6 @@ void RetroHavenUiDraw(const Surface &out)
 {
 	if (!RetroHavenActive() || !U.started || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
 	const Surface view = out.subregionY(0, std::min(out.h(), GetMainPanel().position.y));
-	DrawHail(view);
 	if (NativeScreenOpen() && !U.dialog) return;
 	if (U.dialog) {
 		DrawCounters(view);
@@ -2766,9 +2765,9 @@ std::string RetroHavenUiText(std::string_view key)
 	return T(key);
 }
 
-std::string RetroHavenUiHailText(const std::string &npc, char kind)
+std::string RetroHavenUiGillianTaken(int captains)
 {
-	return HailFor(npc, kind);
+	return Tf("gillian_taken", captains);
 }
 
 const uint8_t *RetroHavenUiPentTrn(HavenQuestKind kind, HavenQuestState state)
