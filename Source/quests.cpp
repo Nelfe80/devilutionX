@@ -32,6 +32,7 @@
 #include "utils/utf8.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_havre_ui.h"
 #endif
 
 #ifdef _DEBUG
@@ -822,6 +823,9 @@ void DrawQuestLog(const Surface &out)
 	}
 	const auto x = InnerPanel.position.x;
 	ClxDraw(out, GetPanelPosition(UiPanels::Quest, { 0, 351 }), (*pQLogCel)[0]);
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenUiDrawQuestLog(out)) return; // NelfePlay : journal du havre (quetes du havre, puis celles du jeu)
+#endif
 	int y = InnerPanel.position.y + ListYOffset;
 	for (int i = 0; i < EncounteredQuestCount; i++) {
 		if (i == FirstFinishedQuest) {
@@ -882,10 +886,16 @@ void StartQuestlog()
 
 	SelectedQuest = FirstFinishedQuest == 0 ? -1 : 0;
 	QuestLogIsOpen = true;
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenUiQuestlogStart(); // NelfePlay : journal du havre
+#endif
 }
 
 void QuestlogUp()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenUiQuestlogMove(-1)) return; // NelfePlay : journal du havre
+#endif
 	if (FirstFinishedQuest == 0) {
 		SelectedQuest = -1;
 	} else {
@@ -899,6 +909,9 @@ void QuestlogUp()
 
 void QuestlogDown()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenUiQuestlogMove(1)) return; // NelfePlay : journal du havre
+#endif
 	if (FirstFinishedQuest == 0) {
 		SelectedQuest = -1;
 	} else {
@@ -912,6 +925,9 @@ void QuestlogDown()
 
 void QuestlogEnter()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenUiQuestlogEnter()) return; // NelfePlay : journal du havre
+#endif
 	PlaySFX(SfxID::MenuSelect);
 	if (EncounteredQuestCount != 0 && SelectedQuest >= 0 && SelectedQuest < FirstFinishedQuest)
 		InitQTextMsg(Quests[EncounteredQuests[SelectedQuest]]._qmsg);

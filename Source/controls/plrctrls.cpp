@@ -44,6 +44,7 @@
 #include "utils/str_cat.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_havre_ui.h"
 #endif
 
 namespace devilution {
@@ -77,6 +78,9 @@ bool InGameMenu()
 	    || qtextflag
 	    || gmenu_is_active()
 	    || PauseMode == 2
+#ifdef DEVILUTIONX_LIBRETRO
+	    || RetroHavenUiModal() // NelfePlay : mode social ou dialogue a choix du havre
+#endif
 	    || (MyPlayer != nullptr && MyPlayer->_pInvincible && MyPlayer->_pHitPoints == 0);
 }
 

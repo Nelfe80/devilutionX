@@ -9,6 +9,7 @@
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ville_jour.h"
 #include "platform/libretro/retro_runtime.h"
@@ -507,6 +508,9 @@ void PressKey(SDL_Keycode vkey, uint16_t modState)
 	if (gmenu_presskeys(vkey) || control_presskeys(vkey)) {
 		return;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenUiPressKey(vkey)) return; // NelfePlay : interfaces du havre (O, mode social, dialogue a choix)
+#endif
 
 	if (MyPlayerIsDead) {
 		if (sgnTimeoutCurs != CURSOR_NONE) {
@@ -871,6 +875,7 @@ void RunGameLoop(interface_mode uMsg, bool restoredState = false)
 #ifdef DEVILUTIONX_LIBRETRO
 		RetroCheckpointUpdate();
 		RetroHavenUpdate();
+		RetroHavenUiUpdate(); // NelfePlay : interfaces du havre
 #endif
 
 #ifdef _DEBUG

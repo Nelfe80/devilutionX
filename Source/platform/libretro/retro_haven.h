@@ -12,7 +12,9 @@
 // closed. Contract: E:\claude_travail\temp\havre\CONTRAT.md (NelfePlay).
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
+#include <vector>
 
 #include "engine/displacement.hpp"
 #include "engine/point.hpp"
@@ -134,5 +136,23 @@ void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTa
 // zero everywhere else. Only where the sprite is drawn moves.
 struct Object;
 Displacement RetroHavenObjectOffset(const Object &object);
+
+// Interfaces du havre (retro_havre_ui.cpp, NelfePlay 10/12) : lecture seule.
+struct RetroHavenGhostView {
+	std::string id;
+	std::string name;
+	int heroClass = 0;
+	int level = 0;
+	int gfx = -1;
+	int x = 0, y = 0;
+	bool inGroup = false;
+	bool invitesYou = false;
+};
+std::filesystem::path RetroHavenFolder(); // dossier d'echange (savePath/haven), vide hors havre
+std::string RetroHavenPlaceId();  // "town", un interieur, ou vide
+std::string RetroHavenStateValue(const std::string &key); // cle de la session (state.out.json), sinon player.ini
+std::vector<RetroHavenGhostView> RetroHavenGhostsHere(); // fantomes du meme lieu que le heros
+// Portrait de classe (sprite du jeu, debout, vers le sud) dans un carre ; false : rien dessine.
+bool RetroHavenDrawPortrait(const Surface &out, Point topLeft, int size, int heroClass, int gfx, int headDrop);
 
 } // namespace devilution
