@@ -17,13 +17,17 @@
 // START + B replie ou deplie la discussion. Clavier : O = mode social,
 // ENTREE = ecrire, TAB = canal, ECHAP = replier.
 
+#include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <SDL.h>
 
 #include "controls/controller_buttons.h"
 #include "engine/point.hpp"
+#include "platform/libretro/retro_village.h"
 
 namespace devilution {
 
@@ -36,6 +40,11 @@ bool RetroHavenUiModal();                         // mode social ou dialogue : l
 bool RetroHavenUiPadButton(ControllerButton button, bool up); // true : bouton consomme
 bool RetroHavenUiPressKey(SDL_Keycode key);       // true : touche consommee (apres la saisie native)
 bool RetroHavenUiSendTyped(const char *text);     // ENTREE dans la barre de discussion : true = envoye par le havre
+// Touche pendant la saisie du havre (avant la barre native) : 0 rien, 1 traitee, 2 envoyer le texte tape et garder la
+// saisie ouverte. ECHAP ferme la liste des messages rapides puis replie ; fleche haut champ vide : la liste.
+int RetroHavenUiTalkKey(SDL_Keycode key, bool empty);
+// Gillian tant que le heros n'a pas le niveau de sa galerie (« Reviens quand tu auras le niveau 5. »).
+std::string RetroHavenUiGillianLow(int requiredLevel);
 // Barre de saisie dans la zone de description (maquette « discussion integree », 10/12) : selecteur de canal, cadre
 // du champ, aide ; dessinee AVANT le texte tape, dont elle donne la place (text, textWidth, textHeight). true : havre.
 bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &textHeight);
@@ -55,10 +64,11 @@ void RetroHavenUiShowRecap(const RetroRecap &recap);
 bool RetroHavenUiProposeDoor(const std::string &door, int requiredLevel);
 // Message d'une porte refusee seul, faute de niveau (« Il te faut le niveau 5 pour descendre. »), dans la langue du jeu.
 std::string RetroHavenUiLevelNeeded(int requiredLevel);
-std::string RetroHavenUiText(const char *key); // texte des interfaces dans la langue du jeu (cle de la table)
 // Dialogue a choix (definition dans le coeur, ex. "gillian.approche") : seul,
-// le heros choisit puis confirme ; en groupe, le chef ouvre le vote.
-void RetroHavenUiOpenChoice(const std::string &id);
+// le heros choisit puis confirme ; en groupe, le chef ouvre le vote. Touches des magasins de DevilutionX (10/12) :
+// A ou Entree choisit, B ou Echap revient ; clic = choisir. back : rappele quand le joueur revient (B, Echap,
+// « Je reviens ») : le menu d'ou le dialogue s'est ouvert (« Parler a Gillian »).
+void RetroHavenUiOpenChoice(const std::string &id, std::function<void()> back = {});
 // Option retenue (seul : confirmee ; groupe : vote.json "confirmed").
 void RetroHavenUiOnChoice(std::function<void(const std::string &id, const std::string &option)> callback);
 
@@ -68,7 +78,20 @@ void RetroHavenUiQuestlogStart();
 bool RetroHavenUiDrawQuestLog(const Surface &out); // true : liste dessinee par le havre
 bool RetroHavenUiQuestlogMove(int step);
 bool RetroHavenUiQuestlogEnter();
-// Un habitant d'un interieur vient d'etre dessine (tete a l'ecran) : marqueur « ! » ou « ? » au-dessus.
-void RetroHavenUiFolkDrawn(const std::string &id, Point head);
+// Signaux des quetes (decision du user, 10/12 : AUCUN marqueur flottant « ! » ni « ? ») : sujets dans « Parler a X »
+// au-dessus de Potins (stores.cpp), salut a l'approche (sous-titre, une fois par quete et par heros ; rappel une fois
+// par jour de jeu), ligne sous le nom au survol, contour de survol et rune de la carte (TAB) a la couleur du genre.
+// Couleurs des objets de Diablo : histoire or, simple bleu, classe violet, journaliere vert, evenement orange feu ;
+// pleine clarte = a rendre ; sujet epuise en gris. Indices de la palette existante seulement.
+std::string RetroHavenUiText(std::string_view key);                        // un texte de l'interface, dans la langue du jeu
+std::string RetroHavenUiGillianTaken(int captains);                     // reponse de Gillian, expedition en cours (n/10)
+const uint8_t *RetroHavenUiPentTrn(HavenQuestKind kind, HavenQuestState state); // pentacles d'un sujet
+uint8_t RetroHavenUiOutline(const std::string &npc, uint8_t native);       // contour de survol d'un habitant
+std::string RetroHavenUiHoverQuest(const std::string &npc);                // « A besoin d'aide » / « Attend ton retour », vide sinon
+struct RetroHavenRune {
+	Point tile;
+	uint8_t color;
+};
+std::vector<RetroHavenRune> RetroHavenUiRunes(); // carte (TAB) : habitants du lieu avec une quete a prendre ou a rendre
 
 } // namespace devilution

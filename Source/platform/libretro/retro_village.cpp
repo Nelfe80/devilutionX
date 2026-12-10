@@ -680,6 +680,12 @@ int SecondsOfDayNow()
 
 bool VillageActive() { return V.ok; }
 
+std::string VillageGameDay()
+{
+	if (!V.ok) return {};
+	return GameNow().day;
+}
+
 void VillageTownLoaded()
 {
 	if (!RetroHavenActive()) return;
@@ -838,7 +844,7 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 		const std::optional<ClxSprite> sprite = PoseSprite(live, false);
 		if (!sprite) continue;
 		const Point at = target + Displacement { -CalculateWidth2(96), 0 } + Slide(live.pose) + DataOffset(live);
-		if (V.hoverId == live.actor->id) ClxDrawOutlineSkipColorZero(out, 166, at, *sprite);
+		if (V.hoverId == live.actor->id) ClxDrawOutlineSkipColorZero(out, RetroHavenUiOutline(live.actor->id, 166), at, *sprite);
 		if (live.hasTrn) {
 			// Its colours, then the light of the room (like a unique monster).
 			std::array<uint8_t, 256> lit;
@@ -847,7 +853,6 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 		} else {
 			ClxDrawLight(out, at, *sprite);
 		}
-		RetroHavenUiFolkDrawn(live.actor->id, at + Displacement { 48, -static_cast<int>(sprite->height()) }); // interfaces du havre : marqueur ! ou ?
 	}
 	for (const SwapLive &s : V.swaps) {
 		if (s.shown < 0 || !s.idle) continue;
@@ -858,7 +863,7 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 		const uint32_t step = (SDL_GetTicks() / 150U) % (2 * count);
 		const ClxSprite sprite = list[step < count ? step : 2 * count - 1 - step];
 		const Point at = target + Displacement { -CalculateWidth2(96), 0 };
-		if (V.hoverId == s.swap->id) ClxDrawOutlineSkipColorZero(out, 166, at, sprite);
+		if (V.hoverId == s.swap->id) ClxDrawOutlineSkipColorZero(out, RetroHavenUiOutline(s.swap->id, 166), at, sprite);
 		ClxDrawLight(out, at, sprite);
 	}
 }
@@ -1052,14 +1057,32 @@ std::string RetroFolkName()
 
 std::vector<RetroFolkQuestLine> RetroFolkQuestLines()
 {
+	if (TalkingFolk == nullptr) return {};
+	return RetroFolkQuestLinesOf(TalkingFolk->id);
+}
+
+std::vector<RetroFolkQuestLine> RetroFolkQuestLinesOf(const std::string &id)
+{
 	std::vector<RetroFolkQuestLine> lines;
-	if (TalkingFolk == nullptr || std::strcmp(TalkingFolk->id, "tremain") != 0) return lines;
+	if (id != "tremain") return lines;
 	ReadTremain();
 	if (Tremain.dead) return lines;
-	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), from the caves on.
-	if (Tremain.depth >= 9 && !Tremain.lightforgeGiven) lines.push_back({ std::string(_("Archbishop Lazarus")), 1 });
-	// Fleshdoom (lines 5, 6, 7), once Lazarus was spoken of and deeper.
-	if (Tremain.Said(1) && Tremain.depth >= 11) lines.push_back({ std::string(_("Fleshdoom")), 2 });
+	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), from the caves on; given, the topic stays in grey (10/12).
+	if (Tremain.depth >= 9 || Tremain.Said(1)) {
+		HavenQuestState state = HavenQuestState::Taken;
+		if (!Tremain.Said(1)) state = HavenQuestState::ToTake;
+		else if (Tremain.lightforgeGiven) state = HavenQuestState::Done;
+		else if (Tremain.lazarusDead) state = HavenQuestState::ToReturn;
+		lines.push_back({ std::string(_("Archbishop Lazarus")), 1, HavenQuestKind::Story, state, "tre02" });
+	}
+	// Fleshdoom (lines 5, 6, 7), once Lazarus was spoken of and deeper; to return with Shadowfang, the old key or the
+	// blade dropped in the crypt and carried by the hero (lot 10b, same test as line 7 in RetroFolkQuest).
+	if (Tremain.Said(1) && (Tremain.depth >= 11 || Tremain.Said(5))) {
+		HavenQuestState state = HavenQuestState::Taken;
+		if (!Tremain.Said(5)) state = HavenQuestState::ToTake;
+		else if (Tremain.carriesShadowfang || RetroHavenCarriesShadowfang()) state = HavenQuestState::ToReturn;
+		lines.push_back({ std::string(_("Fleshdoom")), 2, HavenQuestKind::Story, state, "tre03" });
+	}
 	return lines;
 }
 
@@ -1067,6 +1090,7 @@ void RetroFolkQuest(int action)
 {
 	ReadTremain();
 	if (Tremain.dead) return;
+	if (action == 1 && Tremain.lightforgeGiven) return; // a grey topic: nothing more to say
 	if (action == 1) {
 		if (!Tremain.Said(1)) TremainSay(1);
 		else if (!Tremain.lazarusDead) TremainSay(2);

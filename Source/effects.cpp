@@ -323,6 +323,11 @@ SfxID RetroStreamSfx(const std::string &path)
 	if (streaming >= 0) sgpStreamSFX = &sgSFX[static_cast<size_t>(streaming)];
 	return static_cast<SfxID>(sgSFX.size() - 1);
 }
+
+bool RetroStreamPlaying()
+{
+	return sgpStreamSFX != nullptr && sgpStreamSFX->pSnd != nullptr && sgpStreamSFX->pSnd->isPlaying();
+}
 #endif
 
 int GetSFXLength(SfxID nSFX)

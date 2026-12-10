@@ -22,6 +22,8 @@ void VillageUpdate(const char *place);
 // has them before the first frame (never seen a moment at their native place).
 void VillageTownLoaded();
 bool VillageActive();
+// The key of the game day of the village clock (the same on every borne), empty without the village.
+std::string VillageGameDay();
 // A townsperson of the village drawn by the town (its Towners entry): the
 // sprite and offset to draw instead of the native ones, false: native.
 bool VillageTownerSprite(int towner, ClxSprite &sprite, Displacement &offset);
@@ -83,12 +85,21 @@ void RetroFolkOpen(const std::string &id);
 std::string RetroFolkTitle();
 std::string RetroFolkName();
 void RetroFolkGossip();
+// The kind of a quest of the haven, in the colors of Diablo's items (user, 10/12): a story chain gold,
+// a simple quest blue, a class quest violet, a daily one green, a village event fire orange (Gossip stays red).
+enum class HavenQuestKind : uint8_t { Story, Simple, Class, Daily, Event };
+// Where the hero stands with it: to take, taken, to return (the giver waits), finished (a grey topic).
+enum class HavenQuestState : uint8_t { ToTake, Taken, ToReturn, Done };
 // The quest lines of its talk (Talk to <name>), like StartTalk: a title and an action.
 struct RetroFolkQuestLine {
 	std::string title; // translated
 	int action;
+	HavenQuestKind kind = HavenQuestKind::Story;
+	HavenQuestState state = HavenQuestState::ToTake;
+	std::string quest; // short id of the catalogue (CATALOGUE_QUETES_HAVRE.md): "tre02", "gil01"
 };
 std::vector<RetroFolkQuestLine> RetroFolkQuestLines();
+std::vector<RetroFolkQuestLine> RetroFolkQuestLinesOf(const std::string &id);
 void RetroFolkQuest(int action);
 // A person of ours who left the haven for good (Tremain died, lot 10).
 bool RetroFolkGone(const std::string &id);
