@@ -1974,12 +1974,14 @@ bool RetroHavenUiPadButton(ControllerButton button, bool up)
 	if (U.dialog) {
 		// Dialogue a choix : comme les magasins de Diablo, l'action principale (celle qui fait parler) valide et
 		// l'action d'annulation revient, selon la manette du joueur (DevilutionX par defaut : B valide, A revient).
-		const std::string_view action = sgOptions.Padmapper.ActionNameTriggeredByButtonEvent(ControllerButtonEvent { button, false });
-		if (action == "PrimaryAction") {
+		// Touches liees aux actions, lues meme quand l'action est inactive (l'annulation ne l'est que panneau ouvert).
+		const ControllerButtonCombo primary = sgOptions.Padmapper.ButtonComboForAction("PrimaryAction");
+		const ControllerButtonCombo cancel = sgOptions.Padmapper.ButtonComboForAction("CancelAction");
+		if (primary.modifier == ControllerButton_NONE && button == primary.button) {
 			Navigate(Nav::Ok);
 			return consume();
 		}
-		if (action == "CancelAction") {
+		if (cancel.modifier == ControllerButton_NONE && button == cancel.button) {
 			Navigate(Nav::Back);
 			return consume();
 		}
