@@ -1277,9 +1277,10 @@ void DrawChat(const Surface &out)
 	const bool typing = talkflag;
 	if (!U.chatShown && !typing && !Focused(Section::Chat)) return;
 	const int w = 300, x = 6;
-	// Messages rapides : mode social (START + Y), ou liste ouverte pendant la saisie (selecteur MESSAGES, 10/12).
-	const bool quick = (Focused(Section::Chat) && !typing) || (typing && U.quickOpen);
-	const int quickAt = typing ? U.quickRow : U.row;
+	// Messages rapides du mode social (START + Y) dans le cadre ; pendant la saisie, la liste du selecteur MESSAGES a son
+	// propre cadre au-dessus du panneau (DrawQuickList, 10/12 : dans la discussion elle se melait aux messages).
+	const bool quick = Focused(Section::Chat) && !typing;
+	const int quickAt = U.row;
 	U.quickRects.clear();
 	const int lines = 4;
 	const int quickRows = quick ? 7 : 0;
@@ -1327,7 +1328,7 @@ void DrawChat(const Surface &out)
 	Line(out, VoiceLine(), { x + 5, vy + 3 }, w - 10, UiFlags::ColorWhitegold);
 	if (quick) {
 		int qy = vy + 17;
-		Line(out, T(typing ? "quick_list" : "quick"), { x + 5, qy }, w - 10, UiFlags::ColorGold);
+		Line(out, T("quick"), { x + 5, qy }, w - 10, UiFlags::ColorGold);
 		// 12 messages, 6 visibles : la liste defile avec la ligne choisie (fleches quand il en reste au-dessus ou dessous).
 		const int first = std::clamp(quickAt - (QuickVisible - 1), 0, QuickCount - QuickVisible);
 		if (first > 0) Line(out, "^", { x + w - 14, qy }, 10, UiFlags::ColorGold);
@@ -1340,6 +1341,33 @@ void DrawChat(const Surface &out)
 		}
 		if (first + QuickVisible < QuickCount) Line(out, "v", { x + w - 14, qy }, 10, UiFlags::ColorGold);
 	}
+}
+
+Rectangle QuickSelectorRect();
+
+// La liste des messages rapides ouverte par le selecteur MESSAGES (ou la fleche haut, ou la manette) : un cadre a elle,
+// pose sur le haut du panneau, a droite de la discussion ; 6 lignes visibles qui defilent, titre MESSAGES RAPIDES.
+void DrawQuickList(const Surface &out)
+{
+	if (!talkflag || !U.quickOpen) return;
+	const int w = 230;
+	const int h = 4 + 14 + QuickVisible * 12 + 6;
+	const int x = std::clamp(QuickSelectorRect().position.x, 6 + 300 + 4, out.w() - w - 4);
+	const int y = GetMainPanel().position.y - 4 - h;
+	Frame(out, Rectangle { { x, y }, { w, h } }, true);
+	Line(out, T("quick_list"), { x + 6, y + 4 }, w - 12, UiFlags::ColorGold);
+	DrawHorizontalLine(out, { x + 4, y + 17 }, w - 8, GoldDark);
+	const int first = std::clamp(U.quickRow - (QuickVisible - 1), 0, QuickCount - QuickVisible);
+	if (first > 0) Line(out, "^", { x + w - 14, y + 4 }, 10, UiFlags::ColorGold);
+	int qy = y + 20;
+	for (int i = first; i < first + QuickVisible; i++) {
+		const bool focus = U.quickRow == i;
+		if (focus) Spinner(out, { x + 4, qy - 1 });
+		Line(out, T("q" + std::to_string(i)), { x + 20, qy }, w - 24, focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
+		U.quickRects.emplace_back(Rectangle { { x + 2, qy }, Size { w - 4, 12 } }, i);
+		qy += 12;
+	}
+	if (first + QuickVisible < QuickCount) Line(out, "v", { x + w - 14, qy - 12 }, 10, UiFlags::ColorGold);
 }
 
 // Bouton bulle de la discussion (maquette « discussion integree » du user, 10/12) : DANS le panneau natif, en bas a
@@ -2382,6 +2410,7 @@ void RetroHavenUiDraw(const Surface &out)
 	}
 	if (!leftBusy) {
 		DrawChat(view);
+		DrawQuickList(view);
 		if (U.vote.present && U.vote.state == "open" && FindChoice(U.vote.id) != nullptr && !U.social)
 			Line(view, T("vote_running"), { 6, view.h() - 16 }, 300, UiFlags::ColorGold | UiFlags::Outlined);
 	}
@@ -2416,6 +2445,11 @@ bool RetroHavenUiPanelClick(Point mouse)
 			if (!rect.contains(mouse)) continue;
 			U.quickRow = row;
 			SendQuick(row);
+			return true;
+		}
+		// Un clic hors de la liste la referme (le heros ne part pas vers le clic).
+		if (!ChatBubbleRect().contains(mouse)) {
+			U.quickOpen = false;
 			return true;
 		}
 	}
