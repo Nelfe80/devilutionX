@@ -42,6 +42,8 @@ bool RetroHavenUiDrawTalk(const Surface &out);    // barre de saisie : canaux et
 bool RetroHavenUiPortal(int firstLevel);
 // Porte d'expedition proposee par un autre lieu (galerie de Gillian, Fleshdoom).
 bool RetroHavenUiProposeDoor(const std::string &door, int requiredLevel);
+// Message d'une porte refusee seul, faute de niveau (« Il te faut le niveau 5 pour descendre. »), dans la langue du jeu.
+std::string RetroHavenUiLevelNeeded(int requiredLevel);
 // Dialogue a choix (definition dans le coeur, ex. "gillian.approche") : seul,
 // le heros choisit puis confirme ; en groupe, le chef ouvre le vote.
 void RetroHavenUiOpenChoice(const std::string &id);

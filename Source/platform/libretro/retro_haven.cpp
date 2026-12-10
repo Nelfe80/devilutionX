@@ -167,6 +167,7 @@ struct InteriorLayout {
 	// at the next visit once killed (in this order), and its escort, each one from a number of players.
 	struct GalleryRoom {
 		std::vector<Point> targets;
+		std::vector<int> targetFrom; // [x, y, players]: a target there only from that many players (1 by default)
 		std::vector<std::pair<Point, int>> escorts;
 	};
 	std::vector<GalleryRoom> rooms;
@@ -333,6 +334,13 @@ struct HavenState {
 	int galleryPlaced = -1;
 	int galleryBase = 0;
 	int galleryKilled = 0;
+	// Per room at this visit: its captains on the map (monster slots) and the captains left out for a smaller
+	// party (`stand`), which count as killed once the room's captains are dead (10/12, WoW-like scaling).
+	struct GalleryRoomLive {
+		std::vector<int> captains;
+		int stand = 0;
+	};
+	std::vector<GalleryRoomLive> galleryLive;
 	// The hero fell in the haven: when he wakes up in the tavern (0: he did not).
 	uint32_t reviveAt = 0;
 	// Person of an interior under the cursor or targeted by the gamepad (its id).
@@ -803,7 +811,10 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 				InteriorLayout::GalleryRoom room;
 				if (const JsonValue *t = item.Get("targets"); t != nullptr && t->kind == JsonValue::Array)
 					for (const auto &p : t->items)
-						if (Point at; PointFrom(&p, at)) room.targets.push_back(at);
+						if (Point at; PointFrom(&p, at)) {
+							room.targets.push_back(at);
+							room.targetFrom.push_back(p.items.size() > 2 && p.items[2].kind == JsonValue::Number ? static_cast<int>(p.items[2].number) : 1);
+						}
 				if (const JsonValue *e = item.Get("escorts"); e != nullptr && e->kind == JsonValue::Array)
 					for (const auto &p : e->items)
 						if (Point at; PointFrom(&p, at)) room.escorts.push_back({ at, p.items.size() > 2 && p.items[2].kind == JsonValue::Number ? static_cast<int>(p.items[2].number) : 1 });
@@ -1388,6 +1399,13 @@ bool GalleryGateOpens(Point gate)
 		return false;
 	}
 	if (RetroHavenUiProposeDoor("gillian", GalleryRequiredLevel)) return true; // with a group: proposed to the group
+	// Alone, the level is asked at the gate too, like a WoW dungeon (10/12): never anywhere else.
+	if (MyPlayer != nullptr && MyPlayer->getCharacterLevel() < GalleryRequiredLevel) {
+		InitDiabloMsg(RetroHavenUiLevelNeeded(GalleryRequiredLevel));
+		RetroCoreLogInfo("Haven: the gate stays closed, level " + std::to_string(MyPlayer->getCharacterLevel()) + " below "
+		    + std::to_string(GalleryRequiredLevel) + ".");
+		return true;
+	}
 	RetroCoreLogInfo("Haven: the gate at " + std::to_string(gate.x) + "," + std::to_string(gate.y) + " opens on Gillian's gallery (step " + std::to_string(step) + ").");
 	EnterInterior(static_cast<size_t>(gallery), std::nullopt);
 	return true;
@@ -1429,20 +1447,38 @@ void PrepareGallery(const InteriorLayout &layout)
 {
 	int left = H.galleryBase;
 	int escorts = 0;
+	int standing = 0;
 	const int players = GalleryPlayers();
+	H.galleryLive.clear();
 	for (const InteriorLayout::GalleryRoom &room : layout.rooms) {
 		bool empty = true;
-		for (const Point at : room.targets) {
-			if (left > 0 && TakeOffMap(at, IsGalleryCaptain)) left--;
-			else empty = false;
+		HavenState::GalleryRoomLive live;
+		for (size_t t = 0; t < room.targets.size(); t++) {
+			const Point at = room.targets[t];
+			if (left > 0) { // killed at an earlier visit (or counted for a smaller party): gone
+				TakeOffMap(at, IsGalleryCaptain);
+				left--;
+				continue;
+			}
+			empty = false;
+			// A captain for a bigger party (WoW-like, 10/12): off the map, it counts once the room is cleared.
+			if ((t < room.targetFrom.size() ? room.targetFrom[t] : 1) > players) {
+				TakeOffMap(at, IsGalleryCaptain);
+				live.stand++;
+				standing++;
+				continue;
+			}
+			if (const int id = dMonster[at.x][at.y]; id > 0) live.captains.push_back(id - 1);
 		}
+		H.galleryLive.push_back(std::move(live));
 		for (const auto &[at, from] : room.escorts) {
 			if ((empty || from > players) && TakeOffMap(at, IsGalleryEscort)) continue;
 			escorts++;
 		}
 	}
 	RetroCoreLogInfo("Haven: gallery prepared, " + std::to_string(H.galleryBase) + " captains killed before, "
-	    + std::to_string(escorts) + " escorts for " + std::to_string(players) + " player(s).");
+	    + std::to_string(escorts) + " escorts for " + std::to_string(players) + " player(s), " + std::to_string(standing)
+	    + " captains left out for the party size.");
 }
 
 // The skeleton captains of the gallery: each one killed counts for the hero across visits
@@ -1473,7 +1509,17 @@ void UpdateGallery()
 		RetroCoreLogInfo("Haven: gallery, " + std::to_string(H.galleryPlaced) + " skeleton captains.");
 		return;
 	}
-	const int killed = std::min(10, H.galleryBase + H.galleryPlaced - CaptainsAlive());
+	// The captains left out for the party size count once their room's captains are all dead.
+	int credit = 0;
+	for (const HavenState::GalleryRoomLive &live : H.galleryLive) {
+		if (live.stand == 0 || live.captains.empty()) continue;
+		const bool cleared = std::all_of(live.captains.begin(), live.captains.end(), [](int slot) {
+			const Monster &monster = Monsters[slot];
+			return monster.isInvalid || monster.hitPoints <= 0 || monster.mode == MonsterMode::Death;
+		});
+		if (cleared) credit += live.stand;
+	}
+	const int killed = std::min(10, H.galleryBase + H.galleryPlaced - CaptainsAlive() + credit);
 	if (killed <= H.galleryKilled) return;
 	H.galleryKilled = killed;
 	RetroCoreLogInfo("Haven: gallery, captain killed (" + std::to_string(killed) + "/10).");

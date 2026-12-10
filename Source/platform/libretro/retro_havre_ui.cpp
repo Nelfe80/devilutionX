@@ -193,6 +193,27 @@ constexpr Text Texts[] = {
 	{ "too_long", "Message too long.", "Message trop long.", "Mensaje demasiado largo." },
 	{ "blocked_word", "Message refused.", "Message refusé.", "Mensaje rechazado." },
 	{ "unknown_target", "No one by that name.", "Personne de ce nom.", "Nadie con ese nombre." },
+	// (10/12) raisons que l'API et le site emettent aussi : memes formulations que le Data Pack (haven.party.result.*,
+	// haven.chat.result.*) ; sans elles, la cle brute s'affichait.
+	{ "door_unavailable", "This door is not open yet.", "Cette porte n'est pas encore ouverte.", "Esta puerta aún no está abierta." },
+	{ "already_launched", "The expedition has already left.", "L'expédition est déjà partie.", "La expedición ya ha salido." },
+	{ "not_enough_answers", "Not enough answers to confirm.", "Pas assez de réponses pour confirmer.", "No hay suficientes respuestas para confirmar." },
+	{ "bad_members", "The party changed: choose again.", "Le groupe a changé : choisissez à nouveau.", "El grupo ha cambiado: elige de nuevo." },
+	{ "unknown_invite", "This invitation has expired.", "Cette invitation a expiré.", "Esta invitación ha caducado." },
+	{ "unknown_cmd", "Unknown command.", "Commande inconnue.", "Comando desconocido." },
+	{ "only_masked", "This message cannot be sent.", "Ce message ne peut pas être envoyé.", "Este mensaje no se puede enviar." },
+	{ "empty", "Nothing to send.", "Rien à envoyer.", "Nada que enviar." },
+	{ "reported", "Message reported. Thank you.", "Message signalé. Merci.", "Mensaje denunciado. Gracias." },
+	{ "unknown_message", "This message no longer exists.", "Ce message n'existe plus.", "Este mensaje ya no existe." },
+	{ "not_member", "You are not in this party.", "Vous n'êtes pas dans ce groupe.", "No estás en este grupo." },
+	{ "bad_request", "Request refused.", "Demande refusée.", "Solicitud rechazada." },
+	// Porte refusee seul faute de niveau (arbitrage du 10/12, comme une instance de WoW).
+	{ "level_needed", "You need level {} to go down.", "Il te faut le niveau {} pour descendre.", "Necesitas el nivel {} para bajar." },
+	// Libelles du vocal (label_key de chat_in.json, haven.chat.voice.*).
+	{ "zone_live", "VOICE: ZONE, MIC ON", "VOCAL : ZONE, MICRO OUVERT", "VOZ: ZONA, MICRO ABIERTO" },
+	{ "zone_muted", "VOICE: ZONE, MIC OFF", "VOCAL : ZONE, MICRO COUPÉ", "VOZ: ZONA, MICRO CERRADO" },
+	{ "party_live", "VOICE: PARTY, MIC ON", "VOCAL : GROUPE, MICRO OUVERT", "VOZ: GRUPO, MICRO ABIERTO" },
+	{ "party_muted", "VOICE: PARTY, MIC OFF", "VOCAL : GROUPE, MICRO COUPÉ", "VOZ: GRUPO, MICRO CERRADO" },
 };
 
 int LanguageIndex()
@@ -382,7 +403,7 @@ struct UiState {
 	Vote vote;
 	std::vector<ChatLine> chat;
 	std::set<std::string> chatIds;
-	std::string voiceChannel = "off", voiceMic = "off";
+	std::string voiceChannel = "off", voiceMic = "off", voiceLabelKey;
 	std::set<std::string> muted;
 	Inspect inspect;
 	std::set<std::string> declined;
@@ -630,6 +651,7 @@ void ReadChat()
 	if (const JsonValue *voice = root.Get("voice"); voice != nullptr && voice->kind == JsonValue::Object) {
 		U.voiceChannel = TextOr(*voice, "channel");
 		U.voiceMic = TextOr(*voice, "mic");
+		U.voiceLabelKey = TextOr(*voice, "label_key");
 	}
 	U.muted.clear();
 	if (const JsonValue *muted = root.Get("muted"); muted != nullptr && muted->kind == JsonValue::Array)
@@ -1202,6 +1224,11 @@ bool TabShows(Tab tab, const ChatLine &line)
 
 std::string VoiceLine()
 {
+	// Le libelle que l'API fournit d'abord (haven.chat.voice.*), s'il est connu ; sinon celui du canal et du micro.
+	if (!U.voiceLabelKey.empty()) {
+		const std::string label = U.voiceLabelKey.ends_with(".off") ? T("voice_off") : KeyText(U.voiceLabelKey);
+		if (label != U.voiceLabelKey) return label;
+	}
 	if (U.voiceChannel.empty() || U.voiceChannel == "off") return T("voice_off");
 	return Tf("voice_line", T(U.voiceChannel == "party" ? "voice_party" : "voice_zone"), T(U.voiceMic == "on" ? "mic_on" : "mic_off"));
 }
@@ -2129,6 +2156,11 @@ bool RetroHavenUiPortal(int firstLevel)
 	if (!RetroHavenActive() || !U.started || !U.party.present) return false;
 	const int required = firstLevel <= 1 ? 1 : firstLevel <= 5 ? 8 : firstLevel <= 9 ? 13 : 17;
 	return RetroHavenUiProposeDoor("portal_" + std::to_string(firstLevel <= 1 ? 1 : firstLevel), required);
+}
+
+std::string RetroHavenUiLevelNeeded(int requiredLevel)
+{
+	return Tf("level_needed", requiredLevel);
 }
 
 bool RetroHavenUiProposeDoor(const std::string &door, int requiredLevel)
