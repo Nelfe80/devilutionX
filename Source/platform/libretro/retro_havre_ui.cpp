@@ -117,6 +117,7 @@ constexpr Text Texts[] = {
 	{ "q5", "Thanks!", "Merci !", "¡Gracias!" },
 	{ "social_hint", "START+Y: PARTY AND CHAT", "START+Y : GROUPE ET DISCUSSION", "START+Y: GRUPO Y CHAT" },
 	{ "door", "DOOR: {}", "PORTE : {}", "PUERTA: {}" },
+	{ "door_title", "DOOR:", "PORTE :", "PUERTA:" },
 	{ "door_level", "LEVEL {} REQUIRED", "NIVEAU {} REQUIS", "NIVEL {} REQUERIDO" },
 	{ "ready", "READY {}/{}", "PRÊTS {}/{}", "LISTOS {}/{}" },
 	{ "go_in", "GO IN?", "ENTRER ?", "¿ENTRAR?" },
@@ -1036,7 +1037,10 @@ int DrawGroup(const Surface &out)
 	const bool exped = U.expedition.state == "proposed" || U.expedition.state == "launching";
 	const int x = 6, y = 6, w = exped ? 176 : 128; // plus large pendant une expedition : porte et niveau lisibles
 	const int rows = static_cast<int>(U.party.members.size());
-	const int expedLines = exped ? 2 + static_cast<int>(U.expedition.blocked.size()) : 0;
+	// La porte sur ses propres lignes (titre, puis le nom, a la ligne s'il est long) : rien n'est coupe.
+	const std::string doorWrap = exped ? WordWrapString(DoorName(U.expedition.door, U.expedition.labelKey), w - 8, GameFont12, 1) : std::string();
+	const int doorLines = exped ? static_cast<int>(std::count(doorWrap.begin(), doorWrap.end(), '\n')) + 1 : 0;
+	const int expedLines = exped ? 2 + doorLines + static_cast<int>(U.expedition.blocked.size()) : 0;
 	const int h = 20 + rows * 26 + expedLines * 12 + (exped ? 4 : 0) + 2;
 	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Group) || Focused(Section::Exped));
 	Line(out, Tf("party", U.party.size, U.party.max), { x, y + 4 }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
@@ -1063,8 +1067,10 @@ int DrawGroup(const Surface &out)
 		int ey = y + 18 + rows * 26 + 2;
 		DrawHorizontalLine(out, { x + 6, ey }, w - 12, GoldDark);
 		ey += 3;
-		Line(out, Tf("door", DoorName(U.expedition.door, U.expedition.labelKey)), { x + 4, ey }, w - 8, UiFlags::ColorGold);
+		Line(out, T("door_title"), { x + 4, ey }, w - 8, UiFlags::ColorGold);
 		ey += 12;
+		DrawString(out, doorWrap, Rectangle { { x + 4, ey }, { w - 8, doorLines * 12 } }, { .flags = UiFlags::ColorWhite, .spacing = 1, .lineHeight = 12 });
+		ey += doorLines * 12;
 		if (U.expedition.state == "launching")
 			Line(out, T("launching"), { x + 4, ey }, w - 8, UiFlags::ColorWhite);
 		else
@@ -1808,7 +1814,9 @@ void DrawMarkers(const Surface &out)
 	for (const Marker &marker : Markers) {
 		Point at = marker.at;
 		if (*sgOptions.Graphics.zoom) at = { at.x * 2, at.y * 2 };
-		if (at.y < 2 || at.y > out.h() - 24 || at.x < 10 || at.x > out.w() - 10) continue;
+		// Habitant tout en haut de la vue (Tremain au fond du choeur) : le marqueur reste visible, colle au bord.
+		at.y = std::max(at.y, 2);
+		if (at.y > out.h() - 24 || at.x < 10 || at.x > out.w() - 10) continue;
 		const std::string text(1, marker.mark);
 		DrawString(out, text, Rectangle { at + Displacement { -20, 0 }, Size { 40, 24 } },
 		    { .flags = UiFlags::FontSize24 | UiFlags::ColorGold | UiFlags::AlignCenter | UiFlags::Outlined });
@@ -2173,6 +2181,11 @@ void RetroHavenUiFolkDrawn(const std::string &id, Point head)
 	if (!RetroHavenActive()) return;
 	const char mark = MarkerFor(id);
 	if (mark != '\0' && Markers.size() < 16) Markers.push_back({ head + Displacement { 0, -26 }, mark });
+	static bool logged = false;
+	if (mark != '\0' && !logged) {
+		logged = true;
+		RetroCoreLogInfo(std::string("Haven UI: marker ") + mark + " over " + id + ".");
+	}
 }
 
 void RetroHavenUiQuestlogStart()
@@ -2195,7 +2208,7 @@ bool RetroHavenUiDrawQuestLog(const Surface &out)
 	}
 	const int count = static_cast<int>(entries.size());
 	// Quetes en cours (titre, puis objectif courant en dessous), puis quetes finies sous un titre.
-	// Objectif sur quatre lignes au plus, dans la largeur du panneau.
+	// Objectif en entier (huit lignes au plus, garde-fou), dans la largeur du panneau.
 	std::vector<std::string> wraps(entries.size());
 	int objectives = 0;
 	for (size_t i = 0; i < entries.size(); i++) {
@@ -2203,13 +2216,13 @@ bool RetroHavenUiDrawQuestLog(const Surface &out)
 		wraps[i] = WordWrapString(entries[i].objective, Width - 16, GameFont12, 1);
 		int n = 0;
 		size_t pos = 0;
-		for (; n < 4; n++) {
+		for (; n < 8; n++) {
 			pos = wraps[i].find('\n', pos);
 			if (pos == std::string::npos) break;
-			if (n == 3) wraps[i].resize(pos);
+			if (n == 7) wraps[i].resize(pos);
 			pos++;
 		}
-		objectives += std::min(n + 1, 4);
+		objectives += std::min(n + 1, 8);
 	}
 	const bool doneHeader = active < count;
 	const int gap = doneHeader ? 22 : 0;
