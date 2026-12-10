@@ -953,6 +953,9 @@ void DrawCtrlBtns(const Surface &out)
 		}
 	}
 
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenUiChatAvailable()) return; // NelfePlay : au havre, ni bouton de message ni mode d'attaque (maquette)
+#endif
 	if (PanelButtonIndex == 8) {
 		ClxDraw(out, mainPanelPosition + Displacement { 87, 122 }, (*multiButtons)[PanelButtons[6] ? 1 : 0]);
 		if (MyPlayer->friendlyMode)
@@ -1464,8 +1467,19 @@ void DrawTalkPan(const Surface &out)
 
 	int x = mainPanelPosition.x + 200;
 	int y = mainPanelPosition.y + 10;
+	int textWidth = 250;
+	int textHeight = 39;
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay : interfaces du havre, saisie dans la zone de description (canal, champ, aide), avant le texte.
+	Point havenText { x, y };
+	const bool havenTalk = RetroHavenUiDrawTalk(out, havenText, textWidth, textHeight);
+	if (havenTalk) {
+		x = havenText.x;
+		y = havenText.y;
+	}
+#endif
 
-	const uint32_t len = DrawString(out, TalkMessage, { { x, y }, { 250, 39 } },
+	const uint32_t len = DrawString(out, TalkMessage, { { x, y }, { textWidth, textHeight } },
 	    {
 	        .flags = UiFlags::ColorWhite | UiFlags::PentaCursor,
 	        .lineHeight = 13,
@@ -1475,7 +1489,13 @@ void DrawTalkPan(const Surface &out)
 	ChatInputState->truncate(len);
 
 #ifdef DEVILUTIONX_LIBRETRO
-	if (RetroHavenUiDrawTalk(out)) return; // NelfePlay : canaux ZONE, GROUPE, PRIVE a la place des boutons « voice »
+	if (havenTalk) {
+		// NelfePlay : pas de boutons « voice » natifs au havre, ni les boutons du multijoueur (message, mode d'attaque)
+		// peints dans l'image de saisie : on y remet le panneau ordinaire (maquette « discussion integree »).
+		DrawPanelBox(out, MakeSdlRect(84, 16 + 86, 42, 38), mainPanelPosition + Displacement { 84, 86 });
+		DrawPanelBox(out, MakeSdlRect(522, 16 + 86, 42, 38), mainPanelPosition + Displacement { 522, 86 });
+		return;
+	}
 #endif
 
 	x += 46;

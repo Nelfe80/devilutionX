@@ -1378,7 +1378,10 @@ void DrawView(const Surface &out, Point startPosition)
 	}
 
 	DrawControllerModifierHints(out);
-	DrawPlrMsg(out);
+#ifdef DEVILUTIONX_LIBRETRO
+	if (!RetroHavenUiChatOpen()) // NelfePlay : discussion du havre depliee, ses messages y sont deja (pas de doublon)
+#endif
+		DrawPlrMsg(out);
 #ifdef DEVILUTIONX_LIBRETRO
 	RetroHavenUiDraw(out); // NelfePlay : interfaces du havre (groupe, proches, invitation, discussion, dialogue)
 #endif
@@ -1823,6 +1826,9 @@ void DrawAndBlit()
 	if (drawChatInput) {
 		DrawTalkPan(out);
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenUiDrawPanel(out); // NelfePlay : bulle de la discussion du havre, dans le panneau natif
+#endif
 	DrawXPBar(out);
 	if (*sgOptions.Gameplay.showHealthValues)
 		DrawFlaskValues(out, { mainPanel.position.x + 134, mainPanel.position.y + 28 }, MyPlayer->_pHitPoints >> 6, MyPlayer->_pMaxHP >> 6);

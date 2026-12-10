@@ -344,6 +344,9 @@ void LeftMouseDown(uint16_t modState)
 	if (gmenu_left_mouse(true))
 		return;
 
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenUiPanelClick(MousePosition)) return; // NelfePlay : bulle et selecteur de canal de la discussion du havre
+#endif
 	if (control_check_talk_btn())
 		return;
 

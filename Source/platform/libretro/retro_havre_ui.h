@@ -36,7 +36,13 @@ bool RetroHavenUiModal();                         // mode social ou dialogue : l
 bool RetroHavenUiPadButton(ControllerButton button, bool up); // true : bouton consomme
 bool RetroHavenUiPressKey(SDL_Keycode key);       // true : touche consommee (apres la saisie native)
 bool RetroHavenUiSendTyped(const char *text);     // ENTREE dans la barre de discussion : true = envoye par le havre
-bool RetroHavenUiDrawTalk(const Surface &out);    // barre de saisie : canaux et aide a la place des boutons « voice »
+// Barre de saisie dans la zone de description (maquette « discussion integree », 10/12) : selecteur de canal, cadre
+// du champ, aide ; dessinee AVANT le texte tape, dont elle donne la place (text, textWidth, textHeight). true : havre.
+bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &textHeight);
+// Bouton bulle « afficher / masquer » de la discussion, dans le panneau natif (apres lui) ; clic de la souris.
+void RetroHavenUiDrawPanel(const Surface &out);
+bool RetroHavenUiChatOpen(); // discussion depliee ou saisie ouverte : les messages natifs flottants se taisent
+bool RetroHavenUiPanelClick(Point mouse);
 // Marche sur un portail du havre : avec un groupe, la porte est proposee au
 // groupe (party_cmd choose) au lieu du depart direct. true : geste traite.
 bool RetroHavenUiPortal(int firstLevel);
