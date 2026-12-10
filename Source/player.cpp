@@ -1128,7 +1128,11 @@ bool DoDeath(Player &player)
 			dFlags[player.position.tile.x][player.position.tile.y] |= DungeonFlag::DeadPlayer;
 		} else if (&player == MyPlayer && player.AnimInfo.tickCounterOfCurrentFrame == 30) {
 			MyPlayerIsDead = true;
+#ifdef DEVILUTIONX_LIBRETRO
+			if (!gbIsMultiplayer && !RetroHavenHeroFell()) {
+#else
 			if (!gbIsMultiplayer) {
+#endif
 				gamemenu_on();
 			}
 		}
@@ -2741,7 +2745,12 @@ StartPlayerKill(Player &player, DeathReason deathReason)
 		NetSendCmdParam1(true, CMD_PLRDEAD, static_cast<uint16_t>(deathReason));
 	}
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a fall costs nothing (user, 10/12), the hero wakes up in the tavern.
+	const bool dropGold = (!gbIsMultiplayer || !(player.isOnLevel(16) || player.isOnArenaLevel())) && !RetroHavenDeathKeepsAll(player);
+#else
 	const bool dropGold = !gbIsMultiplayer || !(player.isOnLevel(16) || player.isOnArenaLevel());
+#endif
 	const bool dropItems = dropGold && deathReason == DeathReason::MonsterOrTrap;
 	const bool dropEar = dropGold && deathReason == DeathReason::Player;
 

@@ -20,6 +20,7 @@
 namespace devilution {
 
 struct Surface;
+struct Player;
 
 // Frontend thread, from retro_load_game. savePath is the game save folder
 // (devilutionx-nelfeplay/diablo); the exchange folder is savePath/haven.
@@ -125,6 +126,11 @@ int RetroHavenLightFloor();
 // walls): true when the step from a tile to an adjacent one crosses such a
 // line, or, for a diagonal step, when one of them touches the corner it cuts.
 // Steps, paths and monsters all ask it; false outside such an interior.
+// A fall in the haven (town, interiors, galleries) drops nothing (user, 10/12).
+bool RetroHavenDeathKeepsAll(const Player &player);
+// The local hero fell in the haven: no death menu, he wakes up in the tavern with all he had
+// (RetroHavenUpdate). False: not in the haven, the game's own death.
+bool RetroHavenHeroFell();
 bool RetroHavenEdgeBlocks(Point from, Point to);
 // A diagonal step of the room allowed although a side tile is solid (layout
 // "passes": the plan is finer than the tiles); false elsewhere.
