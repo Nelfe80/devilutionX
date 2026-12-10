@@ -657,6 +657,8 @@ void LayDayLight(int level, bool show)
 	// The people of the town (128-255) are drawn through a translation toward
 	// their colour in the sun (retro_ville_jour.cpp: hue first, no yellow patches).
 	VilleJourPeopleTrn(V.townNight, orig_palette, level, V.dayTrn);
+	// The half transparency (text boxes) on the palette as lit now.
+	VilleJourBlendTable(V.townNight, orig_palette);
 	if (!show) return;
 	ApplyGamma(logical_palette, orig_palette, 256);
 	system_palette = logical_palette;

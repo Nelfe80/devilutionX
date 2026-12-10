@@ -16,8 +16,9 @@ namespace devilution {
 // joins the day blocks of nelfeplay/ville_jour.npvj to the town tiles. Without
 // the file, or with another town.cel, the town stays as Diablo draws it.
 void VilleJourTiles();
-// The blocks drawn for a tile: by day (light of the town above half), the day
-// blocks of this tile when the town has some; otherwise the native ones.
+// The blocks drawn for a tile: above 16/64 of light, the day blocks of this
+// tile when the town has some (faded in by an ordered dither up to 48/64,
+// rewritten at each step of the light); otherwise the native ones.
 const MICROS &VilleJourMicros(Point tile, uint16_t piece);
 
 // The top of the day curve (a channel of the full day above 230) is eased
@@ -28,10 +29,19 @@ int VilleJourSoftTop(int day);
 // The day light of the people of the town (colours 128-255): each colour
 // toward the nearest, in hue first, of the lit colours of the town (1-127) and
 // of the people's own colours (128-254, a lighter shade of their ramp), aimed
-// at its own colour in the sun (the curve of the town at 3/4 of the level, its
-// hue kept under a cap of 240). Measured on the sprites (lab, 09/12): no more
+// at its own colour in the sun (the curve of the town at half the level, its
+// hue kept under a cap of 240, its strength at 0.85; user, 10/12: "a bit too
+// saturated" at 3/4). Measured on the sprites (lab, 09/12): no more
 // yellow patches on skins and pale cloths, no white skulls.
 void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &lit, int level,
     std::array<uint8_t, 256> &trn);
+
+// The table of the half transparency (text boxes, menus, labels) remade on the
+// palette as lit now: made on the night palette, it gave by day a dark colour of
+// the night to half the pixels and a lit one to the others (dotted boxes, user,
+// 10/12). The half toward black (the boxes) is the half of the night colour:
+// the boxes look as at night at any hour. About 8 million steps, at each
+// change of the light only.
+void VilleJourBlendTable(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &palette);
 
 } // namespace devilution
