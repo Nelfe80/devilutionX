@@ -1357,14 +1357,37 @@ int GillianNumber(const std::string &key)
 	return value;
 }
 
+// Level asked of the heroes of a group for the gallery (door proposed by the leader).
+constexpr int GalleryRequiredLevel = 5;
+
+// Gillian sends the hero to the gallery (step 5, approach not chosen yet, captains left): dialogue with
+// a choice of the haven interfaces, the option kept in gillian.approche (quiet or answer).
+bool GillianProposes(const std::string &id)
+{
+	return id == "gillian" && GillianNumber("gillian.etape") >= 5 && RetroHavenStateValue("gillian.approche").empty()
+	    && GillianNumber("gillian.capitaines") < 10;
+}
+
+void GillianChoice(const std::string &id, const std::string &option)
+{
+	if (id != "gillian.approche" || (option != "quiet" && option != "answer")) return;
+	RetroHavenSetState("gillian.approche", option);
+	RetroCoreLogInfo("Haven: Gillian's expedition accepted, approach " + option + ".");
+}
+
 // The gate of the tavern cellar opens on the gallery once Gillian's story reached its step 5
-// (the key of Ogden): the hero goes through. False: still closed.
+// (the key of Ogden) and she sent the hero (gillian.approche): the hero goes through. False: still closed.
 bool GalleryGateOpens(Point gate)
 {
 	if (std::strcmp(CurrentPlace(), "cellar") != 0) return false;
 	const int step = GillianNumber("gillian.etape");
 	const int gallery = InteriorIndex(std::string_view("galerie"));
 	if (step < 5 || gallery < 0 || !InteriorAvailable(static_cast<size_t>(gallery))) return false;
+	if (RetroHavenStateValue("gillian.approche").empty()) {
+		RetroCoreLogInfo("Haven: the gate stays closed, Gillian has not sent the hero yet (gillian.approche).");
+		return false;
+	}
+	if (RetroHavenUiProposeDoor("gillian_galerie", GalleryRequiredLevel)) return true; // with a group: proposed to the group
 	RetroCoreLogInfo("Haven: the gate at " + std::to_string(gate.x) + "," + std::to_string(gate.y) + " opens on Gillian's gallery (step " + std::to_string(step) + ").");
 	EnterInterior(static_cast<size_t>(gallery), std::nullopt);
 	return true;
@@ -2581,6 +2604,13 @@ bool TalkToFolk(const std::string &id, Point tile)
 {
 	if (MyPlayer == nullptr) return false;
 	const Point hero = MyPlayer->position.tile;
+	if (GillianProposes(id)) {
+		MyPlayer->_pdir = GetDirection(hero, tile);
+		RetroHavenUiOnChoice(GillianChoice); // set each time: the interfaces restart their state when the haven starts
+		RetroHavenUiOpenChoice("gillian.approche");
+		RetroCoreLogInfo("Haven: Gillian proposes the expedition (gillian.approche).");
+		return true;
+	}
 	if (VillageTalkTo(CurrentPlace(), id, hero)) return true;
 	for (const TavernNpc &npc : TavernFolk) {
 		if (npc.id != id || npc.tile != tile) continue;
