@@ -337,6 +337,12 @@ void VilleJourBlendTable(const std::array<SDL_Color, 256> &night, const std::arr
 #endif
 }
 
+int VilleJourWindowsLit(int level)
+{
+	if (!D.active) return -1;
+	return 64 - std::clamp((level - DayFrom) * 64 / (DayTo - DayFrom), 0, 64);
+}
+
 const MICROS &VilleJourMicros(Point tile, uint16_t piece)
 {
 	if (!D.active) return DPieceMicros[piece];

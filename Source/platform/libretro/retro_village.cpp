@@ -687,6 +687,13 @@ void VillageTownLoaded()
 	RetroCoreLogInfo("Village: town set before its first frame.");
 }
 
+int VillageHourLevel()
+{
+	if (!V.read) Read();
+	if (!V.ok) return 64;
+	return DayLevel(SecondsOfDayNow());
+}
+
 int VillageDayLevel()
 {
 	if (!V.ok || !V.townNightRead || leveltype != DTYPE_TOWN || setlevel) return 0;
@@ -728,37 +735,57 @@ void VillageTownPalette()
 void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget)
 {
 	if (!V.ok || leveltype != DTYPE_TOWN || setlevel || !V.townNightRead) return;
-	const int night = 64 - std::max(0, V.dayLevel);
-	if (night <= 0) return;
+	// User, 10/12: a window drawn lit had no halo when nobody was at home ("it is lit and there is no halo in front of
+	// it, so it is odd"). Now every window painted lit in the town has its warm pool at the foot of its wall, as lit as
+	// the window itself: the windows the day tiles put out fade with their dither (VilleJourWindowsLit), the ones that
+	// stay lit by day (Griswold's house by the forge) and the native town (no day tiles) follow the night. Doorways
+	// whose light is painted on the ground (tavern, Pepin's doormat, the cathedral) and the stained glass of the
+	// cathedral get none. Places: the lab (temp\interieurs\halos\outils\fenetres_allumees.py, table_halos.py), from
+	// the pixels the day patch darkens; the foot of the wall = the first free tile under the window on the screen.
+	// World coordinates: the centre of the floor of the tile X,Y is ((X - Y) * 32 + 32, (X + Y) * 16 + 16).
 	struct Pool {
-		Point tile;
-		int strength; // 0..64
+		int16_t x, y;
+		bool alwaysLit; // lit by day as well (the night only dims it)
 	};
-	// The tavern has its lit doorway painted in the town (native): no pool there.
-	std::vector<Pool> pools;
-	auto inside = [](const char *id, const char *place) {
-		for (const Live &live : V.live)
-			if (live.actor->id == id && live.pose.place == place) return true;
-		for (const SwapLive &s : V.swaps)
-			if (s.swap->id == id && s.shown >= 0 && s.swap->spots[s.shown].place == place) return true;
-		return false;
+	static constexpr Pool Windows[] = {
+		{ -748, 1314, false }, // house north-west: window 27,52
+		{ -615, 1324, false }, //   door 30,50
+		{ -866, 1671, false }, // house west: gable window 38,65
+		{ -726, 1763, false }, //   door 42,65
+		{ 94, 1543, false },   // long house north: gable windows 46,43 and 50,43
+		{ 222, 1607, false },
+		{ 362, 1603, false },  //   door 54,43
+		{ -361, 1741, false }, // tavern: west windows 47,59 and 50,64
+		{ -399, 1760, false },
+		{ -63, 1880, false },  //   east windows 56,58-59 and 56,60
+		{ -101, 1899, false },
+		{ -862, 2153, false }, // Pepin's house: windows 52,80, 53,78 and 54,75
+		{ -748, 2158, false },
+		{ -669, 2119, false },
+		{ -354, 2471, false }, // house south: window 69,82 and door 72,79
+		{ -214, 2467, false },
+		{ 21, 2339, false },   // house south-east: window 71,72 and door 74,68
+		{ 216, 2316, false },
+		{ 428, 2114, true },   // Griswold's house by the forge: window 70,57 (lit by day)
 	};
-	if (inside("gillian", "gillian")) pools.push_back({ { 44, 66 }, 64 });
-	if (inside("griswold", "forge")) pools.push_back({ { 65, 65 }, 64 });
-	if (inside("pepin", "healer")) pools.push_back({ { 55, 80 }, 64 }); // before his doormat (v16)
+	const int night = 64 - std::clamp(V.dayLevel, 0, 64);
+	const int windowsLit = VilleJourWindowsLit(V.dayLevel);
 	static constexpr uint8_t Bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
-	constexpr int Rx = 80, Ry = 40;
-	for (const Pool &pool : pools) {
-		const int dx = pool.tile.x - firstTile.x, dy = pool.tile.y - firstTile.y;
-		const Point center = firstTarget + Displacement { (dx - dy) * 32 + 32, (dx + dy) * 16 - 16 };
-		const int strength = pool.strength * night / 64;
+	constexpr int Rx = 40, Ry = 20; // a small pool: about a tile and a quarter wide
+	for (const Pool &pool : Windows) {
+		const int strength = pool.alwaysLit || windowsLit < 0 ? night : windowsLit;
+		if (strength <= 0) continue;
+		const Point center = firstTarget
+		    + Displacement { pool.x - (firstTile.x - firstTile.y) * 32, pool.y - (firstTile.x + firstTile.y) * 16 - 32 };
+		if (center.x + Rx < 0 || center.x - Rx >= out.w() || center.y + Ry < 0 || center.y - Ry >= out.h()) continue;
 		for (int y = std::max(0, center.y - Ry); y < std::min(out.h(), center.y + Ry); ++y) {
 			for (int x = std::max(0, center.x - Rx); x < std::min(out.w(), center.x + Rx); ++x) {
 				const int ex = (x - center.x) * 64 / Rx, ey = (y - center.y) * 64 / Ry;
 				const int q = ex * ex + ey * ey; // 0 .. 4096 inside
 				if (q >= 4096) continue;
-				// One warm step over the whole pool (thinning out at its edge), a second one near its centre.
-				const int bayer = Bayer[y & 3][x & 3];
+				// One warm step over the whole pool (thinning out at its edge), a second one near its centre. The dither
+				// is fixed to the pool (to the town), never to the screen: no crawl while the view scrolls.
+				const int bayer = Bayer[(y - center.y) & 3][(x - center.x) & 3];
 				uint8_t *p = out.at(x, y);
 				if ((4096 - q) * strength * 28 / (4096 * 64) > bayer && *p < 128 && V.warm[*p] != 0) *p = V.warm[*p];
 				if ((4096 - 2 * q) * strength * 20 / (4096 * 64) > bayer && *p < 128 && V.warm[*p] != 0) *p = V.warm[*p];

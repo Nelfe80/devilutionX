@@ -20,6 +20,10 @@ void VilleJourTiles();
 // tile when the town has some (faded in by an ordered dither up to 48/64,
 // rewritten at each step of the light); otherwise the native ones.
 const MICROS &VilleJourMicros(Point tile, uint16_t piece);
+// How lit the windows painted in the town are at this light level, 0 (all put
+// out: the day blocks) to 64 (all lit: the night blocks), the share of the
+// dither of the fade; -1 without day blocks (the native town, lit at all hours).
+int VilleJourWindowsLit(int level);
 
 // The top of the day curve (a channel of the full day above 230) is eased
 // toward 255 instead of clipped: the brightest lights (forge, Adria) keep their
