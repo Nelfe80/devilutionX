@@ -125,6 +125,12 @@ constexpr Text Texts[] = {
 	{ "q11", "I have to go, see you!", "Je dois y aller, à plus !", "Me tengo que ir, ¡hasta luego!" },
 	// Bouton bulle et saisie dans le panneau (maquette « discussion integree », 10/12).
 	{ "talk_hint_panel", "ENTER: SEND  ESC: FOLD", "ENTRÉE : ENVOYER  ÉCHAP : REPLIER", "INTRO: ENVIAR  ESC: PLEGAR" },
+	{ "quick_selector", "MESSAGES", "MESSAGES", "MENSAJES" },
+	{ "quick_list", "QUICK MESSAGES", "MESSAGES RAPIDES", "MENSAJES RÁPIDOS" },
+	// Gillian tant que le heros n'a pas le niveau de sa galerie (WoW : « ! » gris, la quete s'annonce sans s'ouvrir).
+	{ "gillian_low", "Gillian: Come back when you are level {}. What lurks under the tavern is not for you yet.",
+	    "Gillian : Reviens quand tu auras le niveau {}. Ce qui rôde sous la taverne n'est pas encore pour toi.",
+	    "Gillian: Vuelve cuando tengas el nivel {}. Lo que acecha bajo la taberna aún no es para ti." },
 	{ "social_hint", "START+Y: PARTY AND CHAT", "START+Y : GROUPE ET DISCUSSION", "START+Y: GRUPO Y CHAT" },
 	{ "door", "DOOR: {}", "PORTE : {}", "PUERTA: {}" },
 	{ "door_title", "DOOR:", "PORTE :", "PUERTA:" },
@@ -447,6 +453,10 @@ struct UiState {
 	std::string lastWhisperFrom, lastWhisperName;
 	int unread = 0;
 	int quickRow = 0;
+	// Liste des messages rapides ouverte pendant la saisie (selecteur MESSAGES, fleche haut champ vide, manette).
+	bool quickOpen = false;
+	std::vector<std::pair<Rectangle, int>> quickRects; // lignes visibles de la liste (clic de la souris)
+	uint32_t bubbleDownUntil = 0;                      // bouton bulle enfonce un instant apres le clic
 
 	// Dialogue a choix.
 	bool dialog = false;
@@ -1250,7 +1260,10 @@ void DrawChat(const Surface &out)
 	const bool typing = talkflag;
 	if (!U.chatShown && !typing && !Focused(Section::Chat)) return;
 	const int w = 300, x = 6;
-	const bool quick = Focused(Section::Chat) && !typing;
+	// Messages rapides : mode social (START + Y), ou liste ouverte pendant la saisie (selecteur MESSAGES, 10/12).
+	const bool quick = (Focused(Section::Chat) && !typing) || (typing && U.quickOpen);
+	const int quickAt = typing ? U.quickRow : U.row;
+	U.quickRects.clear();
 	const int lines = 4;
 	const int quickRows = quick ? 7 : 0;
 	const int h = 4 + 14 + 4 + lines * 12 + 4 + 12 + 4 + quickRows * 12;
@@ -1297,15 +1310,16 @@ void DrawChat(const Surface &out)
 	Line(out, VoiceLine(), { x + 5, vy + 3 }, w - 10, UiFlags::ColorWhitegold);
 	if (quick) {
 		int qy = vy + 17;
-		Line(out, T("quick"), { x + 5, qy }, w - 10, UiFlags::ColorGold);
+		Line(out, T(typing ? "quick_list" : "quick"), { x + 5, qy }, w - 10, UiFlags::ColorGold);
 		// 12 messages, 6 visibles : la liste defile avec la ligne choisie (fleches quand il en reste au-dessus ou dessous).
-		const int first = std::clamp(U.row - (QuickVisible - 1), 0, QuickCount - QuickVisible);
+		const int first = std::clamp(quickAt - (QuickVisible - 1), 0, QuickCount - QuickVisible);
 		if (first > 0) Line(out, "^", { x + w - 14, qy }, 10, UiFlags::ColorGold);
 		for (int i = first; i < first + QuickVisible; i++) {
 			qy += 12;
-			const bool focus = U.row == i;
+			const bool focus = quickAt == i;
 			if (focus) Spinner(out, { x + 4, qy - 1 });
 			Line(out, T("q" + std::to_string(i)), { x + 20, qy }, w - 24, focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
+			U.quickRects.emplace_back(Rectangle { { x + 2, qy }, Size { w - 4, 12 } }, i);
 		}
 		if (first + QuickVisible < QuickCount) Line(out, "v", { x + w - 14, qy }, 10, UiFlags::ColorGold);
 	}
@@ -1318,7 +1332,7 @@ void DrawChat(const Surface &out)
 Rectangle ChatBubbleRect()
 {
 	const Point panel = GetMainPanel().position;
-	return Rectangle { panel + Displacement { 428, 95 }, Size { 32, 24 } };
+	return Rectangle { panel + Displacement { 427, 99 }, Size { 34, 19 } };
 }
 
 std::string CurrentChannel();
@@ -1336,8 +1350,26 @@ std::string SelectorLabel()
 Rectangle ChannelSelectorRect()
 {
 	const Point panel = GetMainPanel().position;
-	const int width = std::clamp(GetLineWidth(SelectorLabel(), GameFont12, 1) + 28, 84, 240);
+	const int width = std::clamp(GetLineWidth(SelectorLabel(), GameFont12, 1) + 28, 84, 150);
 	return Rectangle { panel + Displacement { 184, 7 }, Size { width, 18 } };
+}
+
+// Selecteur MESSAGES a droite du canal (10/12, retour du user : les messages rapides ne se voyaient pas) : il ouvre la
+// liste des 12 messages au-dessus du panneau, dans le cadre de la discussion.
+Rectangle QuickSelectorRect()
+{
+	const Rectangle channel = ChannelSelectorRect();
+	const int width = GetLineWidth(T("quick_selector"), GameFont12, 1) + 28;
+	return Rectangle { channel.position + Displacement { channel.size.width + 8, 0 }, Size { width, 18 } };
+}
+
+void DrawSelector(const Surface &out, Rectangle rect, const std::string &label, bool on)
+{
+	Frame(out, rect, true);
+	Line(out, label, rect.position + Displacement { 6, 3 }, rect.size.width - 22, on ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
+	// Fleche vers le bas (la police de Diablo n'a pas de triangle).
+	for (int r = 0; r < 4; r++)
+		DrawHorizontalLine(out, rect.position + Displacement { rect.size.width - 15 + r, 7 + r }, 7 - 2 * r, GoldLight);
 }
 
 Rectangle TalkFieldRect()
@@ -1346,38 +1378,63 @@ Rectangle TalkFieldRect()
 	return Rectangle { panel + Displacement { 180, 29 }, Size { 270, 44 } };
 }
 
+// Pierre des boutons du panneau (PERSO, QUETES...) en plus petit (10/12, retour du user : « vraiment comme les autres
+// boutons ») : le bouton vierge de DevilutionX (data\panel8buc.clx, 63 x 19, et enfonce data\panel8bucp.clx), ses
+// 17 colonnes de gauche puis ses 17 de droite, biseau dore compris ; lus des donnees du jeu, aucun pixel livre.
+std::optional<OwnedSurface> BubbleStone[2];
+bool BubbleStoneTried = false;
+
+void LoadBubbleStone()
+{
+	if (BubbleStoneTried) return;
+	BubbleStoneTried = true;
+	const char *const files[2] = { "data\\panel8buc.clx", "data\\panel8bucp.clx" };
+	for (int k = 0; k < 2; k++) {
+		OptionalOwnedClxSpriteList sprites = LoadOptionalClx(files[k]);
+		if (!sprites) continue;
+		const ClxSprite sprite = (*sprites)[0];
+		BubbleStone[k].emplace(sprite.width(), sprite.height());
+		RenderClxSprite(*BubbleStone[k], sprite, { 0, 0 });
+	}
+}
+
 void DrawChatBubble(const Surface &out)
 {
 	const Rectangle rect = ChatBubbleRect();
 	if (rect.position.x < 0 || rect.position.y < 0 || rect.position.y + rect.size.height > out.h()) return;
 	const int x = rect.position.x, y = rect.position.y, w = rect.size.width, h = rect.size.height;
 	const bool open = U.chatShown || talkflag;
-	// Cadre dore des boutons du panneau (maquette) : deux traits dores clairs dehors, un sombre dedans, le fond noir.
-	FillRect(out, x, y, w, h, 0);
-	const uint8_t outer = open ? PAL16_YELLOW + 1 : GoldLight;
-	for (int k = 0; k < 2; k++) {
-		DrawHorizontalLine(out, { x + k, y + k }, w - 2 * k, outer);
-		DrawHorizontalLine(out, { x + k, y + h - 1 - k }, w - 2 * k, outer);
-		DrawVerticalLine(out, { x + k, y + k }, h - 2 * k, outer);
-		DrawVerticalLine(out, { x + w - 1 - k, y + k }, h - 2 * k, outer);
+	const bool down = SDL_GetTicks() < U.bubbleDownUntil;
+	LoadBubbleStone();
+	const std::optional<OwnedSurface> &stone = BubbleStone[down && BubbleStone[1] ? 1 : 0];
+	if (stone && stone->w() >= w && stone->h() >= h) {
+		const int half = w / 2;
+		out.BlitFrom(*stone, SDL_Rect { 0, 0, half, h }, { x, y });
+		out.BlitFrom(*stone, SDL_Rect { stone->w() - (w - half), 0, w - half, h }, { x + half, y });
+	} else {
+		FillRect(out, x, y, w, h, 0);
+		DrawHorizontalLine(out, { x, y }, w, GoldLight);
+		DrawHorizontalLine(out, { x, y + h - 1 }, w, GoldDark);
+		DrawVerticalLine(out, { x, y }, h, GoldLight);
+		DrawVerticalLine(out, { x + w - 1, y }, h, GoldDark);
 	}
-	DrawHorizontalLine(out, { x + 2, y + 2 }, w - 4, GoldDark);
-	DrawHorizontalLine(out, { x + 2, y + h - 3 }, w - 4, GoldDark);
-	DrawVerticalLine(out, { x + 2, y + 2 }, h - 4, GoldDark);
-	DrawVerticalLine(out, { x + w - 3, y + 2 }, h - 4, GoldDark);
-	// La bulle : 18 x 10 arrondie et centree, sa pointe en bas a gauche, trois points noirs.
-	const uint8_t ink = open ? PAL16_YELLOW + 1 : GoldLight;
-	const int bw = 18, bx = x + (w - bw) / 2, by = y + 5;
-	DrawHorizontalLine(out, { bx + 1, by }, bw - 2, ink);
-	for (int r = 1; r < 9; r++)
-		DrawHorizontalLine(out, { bx, by + r }, bw, ink);
-	DrawHorizontalLine(out, { bx + 1, by + 9 }, bw - 2, ink);
-	DrawHorizontalLine(out, { bx + 3, by + 10 }, 4, ink);
-	DrawHorizontalLine(out, { bx + 3, by + 11 }, 3, ink);
-	DrawHorizontalLine(out, { bx + 3, by + 12 }, 2, ink);
-	DrawHorizontalLine(out, { bx + 3, by + 13 }, 1, ink);
-	for (int d = 0; d < 3; d++)
-		FillRect(out, bx + 4 + d * 4, by + 4, 2, 2, 0);
+	// L'icone de bulle a la place du texte, avec l'ombre noire du texte des boutons ; enfoncee, elle descend d'un pixel.
+	const uint8_t ink = down ? PAL16_YELLOW + 6 : open ? PAL16_YELLOW + 1 : GoldLight;
+	const int bw = 16, bx = x + (w - bw) / 2 + (down ? 1 : 0), by = y + 3 + (down ? 1 : 0);
+	auto bubble = [&](int dx, int dy, uint8_t color, bool dots) {
+		DrawHorizontalLine(out, { bx + dx + 1, by + dy }, bw - 2, color);
+		for (int r = 1; r < 8; r++)
+			DrawHorizontalLine(out, { bx + dx, by + dy + r }, bw, color);
+		DrawHorizontalLine(out, { bx + dx + 1, by + dy + 8 }, bw - 2, color);
+		DrawHorizontalLine(out, { bx + dx + 3, by + dy + 9 }, 3, color);
+		DrawHorizontalLine(out, { bx + dx + 3, by + dy + 10 }, 2, color);
+		DrawHorizontalLine(out, { bx + dx + 3, by + dy + 11 }, 1, color);
+		if (dots)
+			for (int d = 0; d < 3; d++)
+				FillRect(out, bx + dx + 3 + d * 4, by + dy + 3, 2, 2, 0);
+	};
+	bubble(1, 1, 0, false);
+	bubble(0, 0, ink, true);
 	// Non lus (discussion repliee) : un petit compteur rouge sur l'angle haut gauche du bouton.
 	if (!open && U.unread > 0) {
 		const std::string count = std::to_string(std::min(U.unread, 99));
@@ -1960,6 +2017,51 @@ bool NativeScreenOpen()
 	return stextflag != TalkID::None || qtextflag || gmenu_is_active();
 }
 
+// Discussion OUVERTE = saisie ouverte (10/12, retour du user, maquette ecran 01) : la bulle, ENTREE ou START + B ouvrent
+// directement le champ dans la zone de description (la ceinture s'efface) et le cadre des onglets ; un second geste
+// replie tout. A la manette (pas de clavier), la liste des messages rapides s'ouvre d'office.
+void OpenTyping(bool pad)
+{
+	if (!talkflag) control_type_message();
+	U.chatShown = true;
+	U.chatUserSet = true;
+	U.quickOpen = pad;
+	U.quickRow = 0;
+	RetroCoreLogInfo(std::string("Haven UI: chat open for typing") + (pad ? " (pad, quick messages)." : "."));
+}
+
+void FoldChat()
+{
+	if (talkflag) control_reset_talk();
+	U.chatShown = false;
+	U.chatUserSet = true;
+	U.quickOpen = false;
+	RetroCoreLogInfo("Haven UI: chat folded.");
+}
+
+void ToggleTyping(bool pad)
+{
+	if (talkflag || U.chatShown) FoldChat();
+	else OpenTyping(pad);
+}
+
+// Un message rapide de la liste part dans le canal choisi ; la saisie reste ouverte.
+void SendQuick(int row)
+{
+	if (row < 0 || row >= QuickCount) return;
+	SendToCurrent(T("q" + std::to_string(row)));
+	RetroCoreLogInfo("Haven UI: quick message " + std::to_string(row) + " sent.");
+}
+
+void MoveQuick(int step)
+{
+	if (!U.quickOpen) {
+		U.quickOpen = true;
+		return;
+	}
+	U.quickRow = std::clamp(U.quickRow + step, 0, QuickCount - 1);
+}
+
 } // namespace
 
 // ---------------------------------------------------------------- points d'appel
@@ -1997,6 +2099,11 @@ void RetroHavenUiUpdate()
 		U.targetGone = std::none_of(here.begin(), here.end(), [](const RetroHavenGhostView &g) { return g.id == U.menuTarget; });
 	}
 	if (!U.chatUserSet) U.chatShown = U.chatByMessage || U.party.present || !NearList().empty();
+	// Saisie ouverte par ENTREE (barre native) : la discussion est ouverte (un seul etat, 10/12).
+	if (talkflag && !U.chatShown) {
+		U.chatShown = true;
+		U.chatUserSet = true;
+	}
 	if (U.chatShown || talkflag) U.unread = 0;
 }
 
@@ -2053,15 +2160,22 @@ bool RetroHavenUiPanelClick(Point mouse)
 		U.tab = U.tab == Tab::Party ? Tab::Private : U.tab == Tab::Private ? Tab::Zone : Tab::Party;
 		return true;
 	}
-	if (!ChatBubbleRect().contains(mouse)) return false;
-	if (talkflag) {
-		control_reset_talk();
-		U.chatShown = false;
-	} else {
-		U.chatShown = !U.chatShown;
+	if (talkflag && QuickSelectorRect().contains(mouse)) {
+		U.quickOpen = !U.quickOpen;
+		return true;
 	}
-	U.chatUserSet = true;
-	RetroCoreLogInfo(std::string("Haven UI: chat ") + (U.chatShown ? "shown" : "folded") + " by the bubble.");
+	if (talkflag && U.quickOpen) {
+		for (const auto &[rect, row] : U.quickRects) {
+			if (!rect.contains(mouse)) continue;
+			U.quickRow = row;
+			SendQuick(row);
+			return true;
+		}
+	}
+	if (!ChatBubbleRect().contains(mouse)) return false;
+	U.bubbleDownUntil = SDL_GetTicks() + 160;
+	ToggleTyping(false);
+	RetroCoreLogInfo(std::string("Haven UI: bubble clicked, chat ") + (talkflag ? "open." : "folded."));
 	return true;
 }
 
@@ -2091,19 +2205,27 @@ bool RetroHavenUiPadButton(ControllerButton button, bool up)
 			return consume();
 		}
 		if (b == ControllerButton_BUTTON_B) {
-			U.chatShown = !U.chatShown;
-			U.chatUserSet = true;
+			ToggleTyping(true);
 			return consume();
 		}
 		return false;
 	}
-	// Saisie ouverte : L / R changent de canal, B replie, A envoie.
+	// Saisie ouverte : L / R changent de canal ; haut / bas parcourent les messages rapides, A envoie celui choisi
+	// (liste fermee : le texte tape) ; B ferme la liste, puis replie tout.
 	if (talkflag) {
 		switch (b) {
 		case ControllerButton_BUTTON_LEFTSHOULDER: CycleTab(-1); return consume();
 		case ControllerButton_BUTTON_RIGHTSHOULDER: CycleTab(1); return consume();
-		case ControllerButton_BUTTON_B: control_reset_talk(); return consume();
-		case ControllerButton_BUTTON_A: control_presskeys(SDLK_RETURN); return consume();
+		case ControllerButton_BUTTON_DPAD_UP: MoveQuick(-1); return consume();
+		case ControllerButton_BUTTON_DPAD_DOWN: MoveQuick(1); return consume();
+		case ControllerButton_BUTTON_B:
+			if (U.quickOpen) U.quickOpen = false;
+			else FoldChat();
+			return consume();
+		case ControllerButton_BUTTON_A:
+			if (U.quickOpen) SendQuick(U.quickRow);
+			else control_presskeys(SDLK_RETURN);
+			return consume();
 		default: return false;
 		}
 	}
@@ -2173,6 +2295,40 @@ bool RetroHavenUiPressKey(SDL_Keycode key)
 	}
 }
 
+std::string RetroHavenUiGillianLow(int requiredLevel)
+{
+	return Tf("gillian_low", requiredLevel);
+}
+
+int RetroHavenUiTalkKey(SDL_Keycode key, bool empty)
+{
+	if (!RetroHavenActive() || !U.started || !talkflag) return 0;
+	switch (key) {
+	case SDLK_ESCAPE:
+		if (U.quickOpen) U.quickOpen = false;
+		else FoldChat();
+		return 1;
+	case SDLK_UP:
+	case SDLK_DOWN:
+		// Fleche haut dans un champ vide : la liste des messages rapides ; liste ouverte : on la parcourt.
+		if (!U.quickOpen && !empty) return 0; // l'historique natif des messages tapes
+		MoveQuick(key == SDLK_UP ? -1 : 1);
+		return 1;
+	case SDLK_RETURN:
+	case SDLK_KP_ENTER:
+		if (U.quickOpen && empty) {
+			SendQuick(U.quickRow);
+			return 1;
+		}
+		if (empty) {
+			FoldChat();
+			return 1;
+		}
+		return 2; // envoyer le texte tape, la saisie reste ouverte
+	default: return 0;
+	}
+}
+
 bool RetroHavenUiSendTyped(const char *typed)
 {
 	if (!RetroHavenActive()) return false;
@@ -2230,12 +2386,8 @@ bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &
 	// La zone de description devient le poste de saisie (maquette du user, ecran 01) : fond noir, puis le selecteur
 	// de canal en haut, le champ au milieu, l'aide en bas ; la bulle (RetroHavenUiDrawPanel) reste en bas a droite.
 	FillRect(out, panel.x + 176, panel.y + 5, 290, 116, 0);
-	const Rectangle selector = ChannelSelectorRect();
-	Frame(out, selector, true);
-	Line(out, SelectorLabel(), selector.position + Displacement { 6, 3 }, selector.size.width - 22, UiFlags::ColorWhite);
-	// Fleche vers le bas du selecteur (la police de Diablo n'a pas de triangle).
-	for (int r = 0; r < 4; r++)
-		DrawHorizontalLine(out, selector.position + Displacement { selector.size.width - 15 + r, 7 + r }, 7 - 2 * r, GoldLight);
+	DrawSelector(out, ChannelSelectorRect(), SelectorLabel(), true);
+	DrawSelector(out, QuickSelectorRect(), T("quick_selector"), U.quickOpen);
 	// Rien a droite du selecteur (maquette, ecran 01 ; demande de l'agent maitre du 10/12 : les destinataires etaient
 	// tronques). Le destinataire du prive se lit dans le cadre de la discussion.
 	const Rectangle field = TalkFieldRect();

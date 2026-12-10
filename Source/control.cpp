@@ -1637,6 +1637,16 @@ bool control_presskeys(SDL_Keycode vkey)
 		return false;
 	if (!talkflag)
 		return false;
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay : interfaces du havre (messages rapides, ECHAP replie, ENTREE garde la saisie ouverte).
+	if (const int haven = RetroHavenUiTalkKey(vkey, TalkMessage[0] == '\0'); haven != 0) {
+		if (haven == 2) {
+			ControlPressEnter();
+			control_type_message();
+		}
+		return true;
+	}
+#endif
 
 	switch (vkey) {
 	case SDLK_ESCAPE:

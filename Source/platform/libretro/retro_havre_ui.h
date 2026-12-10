@@ -36,6 +36,11 @@ bool RetroHavenUiModal();                         // mode social ou dialogue : l
 bool RetroHavenUiPadButton(ControllerButton button, bool up); // true : bouton consomme
 bool RetroHavenUiPressKey(SDL_Keycode key);       // true : touche consommee (apres la saisie native)
 bool RetroHavenUiSendTyped(const char *text);     // ENTREE dans la barre de discussion : true = envoye par le havre
+// Touche pendant la saisie du havre (avant la barre native) : 0 rien, 1 traitee, 2 envoyer le texte tape et garder la
+// saisie ouverte. ECHAP ferme la liste des messages rapides puis replie ; fleche haut champ vide : la liste.
+int RetroHavenUiTalkKey(SDL_Keycode key, bool empty);
+// Gillian tant que le heros n'a pas le niveau de sa galerie (« Reviens quand tu auras le niveau 5. »).
+std::string RetroHavenUiGillianLow(int requiredLevel);
 // Barre de saisie dans la zone de description (maquette « discussion integree », 10/12) : selecteur de canal, cadre
 // du champ, aide ; dessinee AVANT le texte tape, dont elle donne la place (text, textWidth, textHeight). true : havre.
 bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &textHeight);

@@ -199,6 +199,56 @@ void RETRO_CALLCONV Keyboard(bool down, unsigned key, uint32_t character, uint16
 	}
 }
 
+// The mouse of the player (NelfePlay, 10/12: the bubble of the haven chat and its lists are clicked; RetroArch gave the
+// core no mouse at all). Absolute position from RETRO_DEVICE_POINTER (-0x7FFF..0x7FFF over the picture, -0x8000 off it),
+// buttons from RETRO_DEVICE_MOUSE; an SDL event only when something changes, so a pad player is never disturbed.
+void PushMouseEvent(SDL_Event event)
+{
+	const std::lock_guard<std::mutex> lock(StateMutex);
+	if (KeyboardEvents.size() < 64) KeyboardEvents.push_back(event);
+}
+
+void PollMouse()
+{
+	static int lastX = -1, lastY = -1;
+	static bool lastLeft = false, lastRight = false;
+	const int16_t px = InputState(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
+	const int16_t py = InputState(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
+	const bool left = InputState(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) != 0;
+	const bool right = InputState(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) != 0;
+	const bool inside = px != -0x8000 && py != -0x8000 && !(px == 0 && py == 0 && lastX < 0);
+	if (inside) {
+		const int x = std::clamp((static_cast<int>(px) + 0x7FFF) * static_cast<int>(Width) / 0xFFFE, 0, static_cast<int>(Width) - 1);
+		const int y = std::clamp((static_cast<int>(py) + 0x7FFF) * static_cast<int>(Height) / 0xFFFE, 0, static_cast<int>(Height) - 1);
+		if (x != lastX || y != lastY) {
+			SDL_Event motion {};
+			motion.type = SDL_MOUSEMOTION;
+			motion.motion.x = x;
+			motion.motion.y = y;
+			motion.motion.xrel = lastX < 0 ? 0 : x - lastX;
+			motion.motion.yrel = lastY < 0 ? 0 : y - lastY;
+			PushMouseEvent(motion);
+			lastX = x;
+			lastY = y;
+		}
+	}
+	if (lastX < 0) return; // no position yet: no click either
+	const std::pair<bool, uint8_t> buttons[] = { { left, SDL_BUTTON_LEFT }, { right, SDL_BUTTON_RIGHT } };
+	bool *const last[] = { &lastLeft, &lastRight };
+	for (int i = 0; i < 2; i++) {
+		if (buttons[i].first == *last[i]) continue;
+		*last[i] = buttons[i].first;
+		SDL_Event click {};
+		click.type = buttons[i].first ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+		click.button.button = buttons[i].second;
+		click.button.state = buttons[i].first ? SDL_PRESSED : SDL_RELEASED;
+		click.button.clicks = 1;
+		click.button.x = lastX;
+		click.button.y = lastY;
+		PushMouseEvent(click);
+	}
+}
+
 void RETRO_CALLCONV NetStart(uint16_t client, retro_netpacket_send_t send, retro_netpacket_poll_receive_t receive)
 {
 	NetworkReceivePoll = receive;
@@ -1063,6 +1113,8 @@ RETRO_API void retro_run()
 					input.axes[stick * 2 + axis] = InputState(0, RETRO_DEVICE_ANALOG, stick, axis);
 			}
 		}
+		if (InputState != nullptr)
+			PollMouse();
 		{
 			const std::lock_guard<std::mutex> lock(StateMutex);
 			PendingInput = input;
