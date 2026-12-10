@@ -865,12 +865,16 @@ std::vector<RetroHavenGhostView> NearList()
 	return kept;
 }
 
+// Les noms deja vus restent connus (un heros parti du lieu garde son nom dans la discussion).
+std::map<std::string, std::string> KnownNames;
+
 std::string NameOf(const std::string &heroId)
 {
 	for (const Member &member : U.party.members)
-		if (member.heroId == heroId) return member.name;
+		if (member.heroId == heroId) return KnownNames[heroId] = member.name;
 	for (const RetroHavenGhostView &ghost : RetroHavenGhostsHere())
-		if (ghost.id == heroId) return ghost.name;
+		if (ghost.id == heroId) return KnownNames[heroId] = ghost.name;
+	if (auto known = KnownNames.find(heroId); known != KnownNames.end()) return known->second;
 	return heroId;
 }
 
@@ -1029,9 +1033,9 @@ bool Focused(Section section)
 int DrawGroup(const Surface &out)
 {
 	if (!U.party.present) return 0;
-	const int x = 6, y = 6, w = 128;
-	const int rows = static_cast<int>(U.party.members.size());
 	const bool exped = U.expedition.state == "proposed" || U.expedition.state == "launching";
+	const int x = 6, y = 6, w = exped ? 176 : 128; // plus large pendant une expedition : porte et niveau lisibles
+	const int rows = static_cast<int>(U.party.members.size());
 	const int expedLines = exped ? 2 + static_cast<int>(U.expedition.blocked.size()) : 0;
 	const int h = 20 + rows * 26 + expedLines * 12 + (exped ? 4 : 0) + 2;
 	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Group) || Focused(Section::Exped));
@@ -1077,19 +1081,21 @@ int DrawGroup(const Surface &out)
 int DrawExpeditionPrompt(const Surface &out, int top)
 {
 	if (!U.party.present || U.expedition.state != "proposed") return top;
-	const int x = 6, y = top + 4, w = 128, h = 40;
+	const int x = 6, y = top + 4, w = 176, h = 40;
 	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Exped));
 	const bool leader = U.party.youLeader;
 	Line(out, leader ? Tf("ready", U.expedition.answered, U.expedition.of) : T("go_in"), { x, y + 4 }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
 	const bool f = Focused(Section::Exped);
-	Button(out, Rectangle { { x + 6, y + 19 }, { 56, 16 } }, leader ? T("launch") : T("yes"), f && U.row == 0, !leader || U.expedition.canConfirm);
-	Button(out, Rectangle { { x + 66, y + 19 }, { 56, 16 } }, leader ? T("cancel") : T("no"), f && U.row == 1, true);
+	Button(out, Rectangle { { x + 6, y + 19 }, { 78, 16 } }, leader ? T("launch") : T("yes"), f && U.row == 0, !leader || U.expedition.canConfirm);
+	Button(out, Rectangle { { x + 92, y + 19 }, { 78, 16 } }, leader ? T("cancel") : T("no"), f && U.row == 1, true);
 	return y + h;
 }
 
+constexpr int NearWidth = 144;
+
 int DrawNear(const Surface &out, const std::vector<RetroHavenGhostView> &nearby)
 {
-	const int w = 128, x = out.w() - 6 - w, y = 6;
+	const int w = NearWidth, x = out.w() - 6 - w, y = 6;
 	const int count = static_cast<int>(nearby.size());
 	const int shown = std::min(count, MaxNear);
 	const bool expanded = Focused(Section::Near);
@@ -1118,7 +1124,8 @@ void DrawMenu(const Surface &out, int anchorY)
 {
 	if (!U.menu) return;
 	const std::vector<MenuItem> items = MenuItems();
-	const int w = 176, x = U.section == Section::Group ? 6 + 128 + 4 : out.w() - 6 - 128 - 4 - w;
+	const bool exped = U.expedition.state == "proposed" || U.expedition.state == "launching";
+	const int w = 176, x = U.section == Section::Group ? 6 + (exped ? 176 : 128) + 4 : out.w() - 6 - NearWidth - 4 - w;
 	const int extra = U.targetGone ? 12 : 0;
 	const int h = 8 + static_cast<int>(items.size()) * 13 + extra + 14;
 	const int y = std::clamp(anchorY, 6, std::max(6, 352 - h - 6));
@@ -1142,7 +1149,7 @@ int DrawInvite(const Surface &out, int top)
 {
 	if (U.invites.empty()) return top;
 	const Invite &invite = U.invites.front();
-	const int w = 204, x = out.w() - 6 - w, y = top + 4, h = 72;
+	const int w = 236, x = out.w() - 6 - w, y = top + 4, h = 72;
 	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Invite));
 	Portrait(out, { x + 6, y + 6 }, invite.fromClass, -1);
 	Line(out, Tf("invites_you", invite.fromName), { x + 34, y + 6 }, w - 38, UiFlags::ColorGold);
@@ -1150,8 +1157,8 @@ int DrawInvite(const Surface &out, int top)
 	if (!invite.labelArg.empty()) where += " - " + DoorName(invite.labelArg, {});
 	Line(out, where, { x + 34, y + 18 }, w - 38, UiFlags::ColorGold);
 	const bool f = Focused(Section::Invite);
-	Button(out, Rectangle { { x + 30, y + 34 }, { 70, 16 } }, T("accept"), f && U.row == 0, true);
-	Button(out, Rectangle { { x + 106, y + 34 }, { 70, 16 } }, T("decline"), f && U.row == 1, true);
+	Button(out, Rectangle { { x + 30, y + 34 }, { 96, 16 } }, T("accept"), f && U.row == 0, true);
+	Button(out, Rectangle { { x + 132, y + 34 }, { 96, 16 } }, T("decline"), f && U.row == 1, true);
 	const int64_t left = std::max<int64_t>(0, (invite.expiresMs - EpochMs() + 999) / 1000);
 	Line(out, Tf("expires", left), { x, y + 55 }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
 	if (!U.social) Line(out, T("hint_answer"), { x, y + h + 2 }, w, UiFlags::ColorWhitegold | UiFlags::AlignRight | UiFlags::Outlined);
@@ -1339,7 +1346,7 @@ void DrawDialog(const Surface &out)
 	const bool leader = !group || (U.vote.present ? U.vote.youLeader : U.party.youLeader);
 	const bool confirmFocus = U.dialogRow == static_cast<int>(rows.size());
 	if (leader) {
-		Button(out, Rectangle { { x + w / 2 - 70, cy }, { 140, 17 } }, T("confirm"), confirmFocus, CanConfirm());
+		Button(out, Rectangle { { x + w / 2 - 95, cy }, { 190, 17 } }, T("confirm"), confirmFocus, CanConfirm());
 		if (!group) Line(out, T("you_confirm"), { x + w - 190, cy + 3 }, 170, UiFlags::ColorGold | UiFlags::AlignRight);
 	} else {
 		Line(out, T("leader_confirms"), { x + w / 2 - 120, cy + 3 }, 240, UiFlags::ColorWhitegold | UiFlags::AlignCenter);
@@ -1460,6 +1467,7 @@ void SendSay(const std::string &ch, const std::string &text, const std::string &
 	echo.ch = ch;
 	echo.fromName = MyPlayer != nullptr ? party::SanitizeName(MyPlayer->_pName) : std::string();
 	echo.toId = to;
+	if (!to.empty()) NameOf(to); // retenu tant que le heros est encore la
 	echo.text = text;
 	echo.ts = EpochMs();
 	echo.mine = true;
@@ -2187,7 +2195,7 @@ bool RetroHavenUiDrawQuestLog(const Surface &out)
 	}
 	const int count = static_cast<int>(entries.size());
 	// Quetes en cours (titre, puis objectif courant en dessous), puis quetes finies sous un titre.
-	// Objectif sur trois lignes au plus, dans la largeur du panneau.
+	// Objectif sur quatre lignes au plus, dans la largeur du panneau.
 	std::vector<std::string> wraps(entries.size());
 	int objectives = 0;
 	for (size_t i = 0; i < entries.size(); i++) {
@@ -2195,13 +2203,13 @@ bool RetroHavenUiDrawQuestLog(const Surface &out)
 		wraps[i] = WordWrapString(entries[i].objective, Width - 16, GameFont12, 1);
 		int n = 0;
 		size_t pos = 0;
-		for (; n < 3; n++) {
+		for (; n < 4; n++) {
 			pos = wraps[i].find('\n', pos);
 			if (pos == std::string::npos) break;
-			if (n == 2) wraps[i].resize(pos);
+			if (n == 3) wraps[i].resize(pos);
 			pos++;
 		}
-		objectives += std::min(n + 1, 3);
+		objectives += std::min(n + 1, 4);
 	}
 	const bool doneHeader = active < count;
 	const int gap = doneHeader ? 22 : 0;

@@ -31,6 +31,7 @@
 #include "towners.h"
 #include "utils/language.h"
 #include "utils/ui_fwd.h"
+#include "platform/libretro/retro_havre_ui.h"
 
 namespace devilution {
 namespace {
@@ -844,6 +845,7 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 		} else {
 			ClxDrawLight(out, at, *sprite);
 		}
+		RetroHavenUiFolkDrawn(live.actor->id, at + Displacement { 48, -static_cast<int>(sprite->height()) }); // interfaces du havre : marqueur ! ou ?
 	}
 	for (const SwapLive &s : V.swaps) {
 		if (s.shown < 0 || !s.idle) continue;
