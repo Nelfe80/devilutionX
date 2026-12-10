@@ -406,7 +406,11 @@ struct UiState {
 	bool targetGone = false;
 
 	// Discussion.
-	bool chatShown = true;
+	// Repliee par defaut (bandeau des messages recus seulement) ; ouverte par START tenu + B, par l'arrivee d'un
+	// message d'un autre joueur, ou d'office avec un groupe ou quelqu'un de proche, tant que le joueur n'a pas choisi.
+	bool chatShown = false;
+	bool chatUserSet = false; // START tenu + B ou chuchotement : le choix du joueur prime
+	bool chatByMessage = false;
 	Tab tab = Tab::All;
 	std::string privateTo, privateName; // destinataire du canal PRIVE
 	std::string lastWhisperFrom, lastWhisperName;
@@ -668,6 +672,7 @@ void ReadChat()
 				EventPlrMsg(shown, ChannelColor(line.ch));
 				U.unread++;
 			}
+			if (!line.mine && line.ch != "system") U.chatByMessage = true;
 		}
 		U.chat.push_back(std::move(line));
 	}
@@ -1338,11 +1343,11 @@ void DrawDialog(const Surface &out)
 			chosen = U.soloPick == option.key;
 		}
 		if (focus) Spinner(out, { x + 26, cy - 1 });
-		Line(out, option.text.Get(), { x + 44, cy }, w - 160, focus ? UiFlags::ColorWhite : chosen ? UiFlags::ColorWhitegold : UiFlags::ColorGold);
+		Line(out, option.text.Get(), { x + 44, cy }, w - 160, focus || chosen ? UiFlags::ColorWhite : UiFlags::ColorGold);
+		if (chosen) // l'option retenue reste soulignee quand le curseur passe sur CONFIRMER
+			DrawHorizontalLine(out, { x + 44, cy + 12 }, std::min(GetLineWidth(option.text.Get(), GameFont12, 1), w - 160), GoldLight);
 		if (option.branch && votes > 0)
 			Line(out, votes == 1 ? T("vote1") : Tf("votes", votes), { x + w - 130, cy }, 100, UiFlags::ColorWhitegold | UiFlags::AlignRight);
-		else if (chosen && !group)
-			Line(out, "*", { x + w - 130, cy }, 100, UiFlags::ColorWhite | UiFlags::AlignRight);
 		cy += 16;
 	}
 	cy += 4;
@@ -1353,7 +1358,6 @@ void DrawDialog(const Surface &out)
 	const bool confirmFocus = U.dialogRow == static_cast<int>(rows.size());
 	if (leader) {
 		Button(out, Rectangle { { x + w / 2 - 95, cy }, { 190, 17 } }, T("confirm"), confirmFocus, CanConfirm());
-		if (!group) Line(out, T("you_confirm"), { x + w - 190, cy + 3 }, 170, UiFlags::ColorGold | UiFlags::AlignRight);
 	} else {
 		Line(out, T("leader_confirms"), { x + w / 2 - 120, cy + 3 }, 240, UiFlags::ColorWhitegold | UiFlags::AlignCenter);
 	}
@@ -1388,6 +1392,7 @@ void StartWhisper(const std::string &heroId, const std::string &name)
 	U.privateName = name;
 	U.tab = Tab::Private;
 	U.chatShown = true;
+	U.chatUserSet = true;
 	U.social = false;
 	U.menu = false;
 	if (!talkflag) control_type_message();
@@ -1883,6 +1888,7 @@ void RetroHavenUiUpdate()
 		const auto here = RetroHavenGhostsHere();
 		U.targetGone = std::none_of(here.begin(), here.end(), [](const RetroHavenGhostView &g) { return g.id == U.menuTarget; });
 	}
+	if (!U.chatUserSet) U.chatShown = U.chatByMessage || U.party.present || !NearList().empty();
 	if (U.chatShown || talkflag) U.unread = 0;
 }
 
@@ -1948,6 +1954,7 @@ bool RetroHavenUiPadButton(ControllerButton button, bool up)
 		}
 		if (b == ControllerButton_BUTTON_B) {
 			U.chatShown = !U.chatShown;
+			U.chatUserSet = true;
 			return consume();
 		}
 		return false;
@@ -1964,6 +1971,19 @@ bool RetroHavenUiPadButton(ControllerButton button, bool up)
 	}
 	if (!U.social && !U.dialog) return false;
 	if (b == ControllerButton_BUTTON_START || b == ControllerButton_BUTTON_BACK) return false; // navigateur natif (START + Y referme)
+	if (U.dialog) {
+		// Dialogue a choix : comme les magasins de Diablo, l'action principale (celle qui fait parler) valide et
+		// l'action d'annulation revient, selon la manette du joueur (DevilutionX par defaut : B valide, A revient).
+		const std::string_view action = sgOptions.Padmapper.ActionNameTriggeredByButtonEvent(ControllerButtonEvent { button, false });
+		if (action == "PrimaryAction") {
+			Navigate(Nav::Ok);
+			return consume();
+		}
+		if (action == "CancelAction") {
+			Navigate(Nav::Back);
+			return consume();
+		}
+	}
 	Nav nav;
 	switch (b) {
 	case ControllerButton_BUTTON_DPAD_UP: nav = Nav::Up; break;
