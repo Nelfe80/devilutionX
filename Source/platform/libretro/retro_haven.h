@@ -40,10 +40,13 @@ void RetroHavenGameEnded();  // when the game loop ends (exports the hero)
 void RetroHavenStopping();   // RetroArch is unloading the core (exports the hero)
 // Adventure: after each group save, the local hero (native multiplayer archive)
 // is also published as adventure/hero.out + hero.json, the haven format.
-void RetroHavenPublishAdventureHero(const std::string &directory, const std::string &heroArchive);
+void RetroHavenPublishAdventureHero(const std::string &directory, const std::string &heroArchive, const char *reason = "save", const std::string &extra = {});
 // A town trigger under the standing hero. Returns true: the trigger is a
 // closed portal, handled here (portal.json, message, step back).
 bool RetroHavenPortal(int dungeonLevel, Point stepBack);
+// Expedition sans relance (10/12) : le heros est dans un niveau du donjon (ou de quete) de la partie du havre, hors des
+// lieux du havre (ville, interieurs) : ses escaliers et portails sont ceux du jeu.
+bool RetroHavenInDungeon();
 bool RetroHavenWarpOpen(int dungeonLevel);
 // Gamepad action button in town: a ghost within 2 tiles (and not farther than
 // the targeted town character) is invited, or its invitation accepted

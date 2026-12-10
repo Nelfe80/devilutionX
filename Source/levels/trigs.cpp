@@ -878,7 +878,8 @@ void CheckTriggers()
 #ifdef DEVILUTIONX_LIBRETRO
 	// NelfePlay haven: every way down is a closed portal. The launcher reads
 	// portal.json and may send the hero's group there; the hero stays in town.
-	if (RetroHavenActive()) {
+	// Expedition sans relance (10/12) : dans le donjon de la partie du havre, les escaliers sont ceux du jeu.
+	if (RetroHavenActive() && !RetroHavenInDungeon()) {
 		// The doors of the interiors (tavern, its upstairs, the houses) are
 		// real ways, not portals; they are not triggers of the level.
 		if (RetroHavenCheckDoors())

@@ -1,6 +1,7 @@
 // NelfePlay haven mode. Modified from upstream DevilutionX: see docs/NELFEPLAY.md.
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_expedition.h"
 #include "platform/libretro/retro_checkpoint_store.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_party.h"
@@ -1243,7 +1244,7 @@ uint64_t HeroPrint(const Player &player)
 }
 
 // hero.out (exact native archive bytes) then hero.json (its readable summary).
-void PublishHero(const std::filesystem::path &directory, const Bytes &bytes, const char *reason, uint32_t exportNumber)
+void PublishHero(const std::filesystem::path &directory, const Bytes &bytes, const char *reason, uint32_t exportNumber, const std::string &extra = {})
 {
 	if (MyPlayer == nullptr || bytes.empty()) throw std::runtime_error("Haven: empty hero export.");
 	const Player &player = *MyPlayer;
@@ -1252,7 +1253,7 @@ void PublishHero(const std::filesystem::path &directory, const Bytes &bytes, con
 	    + ",\"reason\":\"" + reason + "\",\"sha256\":\"" + party::HexDigest(checkpoint::Hash(bytes)) + "\",\"size\":"
 	    + std::to_string(bytes.size()) + ",\"name\":" + party::JsonText(player._pName) + ",\"class\":\""
 	    + party::ClassName(static_cast<uint8_t>(player._pClass)) + "\",\"level\":" + std::to_string(player.getCharacterLevel())
-	    + ",\"experience\":" + std::to_string(player._pExperience) + ",\"gold\":" + std::to_string(player._pGold) + "}\n";
+	    + ",\"experience\":" + std::to_string(player._pExperience) + ",\"gold\":" + std::to_string(player._pGold) + extra + "}\n";
 	checkpoint::AtomicWrite(directory / "hero.json", Bytes(json.begin(), json.end()));
 }
 
@@ -1296,7 +1297,7 @@ void WriteMe(uint32_t now)
 	    + ",\"y\":" + std::to_string(player.position.tile.y) + ",\"dir\":" + std::to_string(static_cast<int>(player._pdir))
 	    + ",\"moving\":" + (player.isWalking() ? "true" : "false") + ",\"gfx\":" + std::to_string(player._pgfxnum)
 	    + ",\"level\":" + std::to_string(player.getCharacterLevel()) + ",\"class\":\""
-	    + party::ClassName(static_cast<uint8_t>(player._pClass)) + "\",\"place\":\"" + CurrentPlace() + "\"";
+	    + party::ClassName(static_cast<uint8_t>(player._pClass)) + "\",\"place\":\"" + (*CurrentPlace() == '\0' && RetroExpeditionUnderway() ? "expedition" : CurrentPlace()) + "\"";
 	// Interior: the seat reserved (walking to it) or taken (seated), for the
 	// proximity voice: same table = full volume.
 	if (const InteriorLayout *room = Here(); room != nullptr && H.seatTable >= 0)
@@ -1319,7 +1320,7 @@ void RetroHavenConfigure(const std::string &savePath, bool active)
 	H.native = H.root / "native";
 	std::error_code error;
 	std::filesystem::create_directories(H.native, error);
-	for (const char *stale : { "me.json", "portal.json", "hero.out", "hero.json", "state.out.json" })
+	for (const char *stale : { "me.json", "portal.json", "hero.out", "hero.json", "state.out.json", "expedition.json" })
 		std::filesystem::remove(H.root / stale, error);
 	WriteStatus("loading");
 }
@@ -1708,15 +1709,61 @@ void ReviveInTavern(uint32_t now)
 }
 } // namespace
 
+namespace {
+// Le heros a change (empreinte stable depuis 1 s, rien sur le curseur) : hero.out reecrit (raison change).
+void CheckHeroChange(uint32_t now)
+{
+	if (now - H.lastHeroCheck < HeroCheckMs) return;
+	H.lastHeroCheck = now;
+	const uint64_t print = HeroPrint(*MyPlayer);
+	if (print != H.heroPrint) {
+		if (!H.heroDirty || print != H.heroPrint) H.heroChangedAt = now;
+		H.heroDirty = true;
+		H.heroPrint = print;
+	} else if (H.heroDirty && now - H.heroChangedAt >= HeroSettleMs && MyPlayer->HoldItem.isEmpty()) {
+		try {
+			ExportHero("change");
+		} catch (const std::exception &e) {
+			RetroCoreLogInfo(std::string("Haven: export failed: ") + e.what());
+			H.heroChangedAt = now;
+		}
+	}
+}
+} // namespace
+
+bool RetroHavenInDungeon()
+{
+	if (!H.active || MyPlayer == nullptr) return false;
+	return setlevel ? InteriorIndex(setlvlnum) < 0 : leveltype != DTYPE_TOWN;
+}
+
 void RetroHavenUpdate()
 {
-	if (!H.active || !gbRunGame || MyPlayer == nullptr || *CurrentPlace() == '\0') return;
+	if (!H.active || !gbRunGame || MyPlayer == nullptr) return;
+	// Expedition sans relance (10/12) : dans le donjon de la partie du havre, le heros reste celui du havre (hero.out, me.json
+	// au lieu "expedition") ; il se releve a la taverne apres une chute.
+	if (*CurrentPlace() == '\0') {
+		if (!H.inGame || !RetroHavenInDungeon()) return;
+		const uint32_t now = SDL_GetTicks();
+		RetroExpeditionInDungeon();
+		if (!RetroExpeditionUnderway()) return;
+		if (H.place != "expedition") {
+			H.place = "expedition";
+			ReleaseSeat();
+			RetroCoreLogInfo("Haven: hero in the dungeon (expedition).");
+		}
+		ReviveInTavern(now);
+		if (now - H.lastMe >= MeIntervalMs) WriteMe(now);
+		CheckHeroChange(now);
+		return;
+	}
 	const uint32_t now = SDL_GetTicks();
 	RetroHavenPendingTalk();
 	if (H.place != CurrentPlace()) {
 		H.place = CurrentPlace();
 		ReleaseSeat();
 		RetroCoreLogInfo("Haven: hero in " + H.place + ".");
+		if (RetroExpeditionUnderway()) RetroExpeditionBackInHaven();
 	}
 	if (Here() != nullptr) {
 		UpdateSeat(now);
@@ -1744,27 +1791,14 @@ void RetroHavenUpdate()
 	}
 	MoveGhosts(now);
 	if (now - H.lastMe >= MeIntervalMs) WriteMe(now);
-	if (now - H.lastHeroCheck >= HeroCheckMs) {
-		H.lastHeroCheck = now;
-		const uint64_t print = HeroPrint(*MyPlayer);
-		if (print != H.heroPrint) {
-			if (!H.heroDirty || print != H.heroPrint) H.heroChangedAt = now;
-			H.heroDirty = true;
-			H.heroPrint = print;
-		} else if (H.heroDirty && now - H.heroChangedAt >= HeroSettleMs && MyPlayer->HoldItem.isEmpty()) {
-			try {
-				ExportHero("change");
-			} catch (const std::exception &e) {
-				RetroCoreLogInfo(std::string("Haven: export failed: ") + e.what());
-				H.heroChangedAt = now;
-			}
-		}
-	}
+	CheckHeroChange(now);
 }
 
 void RetroHavenGameEnded()
 {
+	RetroPartySoloHeroExit(); // expedition solo relancee : hero.out a la fin de la partie
 	if (!H.active) return;
+	RetroExpeditionGameEnded();
 	ExitExport();
 	H.inGame = false;
 	H.ghosts.clear();
@@ -1776,14 +1810,15 @@ void RetroHavenGameEnded()
 
 void RetroHavenStopping()
 {
+	RetroPartySoloHeroExit();
 	ExitExport();
 }
 
-void RetroHavenPublishAdventureHero(const std::string &directory, const std::string &heroArchive)
+void RetroHavenPublishAdventureHero(const std::string &directory, const std::string &heroArchive, const char *reason, const std::string &extra)
 {
 	static uint32_t exports = 0;
 	try {
-		PublishHero(std::filesystem::u8path(directory), checkpoint::ReadFile(std::filesystem::u8path(heroArchive), 4 * 1024 * 1024), "save", ++exports);
+		PublishHero(std::filesystem::u8path(directory), checkpoint::ReadFile(std::filesystem::u8path(heroArchive), 4 * 1024 * 1024), reason, ++exports, extra);
 	} catch (const std::exception &e) {
 		RetroCoreLogInfo(std::string("Adventure: hero.out not written: ") + e.what());
 	}
@@ -1838,6 +1873,8 @@ bool RetroHavenPortal(int dungeonLevel, Point stepBack)
 	const char *portal = dungeonLevel <= 1 ? "cathedral" : dungeonLevel <= 5 ? "catacombs" : dungeonLevel <= 9 ? "caves" : "hell";
 	const int first = dungeonLevel <= 1 ? 1 : dungeonLevel;
 	const uint32_t now = SDL_GetTicks();
+	// Expedition SOLO sans relance (10/12, drapeau expedition=inplace) : le heros descend dans le donjon de la partie du havre.
+	if (RetroExpeditionStart(first, nullptr)) return true;
 	// Interfaces du havre : avec un groupe, la porte est proposee au groupe (party_cmd choose), le chef lance ensuite.
 	if (RetroHavenUiPortal(first)) {
 		NetSendCmdLoc(MyPlayerId, true, CMD_WALKXY, stepBack);
@@ -2517,6 +2554,8 @@ bool RetroHavenEdgeBlocks(Point from, Point to)
 bool RetroHavenDeathKeepsAll(const Player &player)
 {
 	if (!H.active || gbIsMultiplayer) return false;
+	// Expedition sans relance (10/12) : une chute dans le donjon ne coute rien non plus (comme le havre, mort sans perte facon WoW).
+	if (&player == MyPlayer && RetroExpeditionUnderway()) return true;
 	return player.isOnLevel(0) || (player.plrIsOnSetLevel && IsNelfeInterior(static_cast<_setlevels>(player.plrlevel)));
 }
 
@@ -2524,6 +2563,7 @@ bool RetroHavenHeroFell()
 {
 	if (MyPlayer == nullptr || !RetroHavenDeathKeepsAll(*MyPlayer)) return false;
 	H.reviveAt = std::max<uint32_t>(1, SDL_GetTicks() + 1500);
+	RetroExpeditionFell();
 	RetroCoreLogInfo("Haven: the hero fell in the " + H.place + ", nothing lost.");
 	return true;
 }

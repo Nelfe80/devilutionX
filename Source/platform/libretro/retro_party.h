@@ -59,6 +59,11 @@ void RetroPartyCheckpointReleased(bool resume, const std::string &checkpointId, 
 void RetroPartyStageExtras(const std::filesystem::path &staging);
 
 // Telemetry (read from the engine thread while publishing a frame).
+// Expedition SOLO relancee (aventure a un joueur, 10/12) : la sauvegarde de groupe exige deux joueurs ; le heros est donc
+// publie (hero.out + hero.json du dossier d'aventure) au retour en ville (raison town, ou death apres une chute) et a la fin
+// de la partie (quit). Sans effet hors aventure a un joueur.
+void RetroPartySoloHeroExit();
+
 uint32_t RetroPartyPhase();
 uint32_t RetroPartyFlags();
 uint32_t RetroPartyBundleGeneration();

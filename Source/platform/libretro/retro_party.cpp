@@ -6,6 +6,7 @@
 #include "platform/libretro/retro_party_codec.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_expedition.h"
 
 #include <algorithm>
 #include <array>
@@ -1637,7 +1638,60 @@ void HostInGame()
 	RetroCheckpointRequestAuto(false);
 }
 
+// Expedition SOLO relancee (10/12) : un seul joueur, donc jamais de sauvegarde de groupe (groupComplete exige 3, 7 ou 15) ;
+// le heros est publie au retour en ville (town, death apres une chute) et a la fin de la partie (quit).
+struct SoloAdventure {
+	bool begun = false;
+	bool inTown = false;
+	bool fell = false;
+	bool exited = false;
+} Solo;
+
+bool SoloAdventureActive()
+{
+	return P.config.adventure && P.config.expectedPlayers <= 1 && gbIsMultiplayer && MyPlayer != nullptr && !P.adventure.empty();
+}
+
+void SoloHeroExport(const char *reason)
+{
+	try {
+		const auto staging = P.adventure / "solo-hero.sv";
+		pfile_libretro_write_local_hero(staging.string());
+		RetroHavenPublishAdventureHero(P.adventure.string(), staging.string(), reason, RetroExpeditionAdventureJson());
+		std::error_code error;
+		std::filesystem::remove(staging, error);
+		RetroCoreLogInfo(std::string("party: solo expedition, hero.out published (") + reason + ").");
+	} catch (const std::exception &e) {
+		RetroCoreLogInfo(std::string("party: solo expedition, hero.out not written: ") + e.what());
+	}
+}
+
+void SoloTrack()
+{
+	if (!gbRunGame || !SoloAdventureActive() || !IsLevelTransitionIdle()) return;
+	const bool town = leveltype == DTYPE_TOWN;
+	if (!Solo.begun) {
+		Solo.begun = true;
+		Solo.inTown = town;
+		RetroExpeditionAdventureBegin();
+	}
+	if (!town && !setlevel) RetroExpeditionAdventureLevel(currlevel);
+	if (MyPlayer->_pmode == PM_DEATH || (MyPlayer->_pHitPoints >> 6) <= 0) Solo.fell = true;
+	if (town && !Solo.inTown) {
+		SoloHeroExport(Solo.fell ? "death" : "town");
+		Solo.fell = false;
+	}
+	Solo.inTown = town;
+}
+
 } // namespace
+
+void RetroPartySoloHeroExit()
+{
+	if (!Solo.begun || Solo.exited || !SoloAdventureActive()) return;
+	Solo.exited = true;
+	SoloHeroExport(Solo.fell ? "death" : "quit");
+}
 
 std::string RetroPartySanitizeName(const std::string &name)
 {
@@ -1814,6 +1868,7 @@ void RetroPartyDialogFocus(int heroClass)
 void RetroPartyUpdate()
 {
 	if (!P.config.autoEntry && !P.config.adventure) return;
+	SoloTrack();
 	if (!net::RetroNetIsActive()) return;
 	try {
 		PartyPump();

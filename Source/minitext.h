@@ -37,6 +37,8 @@ void InitQTextMsg(_speech_id m);
  * without a voice the text scrolls at the pace of a spoken line).
  */
 void InitQTextLine(std::string_view text, SfxID sfx);
+/** NelfePlay (10/12) : le grand cadre dore du texte de quete, pour le recapitulatif d'expedition du havre. */
+void DrawQTextBack(const Surface &out);
 #endif
 
 /**

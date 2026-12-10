@@ -46,6 +46,11 @@ bool RetroHavenUiPanelClick(Point mouse);
 // Marche sur un portail du havre : avec un groupe, la porte est proposee au
 // groupe (party_cmd choose) au lieu du depart direct. true : geste traite.
 bool RetroHavenUiPortal(int firstLevel);
+// Taille du groupe du havre (0 : aucun groupe) ; l'expedition sur place (retro_expedition) ne part que seul.
+int RetroHavenUiPartySize();
+// Recapitulatif d'une expedition (panneau dore natif, ferme par A, ENTREE ou ECHAP).
+struct RetroRecap;
+void RetroHavenUiShowRecap(const RetroRecap &recap);
 // Porte d'expedition proposee par un autre lieu (galerie de Gillian, Fleshdoom).
 bool RetroHavenUiProposeDoor(const std::string &door, int requiredLevel);
 // Message d'une porte refusee seul, faute de niveau (« Il te faut le niveau 5 pour descendre. »), dans la langue du jeu.
