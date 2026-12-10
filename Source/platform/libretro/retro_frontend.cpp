@@ -5,6 +5,7 @@
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_content.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_keytext.h"
 #include "platform/libretro/retro_party.h"
 #include "platform/libretro/retro_runtime.h"
 
@@ -169,6 +170,10 @@ void RETRO_CALLCONV Keyboard(bool down, unsigned key, uint32_t character, uint16
 	if (KeyboardEvents.size() >= 64)
 		return;
 	KeyboardEvents.push_back(event);
+	// RetroArch on Windows sends the key code without its character (its WM_CHAR never reaches the core): the
+	// character is found again from the key and the layout of the player (NelfePlay, 10/12, chat of the haven).
+	if (down && character == 0)
+		character = RetroKeyCharacter(key, modifiers);
 	// RetroArch supplies Unicode code points separately from physical keys.
 	if (down && character >= 32 && character <= 0x10FFFF && !(character >= 0xD800 && character <= 0xDFFF)) {
 		SDL_Event text {};

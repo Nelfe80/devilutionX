@@ -349,6 +349,7 @@ if(DEVILUTIONX_LIBRETRO)
     Source/platform/libretro/retro_village.cpp
     Source/platform/libretro/retro_ville_jour.cpp
     Source/platform/libretro/retro_havre_ui.cpp
+    Source/platform/libretro/retro_keytext.cpp
     Source/platform/libretro/retro_haven.cpp)
   target_link_libraries(${BIN_TARGET} PRIVATE ZLIB::ZLIB)
   set_target_properties(${BIN_TARGET} PROPERTIES PREFIX ""
