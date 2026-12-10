@@ -1264,8 +1264,9 @@ int HavenTalkFirstRow(int n, int &step)
 void AddHavenTopic(int row, const RetroFolkQuestLine &topic)
 {
 	const bool done = topic.state == HavenQuestState::Done;
-	// Sujet fini : gris sombre, comme une ligne inactive du menu du jeu (gmenu : ColorBlack ; UiSilver sort rouge en jeu).
-	AddSText(0, row, topic.title, (done ? UiFlags::ColorBlack : UiFlags::ColorWhite) | UiFlags::AlignCenter, !done);
+	// Sujet fini : gris plus sombre que le blanc (buttonpushed.trn : 244-253 au lieu de 242-254). ColorBlack sort noir sur
+	// le fond noir, UiSilverDark rouge (grayuis.trn vise la rampe rouge du jeu) : vus au banc g3 du 10/12.
+	AddSText(0, row, topic.title, (done ? UiFlags::ColorButtonpushed : UiFlags::ColorWhite) | UiFlags::AlignCenter, !done);
 	stext[row].pentTrn = RetroHavenUiPentTrn(topic.kind, topic.state);
 }
 
