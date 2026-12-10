@@ -182,6 +182,7 @@ void LoadSetMap()
 	case SL_NELFE_CATHEDRAL:
 	case SL_NELFE_ADRIA_CELLAR:
 	case SL_NELFE_GALERIE:
+	case SL_NELFE_CRYPTE:
 #ifdef DEVILUTIONX_LIBRETRO
 		RetroHavenLoadInterior();
 #endif

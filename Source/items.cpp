@@ -4,6 +4,7 @@
  * Implementation of item functionality.
  */
 #include "items.h"
+#include "monstdat.h"
 
 #include <algorithm>
 #include <bitset>
@@ -1549,7 +1550,8 @@ void SetupAllItems(const Player &player, Item &item, _item_indexes idx, uint32_t
 			ItemRndDur(item);
 	} else {
 		if (item._iLoc != ILOC_UNEQUIPABLE) {
-			if (iseed > 109 || AllItemsList[static_cast<size_t>(idx)].iItemId != UniqueItems[iseed].UIItemId) {
+			// NelfePlay: quest uniques may follow the 110 of the game (Shadowfang, lot 10b).
+			if (iseed >= UniqueItems.size() || AllItemsList[static_cast<size_t>(idx)].iItemId != UniqueItems[iseed].UIItemId) {
 				item.clear();
 				return;
 			}
@@ -3176,6 +3178,27 @@ void SetupItem(Item &item)
 	item._iIdentified = false;
 }
 
+// NelfePlay haven (lot 10b): a quest unique of its own base (Shadowfang), the same at every difficulty
+// (SpawnUnique gives another unique of the same type beyond Normal), never sent to the other players.
+Item *SpawnQuestUnique(_unique_items uid, Point position)
+{
+	if (ActiveItemCount >= MAXITEMS)
+		return nullptr;
+	const int ii = AllocateItem();
+	Item &item = Items[ii];
+	GetSuperItemSpace(position, ii);
+	std::underlying_type_t<_item_indexes> idx = 0;
+	while (idx <= IDI_LAST && AllItemsList[idx].iItemId != UniqueItems[uid].UIItemId)
+		idx++;
+	GetItemAttrs(item, static_cast<_item_indexes>(idx), ItemsGetCurrlevel());
+	// Item level = that of its bearer (Fleshdoom, a Black Knight of level 24): the network checks of the game
+	// accept a dungeon item only at the level of a monster.
+	item._iCreateInfo = static_cast<uint16_t>(MonstersData[MT_NBLACK].level);
+	GetUniqueItem(*MyPlayer, item, uid);
+	SetupItem(item);
+	return &item;
+}
+
 Item *SpawnUnique(_unique_items uid, Point position, std::optional<int> level /*= std::nullopt*/, bool sendmsg /*= true*/, bool exactPosition /*= false*/)
 {
 	if (ActiveItemCount >= MAXITEMS)
@@ -4798,6 +4821,10 @@ void initItemGetRecords()
 
 void RepairItem(Item &item, int lvl)
 {
+	// NelfePlay (lot 10b): Shadowfang, the blade of Fleshdoom, is never repaired.
+	if (item.IDidx == IDI_SHADOWFANG) {
+		return;
+	}
 	if (item._iDurability == item._iMaxDur) {
 		return;
 	}

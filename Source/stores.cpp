@@ -2219,6 +2219,10 @@ void AddStoreHoldRepair(Item *itm, int8_t i)
 	Item *item;
 	int v;
 
+	// NelfePlay (lot 10b): Shadowfang, the blade of Fleshdoom, is never repaired.
+	if (itm->IDidx == IDI_SHADOWFANG)
+		return;
+
 	item = &storehold[storenumh];
 	storehold[storenumh] = *itm;
 

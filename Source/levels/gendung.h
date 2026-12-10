@@ -68,8 +68,11 @@ enum _setlevels : int8_t {
 	// Gillian's gallery behind the gate of the tavern cellar (lot 10b: a quest gallery
 	// with its own fixed map, decision of the user of 09/12).
 	SL_NELFE_GALERIE,
+	// The crypt under Tremain's chapel, Fleshdoom's quest gallery (lot 10b, same engine as Gillian's,
+	// decision of the user of 09/12 ; entered through a grate of the cathedral).
+	SL_NELFE_CRYPTE,
 	SL_NELFE_FIRST_INTERIOR = SL_NELFE_TAVERN,
-	SL_NELFE_LAST_INTERIOR = SL_NELFE_GALERIE,
+	SL_NELFE_LAST_INTERIOR = SL_NELFE_CRYPTE,
 };
 
 /** NelfePlay haven: an interior of Tristram (tavern, its upstairs, a house). */

@@ -74,8 +74,10 @@ enum _item_indexes : int16_t { // TODO defines all indexes in AllItemsList
 	IDI_RUNEOFSTONE = 165,
 	IDI_SORCERER_DIABLO,
 	IDI_ARENAPOT,
+	// NelfePlay haven (lot 10b): Shadowfang, Fleshdoom's demonblade, a unique of its own base (quest unique).
+	IDI_SHADOWFANG,
 
-	IDI_LAST = IDI_ARENAPOT,
+	IDI_LAST = IDI_SHADOWFANG,
 	IDI_NONE = -1,
 };
 
@@ -327,6 +329,7 @@ enum unique_base_item : int8_t {
 	UITYPE_LGTFORGE,
 	UITYPE_LAZSTAFF,
 	UITYPE_BOVINE,
+	UITYPE_SHADOWFANG, // NelfePlay haven (lot 10b)
 	UITYPE_INVALID = -1,
 };
 

@@ -284,6 +284,7 @@ tl::expected<unique_base_item, std::string> ParseUniqueBaseItem(std::string_view
 	if (value == "LGTFORGE") return UITYPE_LGTFORGE;
 	if (value == "LAZSTAFF") return UITYPE_LAZSTAFF;
 	if (value == "BOVINE") return UITYPE_BOVINE;
+	if (value == "SHADOWFANG") return UITYPE_SHADOWFANG;
 	if (value == "INVALID") return UITYPE_INVALID;
 	return tl::make_unexpected("Unknown enum value");
 }

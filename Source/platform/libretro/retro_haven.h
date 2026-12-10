@@ -101,6 +101,7 @@ bool RetroHavenClickFolk();                   // left click on the person under 
 bool RetroHavenWalkingToTalk();               // the hero walks to a person to talk to it (the gamepad lets him)
 // A value of haven\player.ini ("key=value"), empty when missing (state of the hero kept by the API).
 std::string RetroHavenIniValue(const std::string &key);
+bool RetroHavenCarriesShadowfang(); // Shadowfang sur le heros (portee, au sac ou tenue), lot 10b
 // A fact of the haven for the API (CONTRAT_ETAT_HAVRE.md 4.1): the key joins the set the haven owns (an
 // empty value leaves it out), the WHOLE set is rewritten atomically to haven\state.out.json:
 // {"t": <ms epoch>, "keys": {...}}. A "state.<interior>" key also holds for the rest of the session.

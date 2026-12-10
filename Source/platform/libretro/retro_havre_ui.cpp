@@ -219,6 +219,10 @@ constexpr Text Texts[] = {
 	{ "bad_request", "Request refused.", "Demande refusée.", "Solicitud rechazada." },
 	// Porte refusee seul faute de niveau (arbitrage du 10/12, comme une instance de WoW).
 	{ "level_needed", "You need level {} to go down.", "Il te faut le niveau {} pour descendre.", "Necesitas el nivel {} para bajar." },
+	// Fleshdoom (lot 10b) : son cri a l'apparition (voix nelfeplay\voices\fleshdoom_01.wav), la crypte quand il est deja tombe.
+	{ "fleshdoom_yell", "Fleshdoom: You came to pray. I came to feed.", "Fleshdoom : Tu es venu prier. Je suis venu me nourrir.",
+	    "Fleshdoom: Viniste a rezar. Yo vine a alimentarme." },
+	{ "crypt_silent", "The crypt is silent now.", "La crypte est silencieuse, maintenant.", "La cripta ya está en silencio." },
 	// Libelles du vocal (label_key de chat_in.json, haven.chat.voice.*).
 	{ "zone_live", "VOICE: ZONE, MIC ON", "VOCAL : ZONE, MICRO OUVERT", "VOZ: ZONA, MICRO ABIERTO" },
 	{ "zone_muted", "VOICE: ZONE, MIC OFF", "VOCAL : ZONE, MICRO COUPÉ", "VOZ: ZONA, MICRO CERRADO" },
@@ -1857,7 +1861,7 @@ void ReadFacts()
 	Facts.tremainDead = RetroHavenStateValue("tremain") == "mort";
 	Facts.lazarusDead = RetroHavenStateValue("lazarus") == "tue";
 	Facts.fleshdoomDead = RetroHavenStateValue("fleshdoom") == "tue";
-	Facts.shadowfang = RetroHavenStateValue("shadowfang") == "porte";
+	Facts.shadowfang = RetroHavenStateValue("shadowfang") == "porte" || RetroHavenCarriesShadowfang();
 	Facts.lightforge = RetroHavenStateValue("lightforge") == "donnee";
 	Facts.said = RetroHavenStateValue("tremain.dites");
 	Facts.depth = std::atoi(RetroHavenStateValue("profondeur").c_str());
@@ -2259,6 +2263,11 @@ bool RetroHavenUiPortal(int firstLevel)
 std::string RetroHavenUiLevelNeeded(int requiredLevel)
 {
 	return Tf("level_needed", requiredLevel);
+}
+
+std::string RetroHavenUiText(const char *key)
+{
+	return T(key);
 }
 
 bool RetroHavenUiProposeDoor(const std::string &door, int requiredLevel)

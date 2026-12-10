@@ -1077,13 +1077,17 @@ void RetroFolkQuest(int action)
 			EmitState("lightforge", "donnee"); // the mace itself: lot 10c
 		}
 	} else if (action == 2) {
+		// Shadowfang on the hero (dropped by Fleshdoom in the crypt, lot 10b) or the old key; Fleshdoom slain in this
+		// session (state.out.json) or before (player.ini).
+		const bool carries = Tremain.carriesShadowfang || RetroHavenCarriesShadowfang();
+		const bool slain = Tremain.fleshdoomDead || RetroHavenStateValue("fleshdoom") == "tue";
 		if (!Tremain.Said(5)) TremainSay(5);
-		else if (Tremain.carriesShadowfang) {
+		else if (carries) {
 			TremainSay(7);
 			Tremain.dead = true;
 			EmitState("tremain", "mort");
 			RetroCoreLogInfo("Haven: shadowfang back to the hero (lot 10b)."); // not a key of the contract
-		} else if (Tremain.fleshdoomDead) TremainSay(6);
+		} else if (slain) TremainSay(6);
 		else TremainSay(5);
 	}
 }

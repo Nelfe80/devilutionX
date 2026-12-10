@@ -28,6 +28,8 @@
 #include "cursor.h"
 #include "diablo.h"
 #include "diablo_msg.hpp"
+#include "effects.h"
+#include "items.h"
 #include "engine/backbuffer_state.hpp"
 #include "gamemenu.h"
 #include "engine.h"
@@ -152,6 +154,9 @@ struct InteriorLayout {
 	// interiors keep town rules (the tavern cellar only, decision of 08/12)
 	bool combat = false;
 	std::string palette; // fixed palette of the room (empty: the random one of the tileset)
+	// "palette_tint" [r, g, b] in percent, applied to that palette when the room loads (the dark crypt of Fleshdoom:
+	// the cathedral's palette from the player's files, darkened here, no palette file of ours).
+	std::array<int, 3> tint { 100, 100, 100 };
 	// Palette our own tiles and furniture are painted in (its indices 0-127
 	// differ from the cathedral's, 128-255 stay the game's): used only when our
 	// tiles loaded, else "palette" (the cathedral's blocks need the cathedral's).
@@ -285,6 +290,7 @@ constexpr InteriorDef InteriorDefs[] = {
 	{ SL_NELFE_CATHEDRAL, "cathedral", "nelfeplay\\tristram_cathedral.json" },
 	{ SL_NELFE_ADRIA_CELLAR, "adria_cellar", "nelfeplay\\adria_cellar.json" },
 	{ SL_NELFE_GALERIE, "galerie", "nelfeplay\\gillian_galerie.json" },
+	{ SL_NELFE_CRYPTE, "crypte", "nelfeplay\\fleshdoom_crypte.json" },
 };
 constexpr size_t InteriorCount = std::size(InteriorDefs);
 static_assert(InteriorCount == SL_NELFE_LAST_INTERIOR - SL_NELFE_FIRST_INTERIOR + 1, "one layout per interior level");
@@ -341,6 +347,12 @@ struct HavenState {
 		int stand = 0;
 	};
 	std::vector<GalleryRoomLive> galleryLive;
+	// The crypt of Fleshdoom (lot 10b): the boss on the map at this visit (monster slot, -1: not yet),
+	// his cry heard, his death counted.
+	int cryptBoss = -1;
+	bool cryptPrepared = false;
+	bool cryptYelled = false;
+	bool cryptDone = false;
 	// The hero fell in the haven: when he wakes up in the tavern (0: he did not).
 	uint32_t reviveAt = 0;
 	// Person of an interior under the cursor or targeted by the gamepad (its id).
@@ -821,6 +833,9 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 				layout.rooms.push_back(std::move(room));
 			}
 		}
+		if (const JsonValue *t = root.Get("palette_tint"); t != nullptr && t->kind == JsonValue::Array && t->items.size() == 3)
+			for (size_t c = 0; c < 3; c++)
+				if (t->items[c].kind == JsonValue::Number) layout.tint[c] = std::clamp(static_cast<int>(t->items[c].number), 0, 200);
 		layout.palette = TextOr(root, "palette");
 		if (!layout.palette.empty() && !FindAsset(layout.palette).ok()) layout.palette.clear();
 		layout.tilesPalette = TextOr(root, "tiles_palette");
@@ -1527,6 +1542,146 @@ void UpdateGallery()
 	if (killed == 10) RetroCoreLogInfo("Haven: gallery cleared.");
 }
 
+// ---------------------------------------------------------------- crypt of Fleshdoom (lot 10b)
+// Fleshdoom's quest gallery (decision of the user of 09/12, choices of the master agent of 10/12): a grate of the
+// cathedral opens on the crypt under Tremain's chapel once Tremain spoke of him (line 5 in tremain.dites) and while
+// he lives (fleshdoom != tue) ; level 12 asked alone as in a group, like Gillian's gallery. The crypt is drawn with
+// the cathedral's tiles ; the boss is a Black Knight of its map made the unique "Fleshdoom" (our unique_monstdat.tsv),
+// his escort is scaled to the party (2 alone, one more per player, 4 at most: "escorts" [x, y, players]). His death
+// writes fleshdoom=tue and drops Shadowfang once per hero.
+constexpr int CryptRequiredLevel = 12;
+
+bool CryptGateOpens(Point gate)
+{
+	if (std::strcmp(CurrentPlace(), "cathedral") != 0) return false;
+	const int crypt = InteriorIndex(std::string_view("crypte"));
+	if (crypt < 0 || !InteriorAvailable(static_cast<size_t>(crypt))) return false;
+	if (RetroHavenStateValue("tremain.dites").find('5') == std::string::npos) {
+		RetroCoreLogInfo("Haven: the crypt stays closed, Tremain has not spoken of Fleshdoom yet.");
+		return false;
+	}
+	if (RetroHavenStateValue("fleshdoom") == "tue") {
+		InitDiabloMsg(RetroHavenUiText("crypt_silent"));
+		RetroCoreLogInfo("Haven: the crypt stays closed, Fleshdoom is dead.");
+		return true;
+	}
+	if (RetroHavenUiProposeDoor("fleshdoom", CryptRequiredLevel)) return true; // with a group: proposed to the group
+	if (MyPlayer != nullptr && MyPlayer->getCharacterLevel() < CryptRequiredLevel) {
+		InitDiabloMsg(RetroHavenUiLevelNeeded(CryptRequiredLevel));
+		RetroCoreLogInfo("Haven: the crypt stays closed, level " + std::to_string(MyPlayer->getCharacterLevel()) + " below "
+		    + std::to_string(CryptRequiredLevel) + ".");
+		return true;
+	}
+	RetroCoreLogInfo("Haven: the grate at " + std::to_string(gate.x) + "," + std::to_string(gate.y) + " opens on Fleshdoom's crypt.");
+	EnterInterior(static_cast<size_t>(crypt), std::nullopt);
+	return true;
+}
+
+bool IsCryptKnight(_monster_id type)
+{
+	return type == MT_NBLACK || type == MT_RTBLACK || type == MT_BTBLACK || type == MT_RBLACK;
+}
+
+int FindUniqueMonster(std::string_view name)
+{
+	for (size_t u = 0; u < UniqueMonstersData.size(); ++u)
+		if (UniqueMonstersData[u].mName == name) return static_cast<int>(u);
+	return -1;
+}
+
+int FindUniqueItem(std::string_view name)
+{
+	for (size_t u = 0; u < UniqueItems.size(); ++u)
+		if (UniqueItems[u].UIName == name) return static_cast<int>(u);
+	return -1;
+}
+
+// Shadowfang dropped where Fleshdoom fell, a quest unique of its own base (IDI_SHADOWFANG, so that a save keeps it).
+void DropShadowfang(Point at)
+{
+	const int uid = FindUniqueItem("Shadowfang");
+	if (uid < 0) {
+		RetroCoreLogInfo("Haven: Shadowfang missing from the item tables.");
+		return;
+	}
+	const Item *item = SpawnQuestUnique(static_cast<_unique_items>(uid), at);
+	if (item == nullptr) return;
+	RetroCoreLogInfo("Haven: Shadowfang dropped at " + std::to_string(item->position.x) + "," + std::to_string(item->position.y) + ".");
+}
+
+void PrepareCrypt(const InteriorLayout &layout)
+{
+	const int players = GalleryPlayers();
+	int escorts = 0;
+	H.cryptBoss = -1;
+	for (const InteriorLayout::GalleryRoom &room : layout.rooms) {
+		for (const Point at : room.targets)
+			if (const int id = dMonster[at.x][at.y]; id > 0 && H.cryptBoss < 0) H.cryptBoss = id - 1;
+		for (const auto &[at, from] : room.escorts) {
+			if (from > players && TakeOffMap(at, IsCryptKnight)) continue;
+			escorts++;
+		}
+	}
+	// The knights of the crypt brought to the level it asks (12, like a WoW dungeon, 10/12): their kind is of
+	// floor 12 to 14 for heroes of level 20, so they lose to-hit, armor and damage (relative: the difficulty stays).
+	int scaled = 0;
+	for (size_t i = 0; i < ActiveMonsterCount; i++) {
+		Monster &knight = Monsters[ActiveMonsters[i]];
+		if (knight.isInvalid || !IsCryptKnight(knight.type().type) || static_cast<int>(ActiveMonsters[i]) == H.cryptBoss) continue;
+		knight.toHit = static_cast<uint16_t>(std::max(10, static_cast<int>(knight.toHit) - 70));
+		knight.armorClass = static_cast<uint8_t>(std::max(0, static_cast<int>(knight.armorClass) - 40));
+		knight.minDamage = static_cast<uint8_t>(knight.minDamage * 3 / 5);
+		knight.maxDamage = static_cast<uint8_t>(knight.maxDamage * 3 / 5);
+		scaled++;
+	}
+	const int unique = FindUniqueMonster("Fleshdoom");
+	if (H.cryptBoss >= 0 && unique >= 0) {
+		Monster &boss = Monsters[H.cryptBoss];
+		PrepareUniqueMonst(boss, static_cast<UniqueMonsterType>(unique), boss.levelType, 0, UniqueMonstersData[unique]);
+	}
+	RetroCoreLogInfo("Haven: crypt prepared, Fleshdoom " + std::string(H.cryptBoss >= 0 && unique >= 0 ? "on the map" : "MISSING")
+	    + ", " + std::to_string(escorts) + " knights of his escort for " + std::to_string(players) + " player(s), "
+	    + std::to_string(scaled) + " knights brought to level 12.");
+}
+
+void UpdateCrypt()
+{
+	if (H.place != "crypte") {
+		H.cryptPrepared = H.cryptYelled = H.cryptDone = false;
+		H.cryptBoss = -1;
+		return;
+	}
+	const InteriorLayout *layout = Here();
+	if (layout == nullptr || MyPlayer == nullptr) return;
+	if (!H.cryptPrepared) {
+		// The place changes before the level is loaded: wait for the monsters of the map (the boss tile).
+		const bool loaded = std::any_of(layout->rooms.begin(), layout->rooms.end(), [](const InteriorLayout::GalleryRoom &room) {
+			return std::any_of(room.targets.begin(), room.targets.end(), [](Point at) { return dMonster[at.x][at.y] > 0; });
+		});
+		if (!loaded) return;
+		H.cryptPrepared = true;
+		PrepareCrypt(*layout);
+		return;
+	}
+	if (H.cryptBoss < 0 || H.cryptDone) return;
+	const Monster &boss = Monsters[H.cryptBoss];
+	const bool dead = boss.isInvalid || boss.hitPoints <= 0 || boss.mode == MonsterMode::Death;
+	// His cry when he first sees the hero (the voice of the haven, like Tremain's).
+	if (!H.cryptYelled && !dead && boss.position.tile.WalkingDistance(MyPlayer->position.tile) <= 7) {
+		H.cryptYelled = true;
+		const SfxID sfx = RetroStreamSfx("nelfeplay\\voices\\fleshdoom_01.wav");
+		if (sfx != SfxID::None) PlaySFX(sfx);
+		InitDiabloMsg(RetroHavenUiText("fleshdoom_yell"));
+		RetroCoreLogInfo("Haven: Fleshdoom cries out" + std::string(sfx == SfxID::None ? " (no voice)." : "."));
+	}
+	if (!dead) return;
+	H.cryptDone = true;
+	const bool before = RetroHavenStateValue("fleshdoom") == "tue";
+	RetroHavenSetState("fleshdoom", "tue");
+	RetroCoreLogInfo("Haven: Fleshdoom slain.");
+	if (!before) DropShadowfang(boss.position.tile);
+}
+
 // The hero fell in the haven (user, 10/12): he wakes up in the tavern, whole, with all he had.
 void ReviveInTavern(uint32_t now)
 {
@@ -1569,6 +1724,7 @@ void RetroHavenUpdate()
 	}
 	VillageUpdate(H.place.c_str());
 	UpdateGallery();
+	UpdateCrypt();
 	ReviveInTavern(now);
 	// A door held by a talk opens again once the hero has stepped off it.
 	if (H.doorHold.x >= 0 && MyPlayer->position.tile != H.doorHold) H.doorHold = { -1, -1 };
@@ -2524,6 +2680,13 @@ void RetroHavenLoadInterior()
 		LoadRndLvlPal(DTYPE_CATHEDRAL);
 	else
 		LoadPalette(palette.c_str());
+	if (!HeadlessMode && layout.tint != std::array<int, 3> { 100, 100, 100 }) {
+		for (SDL_Color &color : orig_palette) {
+			color.r = static_cast<Uint8>(std::min(255, color.r * layout.tint[0] / 100));
+			color.g = static_cast<Uint8>(std::min(255, color.g * layout.tint[1] / 100));
+			color.b = static_cast<Uint8>(std::min(255, color.b * layout.tint[2] / 100));
+		}
+	}
 	if (!HeadlessMode) RetroCoreLogInfo("Haven: " + name + " palette: " + (palette.empty() ? std::string("random cathedral") : palette) + ".");
 	// The exits (vestibule, stairs) lead back to the parent place.
 	numtrigs = 0;
@@ -2795,6 +2958,24 @@ bool RetroHavenClickFolk()
 	return true;
 }
 
+// Shadowfang carried by the hero (worn, in the bag or held): what Tremain's line 7 asks (lot 10b).
+bool RetroHavenCarriesShadowfang()
+{
+	if (MyPlayer == nullptr) return false;
+	const int uid = FindUniqueItem("Shadowfang");
+	if (uid < 0) return false;
+	const auto isIt = [uid](const Item &item) {
+		return !item.isEmpty() && item._iMagical == ITEM_QUALITY_UNIQUE && item._iUid == uid && item.IDidx == IDI_SHADOWFANG;
+	};
+	const Player &player = *MyPlayer;
+	if (isIt(player.HoldItem)) return true;
+	for (const Item &item : player.InvBody)
+		if (isIt(item)) return true;
+	for (int i = 0; i < player._pNumInv; i++)
+		if (isIt(player.InvList[i])) return true;
+	return false;
+}
+
 std::string RetroHavenIniValue(const std::string &key)
 {
 	return HavenIniValue(key);
@@ -2926,7 +3107,7 @@ bool RetroHavenInteriorAction()
 	for (const Point &gate : room->gates) {
 		if (TileDistance(hero, gate) <= 1) {
 			MyPlayer->_pdir = GetDirection(hero, gate);
-			if (GalleryGateOpens(gate)) return true;
+			if (GalleryGateOpens(gate) || CryptGateOpens(gate)) return true;
 			InitDiabloMsg(_("The gate is closed."));
 			return true;
 		}
