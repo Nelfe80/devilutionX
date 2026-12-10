@@ -60,8 +60,10 @@ bool RetroHavenUiProposeDoor(const std::string &door, int requiredLevel);
 // Message d'une porte refusee seul, faute de niveau (« Il te faut le niveau 5 pour descendre. »), dans la langue du jeu.
 std::string RetroHavenUiLevelNeeded(int requiredLevel);
 // Dialogue a choix (definition dans le coeur, ex. "gillian.approche") : seul,
-// le heros choisit puis confirme ; en groupe, le chef ouvre le vote.
-void RetroHavenUiOpenChoice(const std::string &id);
+// le heros choisit puis confirme ; en groupe, le chef ouvre le vote. Touches des magasins de DevilutionX (10/12) :
+// A ou Entree choisit, B ou Echap revient ; clic = choisir. back : rappele quand le joueur revient (B, Echap,
+// « Je reviens ») : le menu d'ou le dialogue s'est ouvert (« Parler a Gillian »).
+void RetroHavenUiOpenChoice(const std::string &id, std::function<void()> back = {});
 // Option retenue (seul : confirmee ; groupe : vote.json "confirmed").
 void RetroHavenUiOnChoice(std::function<void(const std::string &id, const std::string &option)> callback);
 

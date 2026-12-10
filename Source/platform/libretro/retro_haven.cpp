@@ -2818,7 +2818,7 @@ void RetroHavenTopicChosen(const std::string &id, int action)
 			return;
 		}
 		RetroHavenUiOnChoice(GillianChoice); // set each time: the interfaces restart their state when the haven starts
-		RetroHavenUiOpenChoice("gillian.approche");
+		RetroHavenUiOpenChoice("gillian.approche", [] { StartStore(TalkID::Gossip); }); // B : retour a « Parler a Gillian » (StartTalk)
 		RetroCoreLogInfo("Haven: Gillian proposes the expedition (gillian.approche).");
 		return;
 	case HavenQuestState::Taken:

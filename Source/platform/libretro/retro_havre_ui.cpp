@@ -476,6 +476,8 @@ struct UiState {
 	// Liste des messages rapides ouverte pendant la saisie (selecteur MESSAGES, fleche haut champ vide, manette).
 	bool quickOpen = false;
 	std::vector<std::pair<Rectangle, int>> quickRects; // lignes visibles de la liste (clic de la souris)
+	std::vector<std::pair<Rectangle, int>> dialogRects; // lignes du dialogue a choix et CONFIRMER (clic de la souris)
+	std::function<void()> dialogBack;                   // le menu d'ou le dialogue s'est ouvert (B y revient)
 	uint32_t bubbleDownUntil = 0;                      // bouton bulle enfonce un instant apres le clic
 
 	// Dialogue a choix.
@@ -887,6 +889,7 @@ void ReadVote()
 	if (U.vote.state == "open" && !U.dialog && U.laterVote != U.vote.id) {
 		// Meme scene chez tous : le dialogue s'ouvre quand le chef a ouvert le vote.
 		U.dialog = true;
+		U.dialogBack = nullptr;
 		U.dialogId = U.vote.id;
 		U.dialogRow = 0;
 		U.reply = nullptr;
@@ -1523,6 +1526,7 @@ void DrawDialog(const Surface &out)
 	const int x = 30, y = 20, w = 580;
 	const bool group = PartyVote();
 	const auto rows = DialogRows(*def);
+	U.dialogRects.clear();
 	const std::string quote = std::string("\xC2\xAB ") + (U.reply != nullptr ? U.reply->Get() : def->line.Get()) + " \xC2\xBB";
 	const std::string wrap = WordWrapString(quote, w - 60, GameFont12, 1);
 	const int quoteLines = static_cast<int>(std::count(wrap.begin(), wrap.end(), '\n')) + 1;
@@ -1556,6 +1560,7 @@ void DrawDialog(const Surface &out)
 			chosen = U.soloPick == option.key;
 		}
 		if (focus) Spinner(out, { x + 26, cy - 1 });
+		U.dialogRects.emplace_back(Rectangle { { x + 20, cy - 2 }, { w - 40, 16 } }, static_cast<int>(i));
 		Line(out, option.text.Get(), { x + 44, cy }, w - 160, focus || chosen ? UiFlags::ColorWhite : UiFlags::ColorGold);
 		if (chosen) // l'option retenue reste soulignee quand le curseur passe sur CONFIRMER
 			DrawHorizontalLine(out, { x + 44, cy + 12 }, std::min(GetLineWidth(option.text.Get(), GameFont12, 1), w - 160), GoldLight);
@@ -1570,6 +1575,7 @@ void DrawDialog(const Surface &out)
 	const bool leader = !group || (U.vote.present ? U.vote.youLeader : U.party.youLeader);
 	const bool confirmFocus = U.dialogRow == static_cast<int>(rows.size());
 	if (leader) {
+		U.dialogRects.emplace_back(Rectangle { { x + w / 2 - 95, cy }, { 190, 17 } }, static_cast<int>(rows.size()));
 		Button(out, Rectangle { { x + w / 2 - 95, cy }, { 190, 17 } }, T("confirm"), confirmFocus, CanConfirm());
 	} else {
 		Line(out, T("leader_confirms"), { x + w / 2 - 120, cy + 3 }, 240, UiFlags::ColorWhitegold | UiFlags::AlignCenter);
@@ -1730,12 +1736,19 @@ void CycleTab(int step)
 	U.tab = static_cast<Tab>(next);
 }
 
+// Le joueur revient (B, Echap, « Je reviens ») : au menu d'ou le dialogue s'est ouvert, s'il y en a un.
 void CloseDialog()
 {
 	if (U.dialog && PartyVote() && U.vote.present && U.vote.id == U.dialogId && U.vote.state == "open") U.laterVote = U.dialogId;
 	U.dialog = false;
 	U.reply = nullptr;
 	U.soloPick.clear();
+	std::function<void()> back = std::move(U.dialogBack);
+	U.dialogBack = nullptr;
+	if (back) {
+		RetroCoreLogInfo("Haven UI: choice " + U.dialogId + " left, back to the menu.");
+		back();
+	}
 }
 
 void DialogSelect()
@@ -1752,6 +1765,7 @@ void DialogSelect()
 		if (!PartyVote()) {
 			const std::string option = U.soloPick;
 			U.dialog = false;
+			U.dialogBack = nullptr;
 			U.soloPick.clear();
 			InitDiabloMsg(T("choice_done"));
 			RetroCoreLogInfo("Haven UI: choice " + U.dialogId + " = " + option + " (solo).");
@@ -1860,6 +1874,7 @@ void ToggleSocial()
 	if (!U.social && U.vote.present && U.vote.state == "open" && FindChoice(U.vote.id) != nullptr && !U.dialog) {
 		U.laterVote.clear();
 		U.dialog = true;
+		U.dialogBack = nullptr;
 		U.dialogId = U.vote.id;
 		U.dialogRow = 0;
 		return;
@@ -2430,6 +2445,16 @@ bool RetroHavenUiChatOpen()
 bool RetroHavenUiPanelClick(Point mouse)
 {
 	if (!RetroHavenActive() || !U.started || RetroHavenPlaceId().empty()) return false;
+	if (U.dialog) {
+		// Dialogue a choix : un clic sur une ligne la choisit (comme A) ; ailleurs, rien (ni fermeture, ni pas du heros).
+		for (const auto &[rect, row] : U.dialogRects) {
+			if (!rect.contains(mouse)) continue;
+			U.dialogRow = row;
+			Navigate(Nav::Ok);
+			return true;
+		}
+		return true;
+	}
 	if (talkflag && ChannelSelectorRect().contains(mouse)) {
 		// Le selecteur passe ZONE, GROUPE, PRIVE (le canal d'envoi suit l'onglet ; TOUS envoie en ZONE).
 		U.tab = U.tab == Tab::Party ? Tab::Private : U.tab == Tab::Private ? Tab::Zone : Tab::Party;
@@ -2511,20 +2536,13 @@ bool RetroHavenUiPadButton(ControllerButton button, bool up)
 	}
 	if (!U.social && !U.dialog) return false;
 	if (b == ControllerButton_BUTTON_START || b == ControllerButton_BUTTON_BACK) return false; // navigateur natif (START + Y referme)
-	if (U.dialog) {
-		// Dialogue a choix : comme les magasins de Diablo, l'action principale (celle qui fait parler) valide et
-		// l'action d'annulation revient, selon la manette du joueur (DevilutionX par defaut : B valide, A revient).
-		// Touches liees aux actions, lues meme quand l'action est inactive (l'annulation ne l'est que panneau ouvert).
-		const ControllerButtonCombo primary = sgOptions.Padmapper.ButtonComboForAction("PrimaryAction");
-		const ControllerButtonCombo cancel = sgOptions.Padmapper.ButtonComboForAction("CancelAction");
-		if (primary.modifier == ControllerButton_NONE && button == primary.button) {
-			Navigate(Nav::Ok);
-			return consume();
-		}
-		if (cancel.modifier == ControllerButton_NONE && button == cancel.button) {
-			Navigate(Nav::Back);
-			return consume();
-		}
+	if (U.dialog && b == ControllerButton_BUTTON_Y) {
+		// Dialogue a choix (decision du 10/12, remplace la regle de l'action principale du paquet 1112c) : il s'ouvre
+		// depuis « Parler a X », un menu natif ; il suit donc la regle des magasins de DevilutionX
+		// (TranslateControllerButtonToGameMenuKey) : A ou Y choisit, B revient. Avant, le A qui ouvrait le sujet le
+		// refermait au geste suivant.
+		Navigate(Nav::Ok);
+		return consume();
 	}
 	Nav nav;
 	switch (b) {
@@ -2715,7 +2733,7 @@ bool RetroHavenUiProposeDoor(const std::string &door, int requiredLevel)
 	return true;
 }
 
-void RetroHavenUiOpenChoice(const std::string &id)
+void RetroHavenUiOpenChoice(const std::string &id, std::function<void()> back)
 {
 	const ChoiceDef *def = FindChoice(id);
 	if (!RetroHavenActive() || !U.started || def == nullptr) return;
@@ -2723,6 +2741,7 @@ void RetroHavenUiOpenChoice(const std::string &id)
 		if (!U.party.youLeader) {
 			if (U.vote.present && U.vote.id == id && U.vote.state == "open") {
 				U.dialog = true;
+				U.dialogBack = std::move(back);
 				U.dialogId = id;
 				U.dialogRow = 0;
 				U.laterVote.clear();
@@ -2745,6 +2764,7 @@ void RetroHavenUiOpenChoice(const std::string &id)
 		}
 	}
 	U.dialog = true;
+	U.dialogBack = std::move(back);
 	U.dialogId = id;
 	U.dialogRow = 0;
 	U.reply = nullptr;

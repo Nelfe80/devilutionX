@@ -1264,7 +1264,8 @@ int HavenTalkFirstRow(int n, int &step)
 void AddHavenTopic(int row, const RetroFolkQuestLine &topic)
 {
 	const bool done = topic.state == HavenQuestState::Done;
-	AddSText(0, row, topic.title, (done ? UiFlags::ColorUiSilverDark : UiFlags::ColorWhite) | UiFlags::AlignCenter, !done);
+	// Sujet fini : gris sombre, comme une ligne inactive du menu du jeu (gmenu : ColorBlack ; UiSilver sort rouge en jeu).
+	AddSText(0, row, topic.title, (done ? UiFlags::ColorBlack : UiFlags::ColorWhite) | UiFlags::AlignCenter, !done);
 	stext[row].pentTrn = RetroHavenUiPentTrn(topic.kind, topic.state);
 }
 
