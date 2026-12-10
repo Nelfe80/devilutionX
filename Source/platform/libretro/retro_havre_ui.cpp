@@ -1173,7 +1173,7 @@ void DrawMenu(const Surface &out, int anchorY)
 	const int w = 176, x = U.section == Section::Group ? 6 + (exped ? 176 : 128) + 4 : out.w() - 6 - NearWidth - 4 - w;
 	const int extra = U.targetGone ? 12 : 0;
 	const int h = 8 + static_cast<int>(items.size()) * 13 + extra + 14;
-	const int y = std::clamp(anchorY, 6, std::max(6, 352 - h - 6));
+	const int y = std::clamp(anchorY, 6, std::max(6, GetMainPanel().position.y - h - 6));
 	Frame(out, Rectangle { { x, y }, { w, h } }, true);
 	Line(out, U.menuName, { x + 4, y + 4 }, w - 8, UiFlags::ColorGold | UiFlags::AlignCenter);
 	int ry = y + 18;
@@ -1254,7 +1254,8 @@ void DrawChat(const Surface &out)
 	const int lines = 4;
 	const int quickRows = quick ? 7 : 0;
 	const int h = 4 + 14 + 4 + lines * 12 + 4 + 12 + 4 + quickRows * 12;
-	const int y = 352 - 4 - h;
+	// Au-dessus du panneau avec une marge : le haut du panneau (orbes, ornements) ne doit pas mordre la ligne VOCAL (1112e).
+	const int y = GetMainPanel().position.y - 12 - h;
 	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Chat) || typing);
 	// Onglets.
 	static constexpr Tab Tabs[] = { Tab::All, Tab::Zone, Tab::Party, Tab::Private };
@@ -1313,17 +1314,30 @@ void DrawChat(const Surface &out)
 // Bouton bulle de la discussion (maquette « discussion integree » du user, 10/12) : DANS le panneau natif, en bas a
 // droite de la zone de description, juste a gauche de l'orbe bleue ; toujours visible au havre (repliee ou depliee,
 // seul ou non), cliquable a la souris, compteur des messages non lus ; START tenu + B reste le raccourci manette.
+// 1112e : un peu plus grande (32 x 24, cadre dore double comme les boutons du panneau), au coin bas droit de la zone.
 Rectangle ChatBubbleRect()
 {
 	const Point panel = GetMainPanel().position;
-	return Rectangle { panel + Displacement { 436, 99 }, Size { 26, 20 } };
+	return Rectangle { panel + Displacement { 428, 95 }, Size { 32, 24 } };
+}
+
+std::string CurrentChannel();
+
+// Libelle du selecteur : le canal ; en prive, le destinataire (« A ELORA »), seul endroit ou il se lit en saisie.
+std::string SelectorLabel()
+{
+	static constexpr const char *Keys[] = { "tab_zone", "tab_party", "tab_private" };
+	const std::string ch = CurrentChannel();
+	if (ch == "private" && !U.privateTo.empty()) return Upper(Tf("talk_to", U.privateName));
+	return T(Keys[ch == "party" ? 1 : ch == "private" ? 2 : 0]);
 }
 
 // Saisie dans la zone de description (maquette, ecran 01) : selecteur de canal en haut, champ, aide en bas.
 Rectangle ChannelSelectorRect()
 {
 	const Point panel = GetMainPanel().position;
-	return Rectangle { panel + Displacement { 184, 7 }, Size { 84, 18 } };
+	const int width = std::clamp(GetLineWidth(SelectorLabel(), GameFont12, 1) + 28, 84, 240);
+	return Rectangle { panel + Displacement { 184, 7 }, Size { width, 18 } };
 }
 
 Rectangle TalkFieldRect()
@@ -1338,29 +1352,32 @@ void DrawChatBubble(const Surface &out)
 	if (rect.position.x < 0 || rect.position.y < 0 || rect.position.y + rect.size.height > out.h()) return;
 	const int x = rect.position.x, y = rect.position.y, w = rect.size.width, h = rect.size.height;
 	const bool open = U.chatShown || talkflag;
-	// Cadre dore des boutons du panneau : un trait clair dehors, un sombre dedans, le fond noir.
+	// Cadre dore des boutons du panneau (maquette) : deux traits dores clairs dehors, un sombre dedans, le fond noir.
 	FillRect(out, x, y, w, h, 0);
-	const uint8_t outer = open ? GoldLight : PAL16_YELLOW + 6;
-	DrawHorizontalLine(out, { x, y }, w, outer);
-	DrawHorizontalLine(out, { x, y + h - 1 }, w, outer);
-	DrawVerticalLine(out, { x, y }, h, outer);
-	DrawVerticalLine(out, { x + w - 1, y }, h, outer);
-	DrawHorizontalLine(out, { x + 1, y + 1 }, w - 2, GoldDark);
-	DrawHorizontalLine(out, { x + 1, y + h - 2 }, w - 2, GoldDark);
-	DrawVerticalLine(out, { x + 1, y + 1 }, h - 2, GoldDark);
-	DrawVerticalLine(out, { x + w - 2, y + 1 }, h - 2, GoldDark);
-	// La bulle : 14 x 8 arrondie, sa pointe en bas a gauche, trois points.
-	const uint8_t ink = open ? GoldLight : PAL16_YELLOW + 5;
-	const int bx = x + 6, by = y + 4;
-	DrawHorizontalLine(out, { bx + 1, by }, 12, ink);
-	for (int r = 1; r < 7; r++)
-		DrawHorizontalLine(out, { bx, by + r }, 14, ink);
-	DrawHorizontalLine(out, { bx + 1, by + 7 }, 12, ink);
-	DrawHorizontalLine(out, { bx + 2, by + 8 }, 3, ink);
-	DrawHorizontalLine(out, { bx + 2, by + 9 }, 2, ink);
-	DrawHorizontalLine(out, { bx + 2, by + 10 }, 1, ink);
+	const uint8_t outer = open ? PAL16_YELLOW + 1 : GoldLight;
+	for (int k = 0; k < 2; k++) {
+		DrawHorizontalLine(out, { x + k, y + k }, w - 2 * k, outer);
+		DrawHorizontalLine(out, { x + k, y + h - 1 - k }, w - 2 * k, outer);
+		DrawVerticalLine(out, { x + k, y + k }, h - 2 * k, outer);
+		DrawVerticalLine(out, { x + w - 1 - k, y + k }, h - 2 * k, outer);
+	}
+	DrawHorizontalLine(out, { x + 2, y + 2 }, w - 4, GoldDark);
+	DrawHorizontalLine(out, { x + 2, y + h - 3 }, w - 4, GoldDark);
+	DrawVerticalLine(out, { x + 2, y + 2 }, h - 4, GoldDark);
+	DrawVerticalLine(out, { x + w - 3, y + 2 }, h - 4, GoldDark);
+	// La bulle : 18 x 10 arrondie et centree, sa pointe en bas a gauche, trois points noirs.
+	const uint8_t ink = open ? PAL16_YELLOW + 1 : GoldLight;
+	const int bw = 18, bx = x + (w - bw) / 2, by = y + 5;
+	DrawHorizontalLine(out, { bx + 1, by }, bw - 2, ink);
+	for (int r = 1; r < 9; r++)
+		DrawHorizontalLine(out, { bx, by + r }, bw, ink);
+	DrawHorizontalLine(out, { bx + 1, by + 9 }, bw - 2, ink);
+	DrawHorizontalLine(out, { bx + 3, by + 10 }, 4, ink);
+	DrawHorizontalLine(out, { bx + 3, by + 11 }, 3, ink);
+	DrawHorizontalLine(out, { bx + 3, by + 12 }, 2, ink);
+	DrawHorizontalLine(out, { bx + 3, by + 13 }, 1, ink);
 	for (int d = 0; d < 3; d++)
-		FillRect(out, bx + 2 + d * 4, by + 3, 2, 2, 0);
+		FillRect(out, bx + 4 + d * 4, by + 4, 2, 2, 0);
 	// Non lus (discussion repliee) : un petit compteur rouge sur l'angle haut gauche du bouton.
 	if (!open && U.unread > 0) {
 		const std::string count = std::to_string(std::min(U.unread, 99));
@@ -2213,27 +2230,18 @@ bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &
 	// La zone de description devient le poste de saisie (maquette du user, ecran 01) : fond noir, puis le selecteur
 	// de canal en haut, le champ au milieu, l'aide en bas ; la bulle (RetroHavenUiDrawPanel) reste en bas a droite.
 	FillRect(out, panel.x + 176, panel.y + 5, 290, 116, 0);
-	static constexpr const char *Keys[] = { "tab_zone", "tab_party", "tab_private" };
-	const std::string ch = CurrentChannel();
-	const int selected = ch == "party" ? 1 : ch == "private" ? 2 : 0;
 	const Rectangle selector = ChannelSelectorRect();
 	Frame(out, selector, true);
-	Line(out, T(Keys[selected]), selector.position + Displacement { 6, 3 }, selector.size.width - 22, UiFlags::ColorWhite);
+	Line(out, SelectorLabel(), selector.position + Displacement { 6, 3 }, selector.size.width - 22, UiFlags::ColorWhite);
 	// Fleche vers le bas du selecteur (la police de Diablo n'a pas de triangle).
 	for (int r = 0; r < 4; r++)
 		DrawHorizontalLine(out, selector.position + Displacement { selector.size.width - 15 + r, 7 + r }, 7 - 2 * r, GoldLight);
-	// A droite du selecteur : ce que le canal touche (lieu et proches, groupe, destinataire du prive).
-	const std::string place = RetroHavenPlaceId();
-	const std::string infos[] = {
-		Tf("talk_zone", Upper(place == "town" ? std::string("Tristram") : place), static_cast<int>(NearList().size()) + 1),
-		U.party.present ? Tf("talk_party", U.party.size, U.party.max) : T("talk_noparty"),
-		U.privateTo.empty() ? T("talk_noone") : Tf("talk_to", U.privateName),
-	};
-	Line(out, infos[selected], panel + Displacement { 276, 10 }, 180, UiFlags::ColorWhitegold);
+	// Rien a droite du selecteur (maquette, ecran 01 ; demande de l'agent maitre du 10/12 : les destinataires etaient
+	// tronques). Le destinataire du prive se lit dans le cadre de la discussion.
 	const Rectangle field = TalkFieldRect();
 	Frame(out, field, true);
 	// L'aide en entier (sans « .. ») : espacement serre plutot que coupe.
-	DrawString(out, T("talk_hint_panel"), Rectangle { panel + Displacement { 184, 104 }, Size { 248, 12 } },
+	DrawString(out, T("talk_hint_panel"), Rectangle { panel + Displacement { 184, 104 }, Size { 238, 12 } },
 	    { .flags = UiFlags::ColorGold | UiFlags::KerningFitSpacing, .spacing = 0 });
 	text = field.position + Displacement { 6, 4 };
 	textWidth = field.size.width - 12;
