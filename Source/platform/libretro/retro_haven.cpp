@@ -1,5 +1,6 @@
 // NelfePlay haven mode. Modified from upstream DevilutionX: see docs/NELFEPLAY.md.
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_checkpoint_store.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_party.h"
@@ -730,6 +731,7 @@ void DrawTavernFolk(const Surface &out, Point tilePosition, Point targetBufferPo
 		// Under the cursor or targeted: the outline of the townspeople of the game (no floating name, lot 11).
 		if (H.hoverFolk == npc.id) ClxDrawOutlineSkipColorZero(out, 166, at, list[frame]);
 		ClxDrawLight(out, at, list[frame]);
+		RetroHavenUiFolkDrawn(npc.id, at + Displacement { 48, -list[frame].height() }); // interfaces du havre : marqueur ! ou ?
 	}
 }
 
@@ -1599,6 +1601,11 @@ bool RetroHavenPortal(int dungeonLevel, Point stepBack)
 	const char *portal = dungeonLevel <= 1 ? "cathedral" : dungeonLevel <= 5 ? "catacombs" : dungeonLevel <= 9 ? "caves" : "hell";
 	const int first = dungeonLevel <= 1 ? 1 : dungeonLevel;
 	const uint32_t now = SDL_GetTicks();
+	// Interfaces du havre : avec un groupe, la porte est proposee au groupe (party_cmd choose), le chef lance ensuite.
+	if (RetroHavenUiPortal(first)) {
+		NetSendCmdLoc(MyPlayerId, true, CMD_WALKXY, stepBack);
+		return true;
+	}
 	if (H.lastPortal != first || now - H.lastPortalAt > 2000) {
 		const std::string json = "{\"t\":" + std::to_string(EpochMs()) + ",\"portal\":\"" + portal + "\",\"level\":" + std::to_string(first) + "}\n";
 		QuickAtomicWrite(H.root / "portal.json", json);
@@ -2848,6 +2855,59 @@ bool RetroHavenInteriorAction()
 		return true;
 	}
 	return false;
+}
+
+// ---------------------------------------------------------------- interfaces du havre (retro_havre_ui.cpp)
+// Acces en lecture pour les cadres du groupe et des proches : le dossier
+// d'echange, le lieu du heros, les fantomes du meme lieu, et un portrait de
+// classe dessine avec le sprite du jeu (aucun art ajoute).
+std::string RetroHavenStateValue(const std::string &key)
+{
+	if (!H.active) return {};
+	const auto owned = H.ownedKeys.find(key);
+	if (owned != H.ownedKeys.end()) return owned->second;
+	return HavenIniValue(key);
+}
+
+std::filesystem::path RetroHavenFolder()
+{
+	return H.active ? H.root : std::filesystem::path();
+}
+
+std::string RetroHavenPlaceId()
+{
+	return H.active ? std::string(CurrentPlace()) : std::string();
+}
+
+std::vector<RetroHavenGhostView> RetroHavenGhostsHere()
+{
+	std::vector<RetroHavenGhostView> out;
+	const char *place = CurrentPlace();
+	if (!H.active || *place == '\0') return out;
+	for (const Ghost &ghost : H.ghosts) {
+		if (ghost.place != place) continue;
+		out.push_back({ ghost.id, ghost.name, ghost.heroClass, ghost.level, ghost.gfx,
+		    static_cast<int>(std::lround(ghost.x)), static_cast<int>(std::lround(ghost.y)), ghost.inGroup, ghost.invitesYou });
+	}
+	return out;
+}
+
+bool RetroHavenDrawPortrait(const Surface &out, Point topLeft, int size, int heroClass, int gfx, int headDrop)
+{
+	if (!H.active || heroClass < 0 || heroClass > 2) return false;
+	Ghost probe;
+	probe.heroClass = static_cast<uint8_t>(heroClass);
+	probe.gfx = gfx;
+	Player *model = LookFor(probe);
+	if (model == nullptr) return false;
+	const ClxSpriteList list = model->AnimationData[static_cast<size_t>(player_graphic::Stand)].spritesForDirection(Direction::South);
+	if (list.numSprites() == 0) return false;
+	const ClxSprite sprite = list[0];
+	if (topLeft.x < 0 || topLeft.y < 0 || topLeft.x + size > out.w() || topLeft.y + size > out.h()) return false;
+	const Surface clip = out.subregion(topLeft.x, topLeft.y, size, size);
+	// The head at the top of the frame: the feet fall below it, cut by the clip.
+	ClxDraw(clip, Point { size / 2 - sprite.width() / 2, headDrop }, sprite);
+	return true;
 }
 
 } // namespace devilution

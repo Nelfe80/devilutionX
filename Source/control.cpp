@@ -60,6 +60,7 @@
 #include "utils/str_cat.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_havre_ui.h"
 #endif
 #include "utils/string_or_view.hpp"
 #include "utils/utf8.hpp"
@@ -583,6 +584,9 @@ bool CheckTextCommand(const std::string_view text)
 
 void ResetTalkMsg()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenUiSendTyped(TalkMessage)) return; // NelfePlay : interfaces du havre (chat_out.json)
+#endif
 	if (CheckTextCommand(TalkMessage))
 		return;
 
@@ -713,6 +717,10 @@ void CalculatePanelAreas()
 
 bool IsChatAvailable()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay : interfaces du havre (la barre de discussion native sert au chat du havre).
+	if (RetroHavenUiChatAvailable()) return true;
+#endif
 	return gbIsMultiplayer;
 }
 
@@ -897,7 +905,7 @@ void InitControlPan()
 		pChrButtons = LoadCel("data\\charbut", CharButtonsFrameWidths);
 	}
 	ClearPanBtn();
-	if (!IsChatAvailable())
+	if (!IsChatAvailable() || !gbIsMultiplayer) // NelfePlay : pas des boutons du multijoueur dans le havre
 		PanelButtonIndex = 6;
 	else
 		PanelButtonIndex = 8;
@@ -1466,6 +1474,10 @@ void DrawTalkPan(const Surface &out)
 	    });
 	ChatInputState->truncate(len);
 
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenUiDrawTalk(out)) return; // NelfePlay : canaux ZONE, GROUPE, PRIVE a la place des boutons « voice »
+#endif
+
 	x += 46;
 	int talkBtn = 0;
 	for (size_t i = 0; i < Players.size(); i++) {
@@ -1644,6 +1656,9 @@ void DiabloHotkeyMsg(uint32_t dwMsg)
 #endif
 		char charMsg[MAX_SEND_STR_LEN];
 		CopyUtf8(charMsg, msg, sizeof(charMsg));
+#ifdef DEVILUTIONX_LIBRETRO
+		if (RetroHavenUiSendTyped(charMsg)) continue; // NelfePlay : interfaces du havre
+#endif
 		NetSendCmdString(0xFFFFFF, charMsg);
 	}
 }

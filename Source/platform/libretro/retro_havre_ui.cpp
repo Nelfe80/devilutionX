@@ -1,0 +1,2273 @@
+// NelfePlay : interfaces du havre (voir retro_havre_ui.h).
+// Contrat des fichiers : E:\claude_travail\temp\interieurs\groupe\CONTRAT_GROUPE_HAVRE.md.
+// Maquette de reference : devilutionX\Tristram — discussion integree en trois ecrans.png.
+#include "platform/libretro/retro_havre_ui.h"
+
+#include "platform/libretro/retro_frontend.h"
+#include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_json.hpp"
+#include "platform/libretro/retro_party_codec.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+#include <fmt/format.h>
+
+#include "DiabloUI/ui_flags.hpp"
+#include "control.h"
+#include "controls/game_controls.h"
+#include "controls/plrctrls.h"
+#include "diablo.h"
+#include "diablo_msg.hpp"
+#include "engine.h"
+#include "engine/load_clx.hpp"
+#include "engine/palette.h"
+#include "engine/render/clx_render.hpp"
+#include "engine/render/text_render.hpp"
+#include "inv.h"
+#include "player.h"
+#include "plrmsg.h"
+#include "qol/chatlog.h"
+#include "qol/stash.h"
+#include "quests.h"
+#include "gmenu.h"
+#include "stores.h"
+#include "minitext.h"
+#include "options.h"
+#include "engine/sound_defs.hpp"
+#include "effects.h"
+#include "utils/language.h"
+#include "utils/ui_fwd.h"
+
+namespace devilution {
+
+namespace {
+
+using haven_json::JsonReader;
+using haven_json::JsonValue;
+using haven_json::NumberOr;
+using haven_json::TextOr;
+
+// ---------------------------------------------------------------- textes (FR, EN, ES)
+// Les textes de l'interface vivent ici (pas de .po a fusionner) ; la langue
+// est celle du jeu (diablo.ini), l'anglais sinon.
+struct Text {
+	const char *key;
+	const char *en;
+	const char *fr;
+	const char *es;
+};
+
+constexpr Text Texts[] = {
+	{ "party", "PARTY {}/{}", "GROUPE {}/{}", "GRUPO {}/{}" },
+	{ "nearby", "NEARBY - {}", "PROCHES - {}", "CERCA - {}" },
+	{ "nobody", "NO ONE NEARBY", "PERSONNE ICI", "NADIE CERCA" },
+	{ "more", "+ {}", "+ {}", "+ {}" },
+	{ "invite", "INVITE TO PARTY", "INVITER AU GROUPE", "INVITAR AL GRUPO" },
+	{ "whisper", "WHISPER", "CHUCHOTER", "SUSURRAR" },
+	{ "inspect", "INSPECT", "INSPECTER", "INSPECCIONAR" },
+	{ "close", "CLOSE", "FERMER", "CERRAR" },
+	{ "kick", "REMOVE FROM PARTY", "EXCLURE", "EXPULSAR" },
+	{ "promote", "MAKE LEADER", "NOMMER CHEF", "HACER LÍDER" },
+	{ "leave", "LEAVE PARTY", "QUITTER LE GROUPE", "DEJAR EL GRUPO" },
+	{ "mute", "MUTE", "MASQUER", "SILENCIAR" },
+	{ "unmute", "UNMUTE", "DÉMASQUER", "MOSTRAR" },
+	{ "report", "REPORT LAST MESSAGE", "SIGNALER SON MESSAGE", "DENUNCIAR MENSAJE" },
+	{ "moved_away", "This player moved away.", "Ce joueur s'est éloigné.", "Este jugador se ha alejado." },
+	{ "invites_you", "{} INVITES YOU:", "{} VOUS INVITE :", "{} TE INVITA:" },
+	{ "invite_party", "PARTY {}/{}", "GROUPE {}/{}", "GRUPO {}/{}" },
+	{ "accept", "ACCEPT", "ACCEPTER", "ACEPTAR" },
+	{ "decline", "DECLINE", "REFUSER", "RECHAZAR" },
+	{ "expires", "EXPIRES: {} S", "EXPIRATION : {} S", "CADUCA: {} S" },
+	{ "hint_answer", "START+Y: ANSWER", "START+Y : RÉPONDRE", "START+Y: RESPONDER" },
+	{ "tab_all", "ALL", "TOUS", "TODOS" },
+	{ "tab_zone", "ZONE", "ZONE", "ZONA" },
+	{ "tab_party", "PARTY", "GROUPE", "GRUPO" },
+	{ "tab_private", "WHISPER", "PRIVÉ", "PRIVADO" },
+	{ "voice_off", "VOICE: OFF", "VOCAL : COUPÉ", "VOZ: APAGADA" },
+	{ "voice_line", "VOICE: {} - {}", "VOCAL : {} - {}", "VOZ: {} - {}" },
+	{ "voice_zone", "ZONE", "ZONE", "ZONA" },
+	{ "voice_party", "PARTY", "GROUPE", "GRUPO" },
+	{ "mic_on", "MIC ON", "MICRO OUVERT", "MICRO ABIERTO" },
+	{ "mic_off", "MIC MUTED", "MICRO COUPÉ", "MICRO CERRADO" },
+	{ "talk_hint", "ENTER: SEND   ESC: FOLD   TAB: CHANNEL", "ENTRÉE : ENVOYER   ÉCHAP : REPLIER   TAB : CANAL", "INTRO: ENVIAR   ESC: PLEGAR   TAB: CANAL" },
+	{ "talk_zone", "ZONE: {} - {} HERE", "ZONE : {} - {} ICI", "ZONA: {} - {} AQUÍ" },
+	{ "talk_party", "PARTY {}/{}", "GROUPE {}/{}", "GRUPO {}/{}" },
+	{ "talk_noparty", "NO PARTY", "AUCUN GROUPE", "SIN GRUPO" },
+	{ "talk_to", "TO {}", "À {}", "A {}" },
+	{ "talk_noone", "CHOOSE SOMEONE (NEARBY)", "CHOISIR QUELQU'UN (PROCHES)", "ELIGE A ALGUIEN (CERCA)" },
+	{ "quick", "QUICK MESSAGES  (L/R: TAB)", "MESSAGES RAPIDES  (L/R : ONGLET)", "MENSAJES RÁPIDOS  (L/R: PESTAÑA)" },
+	{ "q0", "Hello!", "Bonjour !", "¡Hola!" },
+	{ "q1", "Shall we go?", "On part ?", "¿Nos vamos?" },
+	{ "q2", "I need help.", "Besoin d'aide.", "Necesito ayuda." },
+	{ "q3", "One moment.", "Un instant.", "Un momento." },
+	{ "q4", "I'm joining you.", "Je vous rejoins.", "Voy con vosotros." },
+	{ "q5", "Thanks!", "Merci !", "¡Gracias!" },
+	{ "social_hint", "START+Y: PARTY AND CHAT", "START+Y : GROUPE ET DISCUSSION", "START+Y: GRUPO Y CHAT" },
+	{ "door", "DOOR: {}", "PORTE : {}", "PUERTA: {}" },
+	{ "door_level", "LEVEL {} REQUIRED", "NIVEAU {} REQUIS", "NIVEL {} REQUERIDO" },
+	{ "ready", "READY {}/{}", "PRÊTS {}/{}", "LISTOS {}/{}" },
+	{ "go_in", "GO IN?", "ENTRER ?", "¿ENTRAR?" },
+	{ "yes", "YES", "OUI", "SÍ" },
+	{ "no", "NO", "NON", "NO" },
+	{ "launch", "LAUNCH", "LANCER", "LANZAR" },
+	{ "cancel", "CANCEL", "ANNULER", "CANCELAR" },
+	{ "launching", "DEPARTING...", "DÉPART...", "SALIENDO..." },
+	{ "blocked", "{}: LEVEL {}/{}", "{} : NIVEAU {}/{}", "{}: NIVEL {}/{}" },
+	{ "door_proposed", "Door proposed to your party.", "Porte proposée au groupe.", "Puerta propuesta al grupo." },
+	{ "leader_door", "Only the leader chooses the door.", "Seul le chef choisit la porte.", "Solo el líder elige la puerta." },
+	{ "portal_1", "THE CATHEDRAL", "LA CATHÉDRALE", "LA CATEDRAL" },
+	{ "portal_5", "THE CATACOMBS", "LES CATACOMBES", "LAS CATACUMBAS" },
+	{ "portal_9", "THE CAVES", "LES CAVERNES", "LAS CUEVAS" },
+	{ "portal_13", "HELL", "L'ENFER", "EL INFIERNO" },
+	{ "gillian", "THE GALLERY", "LA GALERIE", "LA GALERÍA" },
+	{ "fleshdoom", "FLESHDOOM'S LAIR", "LE REPAIRE DE FLESHDOOM", "LA GUARIDA DE FLESHDOOM" },
+	{ "cellar", "THE CELLAR", "LE CELLIER", "LA BODEGA" },
+	{ "group_choice", "PARTY CHOICE - FOR THIS EXPEDITION.", "CHOIX DU GROUPE - POUR CETTE EXPÉDITION.", "ELECCIÓN DEL GRUPO - PARA ESTA EXPEDICIÓN." },
+	{ "own_choice", "YOUR CHOICE.", "CHOIX PERSONNEL.", "TU ELECCIÓN." },
+	{ "votes", "{} VOTES", "{} VOIX", "{} VOTOS" },
+	{ "vote1", "1 VOTE", "1 VOIX", "1 VOTO" },
+	{ "answered", "{}/{} HAVE ANSWERED", "{}/{} ONT RÉPONDU", "{}/{} HAN RESPONDIDO" },
+	{ "confirm", "CONFIRM CHOICE", "CONFIRMER LE CHOIX", "CONFIRMAR" },
+	{ "leader_confirms", "Only the leader confirms.", "Seul le chef confirme.", "Solo el líder confirma." },
+	{ "you_confirm", "Confirm your answer.", "Confirmez votre réponse.", "Confirma tu respuesta." },
+	{ "leader_speaks", "The leader speaks for the party.", "Le chef parle pour le groupe.", "El líder habla por el grupo." },
+	{ "choice_done", "Choice confirmed.", "Choix confirmé.", "Elección confirmada." },
+	{ "vote_running", "PARTY VOTE: START+Y", "VOTE DU GROUPE : START+Y", "VOTO DEL GRUPO: START+Y" },
+	{ "level_class", "LEVEL {} {}", "NIVEAU {} - {}", "NIVEL {} - {}" },
+	{ "account", "ACCOUNT: {}", "COMPTE : {}", "CUENTA: {}" },
+	{ "in_party", "IN YOUR PARTY", "DANS VOTRE GROUPE", "EN TU GRUPO" },
+	{ "invite_sent", "Invitation sent to {}.", "Invitation envoyée à {}.", "Invitación enviada a {}." },
+	{ "class0", "WARRIOR", "GUERRIER", "GUERRERO" },
+	{ "class1", "ROGUE", "ROGUE", "PÍCARA" },
+	{ "class2", "SORCERER", "SORCIER", "HECHICERO" },
+	{ "class3", "MONK", "MOINE", "MONJE" },
+	{ "class4", "BARD", "BARDE", "BARDO" },
+	{ "class5", "BARBARIAN", "BARBARE", "BÁRBARO" },
+	// Journal du havre (etat du heros : player.ini et cles de la session).
+	{ "q_lazarus", "Archbishop Lazarus", "L'archevêque Lazarus", "El arzobispo Lázaro" },
+	{ "q_lazarus_go", "Tremain spoke of Lazarus, who led the people of Tristram into the labyrinth. Find him in the depths and slay him.",
+	    "Tremain a parlé de Lazarus, qui a mené les gens de Tristram dans le labyrinthe. Trouvez-le dans les profondeurs et tuez-le.",
+	    "Tremain habló de Lázaro, que llevó a la gente de Tristram al laberinto. Encuéntralo en las profundidades y mátalo." },
+	{ "q_lazarus_back", "Lazarus is dead. Go back to Tremain in the cathedral.", "Lazarus est mort. Retournez voir Tremain à la cathédrale.",
+	    "Lázaro ha muerto. Vuelve a ver a Tremain en la catedral." },
+	{ "q_lazarus_done", "Lazarus is dead. Tremain gave you Lightforge.", "Lazarus est mort. Tremain vous a remis Lightforge.",
+	    "Lázaro ha muerto. Tremain te entregó Lightforge." },
+	{ "q_fleshdoom", "The Exorcism", "L'exorcisme", "El exorcismo" },
+	{ "q_fleshdoom_go", "A survivor of Lazarus' band is possessed: Fleshdoom. Slay him and take back Shadowfang.",
+	    "Un rescapé de la bande de Lazarus est possédé : Fleshdoom. Abattez-le et reprenez Shadowfang.",
+	    "Un superviviente de la banda de Lázaro está poseído: Fleshdoom. Mátalo y recupera Shadowfang." },
+	{ "q_fleshdoom_back", "Bring Shadowfang back to Tremain in the cathedral.", "Rapportez Shadowfang à Tremain, à la cathédrale.",
+	    "Lleva Shadowfang a Tremain, en la catedral." },
+	{ "q_fleshdoom_done", "Tremain has found peace.", "Tremain a trouvé la paix.", "Tremain ha encontrado la paz." },
+	{ "q_done_header", "COMPLETED", "TERMINÉES", "TERMINADAS" },
+	{ "q_none", "No quest yet.", "Aucune quête pour l'instant.", "Ninguna misión por ahora." },
+	// Reponses de l'API (last_result, lignes systeme haven.*.result.*).
+	{ "party_full", "The party is full.", "Le groupe est complet.", "El grupo está completo." },
+	{ "not_leader", "Only the leader can do that.", "Seul le chef peut le faire.", "Solo el líder puede hacerlo." },
+	{ "not_in_party", "You are not in a party.", "Vous n'êtes pas dans un groupe.", "No estás en un grupo." },
+	{ "unknown_hero", "This hero is unknown.", "Ce héros est inconnu.", "Héroe desconocido." },
+	{ "not_nearby", "This hero is too far away.", "Ce héros est trop loin.", "Este héroe está demasiado lejos." },
+	{ "already_in_party", "This hero is already in a party.", "Ce héros est déjà dans un groupe.", "Este héroe ya está en un grupo." },
+	{ "level_too_low", "Level too low for this door.", "Niveau trop bas pour cette porte.", "Nivel demasiado bajo para esta puerta." },
+	{ "offline", "This hero is offline.", "Ce héros n'est plus là.", "Este héroe no está conectado." },
+	{ "expired", "The invitation has expired.", "L'invitation a expiré.", "La invitación ha caducado." },
+	{ "refused", "The invitation was declined.", "L'invitation a été refusée.", "La invitación fue rechazada." },
+	{ "rate_limited", "Too many messages: wait a moment.", "Trop de messages : patientez.", "Demasiados mensajes: espera." },
+	{ "left_for_expedition", "You stay in the haven.", "Vous restez au havre.", "Te quedas en el refugio." },
+	{ "not_ready", "Not everyone has answered.", "Tout le monde n'a pas répondu.", "No todos han respondido." },
+	{ "kicked", "You were removed from the party.", "Vous avez été exclu du groupe.", "Te han expulsado del grupo." },
+	{ "too_long", "Message too long.", "Message trop long.", "Mensaje demasiado largo." },
+	{ "blocked_word", "Message refused.", "Message refusé.", "Mensaje rechazado." },
+	{ "unknown_target", "No one by that name.", "Personne de ce nom.", "Nadie con ese nombre." },
+};
+
+int LanguageIndex()
+{
+	static int cached = -1;
+	if (cached < 0) {
+		const std::string_view code = GetLanguageCode();
+		cached = code.starts_with("fr") ? 1 : code.starts_with("es") ? 2 : 0;
+	}
+	return cached;
+}
+
+std::string T(std::string_view key)
+{
+	for (const Text &text : Texts) {
+		if (key == text.key) {
+			const int language = LanguageIndex();
+			return language == 1 ? text.fr : language == 2 ? text.es : text.en;
+		}
+	}
+	return std::string(key);
+}
+
+template <typename... Args>
+std::string Tf(std::string_view key, Args &&...args)
+{
+	return fmt::format(fmt::runtime(T(key)), std::forward<Args>(args)...);
+}
+
+// Une cle de l'API (haven.party.result.party_full, haven.door.portal_5...) : son dernier segment, traduit.
+std::string KeyText(const std::string &key)
+{
+	const size_t dot = key.rfind('.');
+	const std::string tail = dot == std::string::npos ? key : key.substr(dot + 1);
+	const std::string text = T(tail);
+	return text == tail && dot != std::string::npos ? key : text;
+}
+
+// Texte d'une definition de dialogue : anglais, francais, espagnol.
+struct Words {
+	const char *en;
+	const char *fr;
+	const char *es;
+	std::string Get() const
+	{
+		const int language = LanguageIndex();
+		return language == 1 ? fr : language == 2 ? es : en;
+	}
+};
+
+// ---------------------------------------------------------------- dialogues a choix (definis dans le coeur)
+struct ChoiceOption {
+	const char *key;
+	Words text;
+	bool branch;              // false : question ou report, jamais remonte a l'API
+	const Words *reply;       // question : reponse du personnage
+};
+
+constexpr Words GillianAskReply { "She always knocked three times on the cellar floor to call me. Only family knows it.",
+	"Elle frappait toujours trois coups au plancher du cellier pour m'appeler. Seule la famille le sait.",
+	"Siempre daba tres golpes en el suelo de la bodega para llamarme. Solo la familia lo sabe." };
+
+struct ChoiceDef {
+	const char *id;
+	const char *quest;
+	const char *speaker;
+	Words line;
+	std::vector<ChoiceOption> options;
+};
+
+const std::vector<ChoiceDef> &ChoiceDefs()
+{
+	static const std::vector<ChoiceDef> defs = {
+		{ "gillian.approche", "gillian", "GILLIAN",
+		    { "Three knocks would reassure my grandmother, but whatever prowls down there would hear them too.",
+		        "Trois coups rassureraient ma grand-mère, mais ce qui rôde là-dessous les entendrait aussi.",
+		        "Tres golpes tranquilizarían a mi abuela, pero lo que acecha ahí abajo también los oiría." },
+		    {
+		        { "quiet", { "We will move in silence.", "Nous avancerons sans bruit.", "Avanzaremos en silencio." }, true, nullptr },
+		        { "answer", { "We will answer the three knocks.", "Nous répondrons aux trois coups.", "Responderemos a los tres golpes." }, true, nullptr },
+		        { "ask", { "Why three knocks?", "Pourquoi trois coups ?", "¿Por qué tres golpes?" }, false, &GillianAskReply },
+		        { "later", { "I'll be back.", "Je reviens.", "Volveré." }, false, nullptr },
+		    } },
+	};
+	return defs;
+}
+
+const ChoiceDef *FindChoice(const std::string &id)
+{
+	for (const ChoiceDef &def : ChoiceDefs())
+		if (id == def.id) return &def;
+	return nullptr;
+}
+
+// ---------------------------------------------------------------- etat lu des fichiers
+struct Member {
+	std::string heroId, name;
+	int heroClass = 0;
+	int level = 0;
+	bool leader = false, present = true, you = false;
+	std::string place, ready;
+};
+
+struct Invite {
+	std::string id, fromId, fromName, labelKey, labelArg;
+	int fromClass = 0, partySize = 1, max = 4;
+	int64_t expiresMs = 0;
+};
+
+struct Blocked {
+	std::string heroId;
+	int level = 0, required = 0;
+};
+
+struct Expedition {
+	int rev = 0;
+	std::string state, door, labelKey;
+	int requiredLevel = 0, answered = 0, of = 0;
+	std::map<std::string, std::string> answers;
+	std::vector<Blocked> blocked;
+	bool canConfirm = false;
+};
+
+struct Party {
+	bool present = false;
+	std::string id, you, leader;
+	bool youLeader = false;
+	int size = 0, max = 4;
+	std::vector<Member> members;
+};
+
+struct VoteOption {
+	std::string key;
+	int votes = 0;
+	bool mine = false;
+};
+
+struct Vote {
+	bool present = false;
+	int rev = 0;
+	std::string id, quest, leading, state, confirmedOption;
+	std::vector<VoteOption> options;
+	int answered = 0, of = 0;
+	bool youLeader = false;
+};
+
+struct ChatLine {
+	std::string id, ch, fromId, fromName, toId, text;
+	int64_t ts = 0;
+	bool mine = false;
+	bool local = false; // echo local en attente de l'API
+	uint32_t shownAt = 0;
+};
+
+struct Inspect {
+	std::string heroId, name, pseudo;
+	int heroClass = 0, level = 0;
+	bool inParty = false;
+	uint32_t at = 0;
+};
+
+struct Watched {
+	std::filesystem::file_time_type time {};
+	uintmax_t size = 0;
+};
+
+enum class Section { Invite, Exped, Group, Near, Chat };
+enum class Tab { All, Zone, Party, Private };
+
+struct CommandLog {
+	const char *file;
+	int seq = 0;
+	std::vector<std::string> cmds; // objets JSON sans accolades finales deja fermes
+};
+
+struct UiState {
+	bool started = false;
+	std::filesystem::path root;
+	uint32_t lastPoll = 0;
+	std::map<std::string, Watched> watched;
+	int partyRev = -1, voteRev = -1, chatRev = -1;
+	bool partySeen = false;
+	Party party;
+	std::vector<Invite> invites;
+	Expedition expedition;
+	int lastResultSeq = -1;
+	Vote vote;
+	std::vector<ChatLine> chat;
+	std::set<std::string> chatIds;
+	std::string voiceChannel = "off", voiceMic = "off";
+	std::set<std::string> muted;
+	Inspect inspect;
+	std::set<std::string> declined;
+	CommandLog partyCmds { "party_cmd.json" };
+	CommandLog voteCmds { "vote_cmd.json" };
+	CommandLog chatCmds { "chat_out.json" };
+
+	// Proches : ordre stable, sortie a 14 cases (entree a 12) dehors.
+	std::vector<std::string> nearOrder;
+
+	// Mode social (manette ou O).
+	bool social = false;
+	Section section = Section::Near;
+	int row = 0;
+	bool menu = false;
+	std::string menuTarget; // hero_id
+	std::string menuName;
+	int menuClass = 0, menuLevel = 0;
+	bool menuIsMember = false;
+	int menuRow = 0;
+	bool targetGone = false;
+
+	// Discussion.
+	bool chatShown = true;
+	Tab tab = Tab::All;
+	std::string privateTo, privateName; // destinataire du canal PRIVE
+	std::string lastWhisperFrom, lastWhisperName;
+	int unread = 0;
+	int quickRow = 0;
+
+	// Dialogue a choix.
+	bool dialog = false;
+	std::string dialogId;
+	int dialogRow = 0;
+	bool dialogLocalDone = false;   // seul : reponse choisie, en attente de confirmation
+	std::string soloPick;
+	const Words *reply = nullptr;   // reponse a une question
+	std::string handledVote;        // vote deja applique (id + rev confirme)
+	std::string laterVote;          // vote ferme par « Je reviens » (rouvrable)
+	std::function<void(const std::string &, const std::string &)> onChoice;
+
+	// Boutons de manette consommes a l'appui : le relachement l'est aussi.
+	std::set<int> heldButtons;
+};
+
+UiState U;
+
+constexpr int MaxNear = 3;
+constexpr int PollMs = 250;
+constexpr int MaxChat = 120;
+
+int64_t EpochMs()
+{
+	return static_cast<int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+	    std::chrono::system_clock::now().time_since_epoch())
+	                                .count());
+}
+
+bool BoolOr(const JsonValue &object, const char *key, bool fallback)
+{
+	const JsonValue *value = object.Get(key);
+	return value != nullptr && value->kind == JsonValue::Bool ? value->boolean : fallback;
+}
+
+int64_t Int64Or(const JsonValue &object, const char *key, int64_t fallback)
+{
+	const JsonValue *value = object.Get(key);
+	return value != nullptr && value->kind == JsonValue::Number ? static_cast<int64_t>(value->number) : fallback;
+}
+
+int ClassOf(const std::string &text)
+{
+	static constexpr const char *Names[] = { "warrior", "rogue", "sorcerer", "monk", "bard", "barbarian" };
+	for (int i = 0; i < 6; i++)
+		if (text == Names[i]) return i;
+	return 0;
+}
+
+std::string Upper(std::string text)
+{
+	for (char &c : text)
+		if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+	return text;
+}
+
+// ---------------------------------------------------------------- fichiers
+bool ReadSmall(const std::filesystem::path &path, std::string &out, size_t limit)
+{
+#ifdef _WIN32
+	HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+	    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (file == INVALID_HANDLE_VALUE) return false;
+	LARGE_INTEGER size {};
+	if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 || static_cast<uint64_t>(size.QuadPart) > limit) {
+		CloseHandle(file);
+		return false;
+	}
+	out.resize(static_cast<size_t>(size.QuadPart));
+	DWORD read = 0;
+	const bool ok = out.empty() || (::ReadFile(file, out.data(), static_cast<DWORD>(out.size()), &read, nullptr) && read == out.size());
+	CloseHandle(file);
+	return ok;
+#else
+	std::ifstream file(path, std::ios::binary);
+	if (!file) return false;
+	out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+	return out.size() <= limit;
+#endif
+}
+
+bool AtomicWrite(const std::filesystem::path &path, const std::string &text)
+{
+	try {
+		const std::filesystem::path temporary = path.string() + ".tmp";
+		{
+			std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+			file.write(text.data(), static_cast<std::streamsize>(text.size()));
+			if (!file) return false;
+		}
+#ifdef _WIN32
+		return MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+		std::filesystem::rename(temporary, path);
+		return true;
+#endif
+	} catch (const std::exception &) {
+		return false;
+	}
+}
+
+// Lit un fichier s'il a change (date ou taille) ; false : absent, inchange ou illisible.
+bool ReadIfChanged(const char *name, JsonValue &root, bool &gone)
+{
+	gone = false;
+	std::error_code error;
+	const auto path = U.root / name;
+	const auto time = std::filesystem::last_write_time(path, error);
+	if (error) {
+		if (U.watched.count(name) != 0 && !std::filesystem::exists(path, error)) {
+			U.watched.erase(name);
+			gone = true;
+		}
+		return false;
+	}
+	const auto size = std::filesystem::file_size(path, error);
+	if (error) return false;
+	Watched &seen = U.watched[name];
+	if (seen.time == time && seen.size == size) return false;
+	std::string text;
+	if (!ReadSmall(path, text, 256 * 1024)) return false;
+	if (!JsonReader(text).Parse(root) || root.kind != JsonValue::Object) return false;
+	seen.time = time;
+	seen.size = size;
+	return true;
+}
+
+void SendCommand(CommandLog &log, const std::string &fields)
+{
+	if (U.root.empty()) return;
+	log.seq++;
+	log.cmds.push_back("{\"seq\":" + std::to_string(log.seq) + ",\"t\":" + std::to_string(EpochMs()) + "," + fields + "}");
+	if (log.cmds.size() > 16) log.cmds.erase(log.cmds.begin());
+	std::string json = "{\"v\":1,\"t\":" + std::to_string(EpochMs()) + ",\"cmds\":[";
+	for (size_t i = 0; i < log.cmds.size(); i++) {
+		if (i > 0) json += ',';
+		json += log.cmds[i];
+	}
+	json += "]}\n";
+	AtomicWrite(U.root / log.file, json);
+	RetroCoreLogInfo(std::string("Haven UI: ") + log.file + " " + fields);
+}
+
+std::string Field(const char *key, const std::string &value)
+{
+	return std::string("\"") + key + "\":" + party::JsonText(value);
+}
+
+void PartyCommand(const std::string &cmd, const std::string &extra = {})
+{
+	SendCommand(U.partyCmds, Field("cmd", cmd) + (extra.empty() ? "" : "," + extra));
+}
+
+void VoteCommand(const std::string &cmd, const std::string &extra)
+{
+	SendCommand(U.voteCmds, Field("cmd", cmd) + (extra.empty() ? "" : "," + extra));
+}
+
+void ChatCommand(const std::string &cmd, const std::string &extra)
+{
+	SendCommand(U.chatCmds, Field("cmd", cmd) + (extra.empty() ? "" : "," + extra));
+}
+
+// ---------------------------------------------------------------- discussion
+void AddSystemLine(const std::string &text)
+{
+	ChatLine line;
+	line.id = "local_" + std::to_string(EpochMs()) + "_" + std::to_string(U.chat.size());
+	line.ch = "system";
+	line.text = text;
+	line.ts = EpochMs();
+	line.shownAt = SDL_GetTicks();
+	U.chat.push_back(std::move(line));
+	if (U.chat.size() > MaxChat) U.chat.erase(U.chat.begin());
+	if (!U.chatShown) {
+		EventPlrMsg(text, UiFlags::ColorWhitegold);
+		U.unread++;
+	}
+	AddMessageToChatLog(text, nullptr, UiFlags::ColorWhitegold);
+}
+
+// Nom d'un heros connu (groupe, proches), sinon son identifiant.
+std::string NameOf(const std::string &heroId);
+
+UiFlags ChannelColor(const std::string &ch)
+{
+	if (ch == "party") return UiFlags::ColorBlue;
+	if (ch == "private") return UiFlags::ColorOrange;
+	if (ch == "system") return UiFlags::ColorGold;
+	return UiFlags::ColorWhitegold;
+}
+
+std::string ChannelPrefix(const ChatLine &line)
+{
+	if (line.ch == "party") return "[" + T("tab_party") + "] ";
+	if (line.ch == "private") {
+		if (line.mine) return "[" + Tf("talk_to", line.toId.empty() ? U.privateName : NameOf(line.toId)) + "] ";
+		return "[" + T("tab_private") + "] ";
+	}
+	if (line.ch == "system") return "";
+	return "[" + T("tab_zone") + "] ";
+}
+
+void ReadChat()
+{
+	JsonValue root;
+	bool gone = false;
+	if (!ReadIfChanged("chat_in.json", root, gone)) return;
+	const int rev = NumberOr(root, "rev", 0);
+	if (rev != 0 && rev <= U.chatRev) return;
+	U.chatRev = rev;
+	if (const JsonValue *voice = root.Get("voice"); voice != nullptr && voice->kind == JsonValue::Object) {
+		U.voiceChannel = TextOr(*voice, "channel");
+		U.voiceMic = TextOr(*voice, "mic");
+	}
+	U.muted.clear();
+	if (const JsonValue *muted = root.Get("muted"); muted != nullptr && muted->kind == JsonValue::Array)
+		for (const JsonValue &item : muted->items)
+			if (item.kind == JsonValue::String) U.muted.insert(item.text);
+	const JsonValue *messages = root.Get("messages");
+	if (messages == nullptr || messages->kind != JsonValue::Array) return;
+	for (const JsonValue &item : messages->items) {
+		if (item.kind != JsonValue::Object) continue;
+		ChatLine line;
+		line.id = TextOr(item, "id");
+		if (line.id.empty() || U.chatIds.count(line.id) != 0) continue;
+		line.ch = TextOr(item, "ch");
+		line.fromId = TextOr(item, "from_hero_id");
+		line.fromName = party::SanitizeName(TextOr(item, "from_name"));
+		line.toId = TextOr(item, "to_hero_id");
+		line.text = TextOr(item, "text");
+		if (line.text.size() > 200) line.text.resize(200);
+		for (char &c : line.text)
+			if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+		line.ts = Int64Or(item, "ts", EpochMs());
+		line.mine = BoolOr(item, "mine", false);
+		line.shownAt = SDL_GetTicks();
+		if (line.ch == "system") line.text = KeyText(line.text);
+		U.chatIds.insert(line.id);
+		// Notre propre message revient de l'API : l'echo local s'efface.
+		if (line.mine) {
+			auto echo = std::find_if(U.chat.begin(), U.chat.end(), [&](const ChatLine &old) { return old.local && old.text == line.text; });
+			if (echo != U.chat.end()) U.chat.erase(echo);
+		}
+		if (line.ch == "private" && !line.mine) {
+			U.lastWhisperFrom = line.fromId;
+			U.lastWhisperName = line.fromName;
+		}
+		const bool hidden = U.muted.count(line.fromId) != 0;
+		if (!hidden) {
+			const std::string shown = (line.ch == "system" ? std::string() : ChannelPrefix(line) + line.fromName + " : ") + line.text;
+			AddMessageToChatLog(shown, nullptr, ChannelColor(line.ch));
+			if (!U.chatShown && !line.mine) {
+				EventPlrMsg(shown, ChannelColor(line.ch));
+				U.unread++;
+			}
+		}
+		U.chat.push_back(std::move(line));
+	}
+	std::stable_sort(U.chat.begin(), U.chat.end(), [](const ChatLine &a, const ChatLine &b) { return a.ts < b.ts; });
+	while (U.chat.size() > MaxChat) {
+		U.chatIds.erase(U.chat.front().id);
+		U.chat.erase(U.chat.begin());
+	}
+}
+
+// ---------------------------------------------------------------- groupe
+void ReadParty()
+{
+	JsonValue root;
+	bool gone = false;
+	if (!ReadIfChanged("party.json", root, gone)) {
+		if (gone) {
+			U.party = {};
+			U.invites.clear();
+			U.expedition = {};
+		}
+		return;
+	}
+	const int rev = NumberOr(root, "rev", 0);
+	if (rev != 0 && rev <= U.partyRev) return;
+	U.partyRev = rev;
+	U.partySeen = true;
+	Party party;
+	if (const JsonValue *p = root.Get("party"); p != nullptr && p->kind == JsonValue::Object) {
+		party.present = true;
+		party.id = TextOr(*p, "id");
+		party.you = TextOr(*p, "you");
+		party.leader = TextOr(*p, "leader");
+		party.youLeader = BoolOr(*p, "you_leader", false);
+		party.size = NumberOr(*p, "size", 0);
+		party.max = NumberOr(*p, "max", 4);
+		if (const JsonValue *members = p->Get("members"); members != nullptr && members->kind == JsonValue::Array) {
+			for (const JsonValue &item : members->items) {
+				if (item.kind != JsonValue::Object || party.members.size() >= 4) continue;
+				Member member;
+				member.heroId = TextOr(item, "hero_id");
+				member.name = party::SanitizeName(TextOr(item, "name"));
+				member.heroClass = ClassOf(TextOr(item, "class"));
+				member.level = NumberOr(item, "level", 0);
+				member.leader = BoolOr(item, "leader", false);
+				member.present = BoolOr(item, "present", true);
+				member.you = BoolOr(item, "you", false);
+				member.place = TextOr(item, "place");
+				member.ready = TextOr(item, "ready");
+				party.members.push_back(std::move(member));
+			}
+		}
+		if (party.size <= 0) party.size = static_cast<int>(party.members.size());
+	}
+	U.party = std::move(party);
+	U.invites.clear();
+	if (const JsonValue *invites = root.Get("invites"); invites != nullptr && invites->kind == JsonValue::Array) {
+		for (const JsonValue &item : invites->items) {
+			if (item.kind != JsonValue::Object || U.invites.size() >= 3) continue;
+			Invite invite;
+			invite.id = TextOr(item, "id");
+			invite.fromId = TextOr(item, "from_hero_id");
+			invite.fromName = party::SanitizeName(TextOr(item, "from_name"));
+			invite.fromClass = ClassOf(TextOr(item, "from_class"));
+			invite.partySize = NumberOr(item, "party_size", 1);
+			invite.max = NumberOr(item, "max", 4);
+			invite.labelKey = TextOr(item, "label_key");
+			invite.labelArg = TextOr(item, "label_arg");
+			invite.expiresMs = Int64Or(item, "expires_ms", EpochMs() + 30000);
+			if (!invite.id.empty() && U.declined.count(invite.id) == 0) U.invites.push_back(std::move(invite));
+		}
+	}
+	Expedition expedition;
+	if (const JsonValue *e = root.Get("expedition"); e != nullptr && e->kind == JsonValue::Object) {
+		expedition.rev = NumberOr(*e, "rev", 0);
+		expedition.state = TextOr(*e, "state");
+		expedition.door = TextOr(*e, "door");
+		expedition.labelKey = TextOr(*e, "label_key");
+		expedition.requiredLevel = NumberOr(*e, "required_level", 0);
+		expedition.answered = NumberOr(*e, "answered", 0);
+		expedition.of = NumberOr(*e, "of", 0);
+		expedition.canConfirm = BoolOr(*e, "can_confirm", false);
+		if (const JsonValue *answers = e->Get("answers"); answers != nullptr && answers->kind == JsonValue::Object)
+			for (const auto &[hero, answer] : answers->fields)
+				if (answer.kind == JsonValue::String) expedition.answers[hero] = answer.text;
+		if (const JsonValue *blocked = e->Get("blocked"); blocked != nullptr && blocked->kind == JsonValue::Array)
+			for (const JsonValue &item : blocked->items)
+				if (item.kind == JsonValue::Object)
+					expedition.blocked.push_back({ TextOr(item, "hero_id"), NumberOr(item, "level", 0), NumberOr(item, "required", 0) });
+	}
+	U.expedition = std::move(expedition);
+	if (const JsonValue *result = root.Get("last_result"); result != nullptr && result->kind == JsonValue::Object) {
+		const int seq = NumberOr(*result, "seq", -1);
+		if (seq != U.lastResultSeq) {
+			const bool first = U.lastResultSeq == -1 && seq > U.partyCmds.seq;
+			U.lastResultSeq = seq;
+			if (!first && !BoolOr(*result, "ok", true)) AddSystemLine(KeyText(TextOr(*result, "reason")));
+		}
+	}
+}
+
+void ReadInspect()
+{
+	JsonValue root;
+	bool gone = false;
+	if (!ReadIfChanged("inspect.json", root, gone)) return;
+	Inspect inspect;
+	inspect.heroId = TextOr(root, "hero_id");
+	inspect.name = party::SanitizeName(TextOr(root, "name"));
+	inspect.pseudo = TextOr(root, "pseudo");
+	inspect.heroClass = ClassOf(TextOr(root, "class"));
+	inspect.level = NumberOr(root, "level", 0);
+	inspect.inParty = BoolOr(root, "in_party", false);
+	inspect.at = SDL_GetTicks();
+	if (!inspect.heroId.empty() && inspect.heroId == U.inspect.heroId) U.inspect = inspect;
+}
+
+void ReadVote()
+{
+	JsonValue root;
+	bool gone = false;
+	if (!ReadIfChanged("vote.json", root, gone)) {
+		if (gone) U.vote = {};
+		return;
+	}
+	const int rev = NumberOr(root, "rev", 0);
+	if (rev != 0 && rev <= U.voteRev) return;
+	U.voteRev = rev;
+	Vote vote;
+	if (const JsonValue *v = root.Get("vote"); v != nullptr && v->kind == JsonValue::Object) {
+		vote.present = true;
+		vote.rev = rev;
+		vote.id = TextOr(*v, "id");
+		vote.quest = TextOr(*v, "quest");
+		vote.leading = TextOr(*v, "leading");
+		vote.state = TextOr(*v, "state");
+		vote.confirmedOption = TextOr(*v, "confirmed_option");
+		vote.answered = NumberOr(*v, "answered", 0);
+		vote.of = NumberOr(*v, "of", 0);
+		vote.youLeader = BoolOr(*v, "you_leader", false);
+		if (const JsonValue *options = v->Get("options"); options != nullptr && options->kind == JsonValue::Array)
+			for (const JsonValue &item : options->items)
+				if (item.kind == JsonValue::Object)
+					vote.options.push_back({ TextOr(item, "key"), NumberOr(item, "votes", 0), BoolOr(item, "mine", false) });
+	}
+	U.vote = std::move(vote);
+	if (!U.vote.present) return;
+	const ChoiceDef *def = FindChoice(U.vote.id);
+	if (def == nullptr) return;
+	if (U.vote.state == "open" && !U.dialog && U.laterVote != U.vote.id) {
+		// Meme scene chez tous : le dialogue s'ouvre quand le chef a ouvert le vote.
+		U.dialog = true;
+		U.dialogId = U.vote.id;
+		U.dialogRow = 0;
+		U.reply = nullptr;
+		U.social = false;
+		U.menu = false;
+	}
+	if (U.vote.state == "confirmed") {
+		const std::string done = U.vote.id + "#" + U.vote.confirmedOption;
+		if (U.handledVote != done) {
+			U.handledVote = done;
+			if (U.dialog && U.dialogId == U.vote.id) U.dialog = false;
+			InitDiabloMsg(T("choice_done"));
+			RetroCoreLogInfo("Haven UI: choice " + U.vote.id + " = " + U.vote.confirmedOption + " (party).");
+			if (U.onChoice) U.onChoice(U.vote.id, U.vote.confirmedOption);
+		}
+	}
+	if (U.vote.state == "cancelled" && U.dialog && U.dialogId == U.vote.id) U.dialog = false;
+}
+
+// ---------------------------------------------------------------- proches
+std::vector<RetroHavenGhostView> NearList()
+{
+	std::vector<RetroHavenGhostView> here = RetroHavenGhostsHere();
+	const bool outside = RetroHavenPlaceId() == "town";
+	const Point hero = MyPlayer != nullptr ? Point { MyPlayer->position.tile.x, MyPlayer->position.tile.y } : Point { 0, 0 };
+	std::vector<RetroHavenGhostView> kept;
+	std::vector<std::string> order;
+	for (const std::string &id : U.nearOrder) {
+		auto found = std::find_if(here.begin(), here.end(), [&](const RetroHavenGhostView &g) { return g.id == id; });
+		if (found == here.end()) continue;
+		const int distance = std::max(std::abs(found->x - hero.x), std::abs(found->y - hero.y));
+		if (outside && distance > 14) continue;
+		kept.push_back(*found);
+		order.push_back(id);
+	}
+	for (const RetroHavenGhostView &ghost : here) {
+		if (std::find(order.begin(), order.end(), ghost.id) != order.end()) continue;
+		const int distance = std::max(std::abs(ghost.x - hero.x), std::abs(ghost.y - hero.y));
+		if (outside && distance > 12) continue;
+		kept.push_back(ghost);
+		order.push_back(ghost.id);
+	}
+	U.nearOrder = std::move(order);
+	return kept;
+}
+
+// Les noms deja vus restent connus (un heros parti du lieu garde son nom dans la discussion).
+std::map<std::string, std::string> KnownNames;
+
+std::string NameOf(const std::string &heroId)
+{
+	for (const Member &member : U.party.members)
+		if (member.heroId == heroId) return KnownNames[heroId] = member.name;
+	for (const RetroHavenGhostView &ghost : RetroHavenGhostsHere())
+		if (ghost.id == heroId) return KnownNames[heroId] = ghost.name;
+	if (auto known = KnownNames.find(heroId); known != KnownNames.end()) return known->second;
+	return heroId;
+}
+
+bool IsMember(const std::string &heroId)
+{
+	for (const Member &member : U.party.members)
+		if (member.heroId == heroId) return true;
+	return false;
+}
+
+// ---------------------------------------------------------------- dessin
+constexpr uint8_t GoldDark = PAL16_YELLOW + 10;
+constexpr uint8_t GoldLight = PAL16_YELLOW + 3;
+
+void Frame(const Surface &out, Rectangle rect, bool focused)
+{
+	if (rect.position.x < 0 || rect.position.y < 0 || rect.position.x + rect.size.width > out.w() || rect.position.y + rect.size.height > out.h()) return;
+	DrawHalfTransparentRectTo(out, rect.position.x, rect.position.y, rect.size.width, rect.size.height);
+	DrawHalfTransparentRectTo(out, rect.position.x, rect.position.y, rect.size.width, rect.size.height);
+	const uint8_t color = focused ? GoldLight : GoldDark;
+	const int x = rect.position.x, y = rect.position.y, w = rect.size.width, h = rect.size.height;
+	DrawHorizontalLine(out, { x, y }, w, color);
+	DrawHorizontalLine(out, { x, y + h - 1 }, w, color);
+	DrawVerticalLine(out, { x, y }, h, color);
+	DrawVerticalLine(out, { x + w - 1, y }, h, color);
+}
+
+// Texte trop long : coupe au dernier caractere entier qui tient, suivi de "..", jamais de chevauchement.
+std::string Fit(const std::string &text, int width)
+{
+	if (GetLineWidth(text, GameFont12, 1) <= width) return text;
+	std::string cut = text;
+	while (!cut.empty()) {
+		size_t end = cut.size() - 1;
+		while (end > 0 && (static_cast<unsigned char>(cut[end]) & 0xC0) == 0x80) end--;
+		cut.resize(end);
+		while (!cut.empty() && cut.back() == ' ') cut.pop_back();
+		if (GetLineWidth(cut + "..", GameFont12, 1) <= width) return cut + "..";
+	}
+	return cut;
+}
+
+void Line(const Surface &out, const std::string &text, Point at, int width, UiFlags flags)
+{
+	DrawString(out, Fit(text, width), Rectangle { at, Size { width, 12 } }, { .flags = flags, .spacing = 1 });
+}
+
+void Spinner(const Surface &out, Point at)
+{
+	if (pSPentSpn2Cels) ClxDraw(out, at + Displacement { 0, 11 }, (*pSPentSpn2Cels)[PentSpn2Spin()]);
+}
+
+void Button(const Surface &out, Rectangle rect, const std::string &text, bool focused, bool enabled)
+{
+	Frame(out, rect, focused);
+	// Bouton impossible en rouge, comme un objet inutilisable de Diablo.
+	const UiFlags color = !enabled ? UiFlags::ColorRed : focused ? UiFlags::ColorWhite : UiFlags::ColorGold;
+	DrawString(out, Fit(text, rect.size.width - 4), Rectangle { rect.position + Displacement { 2, (rect.size.height - 12) / 2 }, Size { rect.size.width - 4, 12 } },
+	    { .flags = color | UiFlags::AlignCenter, .spacing = 1 });
+}
+
+void Portrait(const Surface &out, Point at, int heroClass, int gfx)
+{
+	constexpr int Size = 22;
+	Frame(out, Rectangle { at, devilution::Size { Size + 2, Size + 2 } }, false);
+	if (!RetroHavenDrawPortrait(out, at + Displacement { 1, 1 }, Size, heroClass, gfx, 74)) {
+		static constexpr const char *Letters[] = { "W", "R", "S", "M", "B", "B" };
+		DrawString(out, Letters[std::clamp(heroClass, 0, 5)], Rectangle { at + Displacement { 1, 6 }, devilution::Size { Size, 12 } },
+		    { .flags = UiFlags::ColorGold | UiFlags::AlignCenter });
+	}
+}
+
+std::string DoorName(const std::string &door, const std::string &labelKey)
+{
+	const std::string named = T(door);
+	if (named != door) return named;
+	return labelKey.empty() ? Upper(door) : KeyText(labelKey);
+}
+
+// Lignes du menu d'un heros (proche ou membre).
+enum class MenuItem { Invite, Whisper, Inspect, Kick, Promote, Leave, Mute, Report, Close };
+
+std::vector<MenuItem> MenuItems()
+{
+	std::vector<MenuItem> items;
+	const bool self = U.party.present && U.menuTarget == U.party.you;
+	if (self) {
+		items.push_back(MenuItem::Leave);
+		items.push_back(MenuItem::Close);
+		return items;
+	}
+	if (!U.menuIsMember) items.push_back(MenuItem::Invite);
+	items.push_back(MenuItem::Whisper);
+	items.push_back(MenuItem::Inspect);
+	if (U.menuIsMember && U.party.youLeader) {
+		items.push_back(MenuItem::Promote);
+		items.push_back(MenuItem::Kick);
+	}
+	items.push_back(MenuItem::Mute);
+	items.push_back(MenuItem::Report);
+	items.push_back(MenuItem::Close);
+	return items;
+}
+
+bool MenuEnabled(MenuItem item)
+{
+	switch (item) {
+	case MenuItem::Invite:
+		// Regles du contrat (5.1) : chef ou hors groupe, groupe non plein, heros encore proche.
+		if (U.targetGone) return false;
+		if (U.party.present && (!U.party.youLeader || U.party.size >= U.party.max)) return false;
+		return true;
+	case MenuItem::Inspect: return !U.targetGone;
+	case MenuItem::Report: {
+		for (const ChatLine &line : U.chat)
+			if (line.fromId == U.menuTarget) return true;
+		return false;
+	}
+	default: return true;
+	}
+}
+
+std::string MenuLabel(MenuItem item)
+{
+	switch (item) {
+	case MenuItem::Invite: return T("invite");
+	case MenuItem::Whisper: return T("whisper");
+	case MenuItem::Inspect: return T("inspect");
+	case MenuItem::Kick: return T("kick");
+	case MenuItem::Promote: return T("promote");
+	case MenuItem::Leave: return T("leave");
+	case MenuItem::Mute: return T(U.muted.count(U.menuTarget) != 0 ? "unmute" : "mute");
+	case MenuItem::Report: return T("report");
+	case MenuItem::Close: return T("close");
+	}
+	return {};
+}
+
+// Les sections que le mode social peut viser, dans l'ordre de la croix.
+std::vector<Section> Sections()
+{
+	std::vector<Section> sections;
+	if (!U.invites.empty()) sections.push_back(Section::Invite);
+	if (U.party.present && U.expedition.state == "proposed") sections.push_back(Section::Exped);
+	if (U.party.present) sections.push_back(Section::Group);
+	sections.push_back(Section::Near);
+	sections.push_back(Section::Chat);
+	return sections;
+}
+
+bool Focused(Section section)
+{
+	return U.social && U.section == section;
+}
+
+int DrawGroup(const Surface &out)
+{
+	if (!U.party.present) return 0;
+	const bool exped = U.expedition.state == "proposed" || U.expedition.state == "launching";
+	const int x = 6, y = 6, w = exped ? 176 : 128; // plus large pendant une expedition : porte et niveau lisibles
+	const int rows = static_cast<int>(U.party.members.size());
+	const int expedLines = exped ? 2 + static_cast<int>(U.expedition.blocked.size()) : 0;
+	const int h = 20 + rows * 26 + expedLines * 12 + (exped ? 4 : 0) + 2;
+	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Group) || Focused(Section::Exped));
+	Line(out, Tf("party", U.party.size, U.party.max), { x, y + 4 }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
+	for (int i = 0; i < rows; i++) {
+		const Member &member = U.party.members[i];
+		const int ry = y + 18 + i * 26;
+		const bool focus = Focused(Section::Group) && U.row == i;
+		if (focus) Spinner(out, { x + 2, ry + 6 });
+		Portrait(out, { x + 14, ry }, member.heroClass, -1);
+		UiFlags color = focus ? UiFlags::ColorWhite : member.leader ? UiFlags::ColorGold : UiFlags::ColorWhitegold;
+		if (!member.present) color = UiFlags::ColorBlack;
+		std::string name = member.name;
+		if (member.leader) name = "* " + name;
+		Line(out, name, { x + 42, ry + 2 }, w - 44, color);
+		std::string sub = member.level > 0 ? std::to_string(member.level) : std::string();
+		if (exped) {
+			auto answer = U.expedition.answers.find(member.heroId);
+			const std::string a = answer != U.expedition.answers.end() ? answer->second : member.ready;
+			sub += a == "yes" ? "  " + T("yes") : a == "no" ? "  " + T("no") : "  ...";
+		}
+		Line(out, sub, { x + 42, ry + 13 }, w - 44, UiFlags::ColorWhitegold);
+	}
+	if (exped) {
+		int ey = y + 18 + rows * 26 + 2;
+		DrawHorizontalLine(out, { x + 6, ey }, w - 12, GoldDark);
+		ey += 3;
+		Line(out, Tf("door", DoorName(U.expedition.door, U.expedition.labelKey)), { x + 4, ey }, w - 8, UiFlags::ColorGold);
+		ey += 12;
+		if (U.expedition.state == "launching")
+			Line(out, T("launching"), { x + 4, ey }, w - 8, UiFlags::ColorWhite);
+		else
+			Line(out, Tf("door_level", U.expedition.requiredLevel), { x + 4, ey }, w - 8, UiFlags::ColorWhitegold);
+		for (const Blocked &blocked : U.expedition.blocked) {
+			ey += 12;
+			Line(out, Tf("blocked", NameOf(blocked.heroId), blocked.level, blocked.required), { x + 4, ey }, w - 8, UiFlags::ColorRed);
+		}
+	}
+	return y + h;
+}
+
+// Bloc OUI / NON (membre) ou LANCER / ANNULER (chef) sous le cadre du groupe.
+int DrawExpeditionPrompt(const Surface &out, int top)
+{
+	if (!U.party.present || U.expedition.state != "proposed") return top;
+	const int x = 6, y = top + 4, w = 176, h = 40;
+	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Exped));
+	const bool leader = U.party.youLeader;
+	Line(out, leader ? Tf("ready", U.expedition.answered, U.expedition.of) : T("go_in"), { x, y + 4 }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
+	const bool f = Focused(Section::Exped);
+	Button(out, Rectangle { { x + 6, y + 19 }, { 78, 16 } }, leader ? T("launch") : T("yes"), f && U.row == 0, !leader || U.expedition.canConfirm);
+	Button(out, Rectangle { { x + 92, y + 19 }, { 78, 16 } }, leader ? T("cancel") : T("no"), f && U.row == 1, true);
+	return y + h;
+}
+
+constexpr int NearWidth = 144;
+
+int DrawNear(const Surface &out, const std::vector<RetroHavenGhostView> &nearby)
+{
+	const int w = NearWidth, x = out.w() - 6 - w, y = 6;
+	const int count = static_cast<int>(nearby.size());
+	const int shown = std::min(count, MaxNear);
+	const bool expanded = Focused(Section::Near);
+	const int rows = expanded ? count : shown;
+	const int h = 20 + std::max(rows, 1) * 26 + (!expanded && count > MaxNear ? 12 : 0) + 2;
+	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Near));
+	Line(out, Tf("nearby", count), { x, y + 4 }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
+	if (count == 0) Line(out, T("nobody"), { x, y + 26 }, w, UiFlags::ColorWhitegold | UiFlags::AlignCenter);
+	for (int i = 0; i < rows; i++) {
+		const RetroHavenGhostView &ghost = nearby[i];
+		const int ry = y + 18 + i * 26;
+		const bool focus = Focused(Section::Near) && U.row == i;
+		if (focus) Spinner(out, { x + 2, ry + 6 });
+		Portrait(out, { x + 14, ry }, ghost.heroClass, ghost.gfx);
+		UiFlags color = focus ? UiFlags::ColorWhite : ghost.inGroup ? UiFlags::ColorBlue : UiFlags::ColorWhitegold;
+		if (U.muted.count(ghost.id) != 0) color = UiFlags::ColorBlack;
+		Line(out, ghost.name, { x + 42, ry + 2 }, w - 44, color);
+		std::string sub = ghost.level > 0 ? std::to_string(ghost.level) + " " + T("class" + std::to_string(std::clamp(ghost.heroClass, 0, 5))) : std::string();
+		Line(out, sub, { x + 42, ry + 13 }, w - 44, ghost.invitesYou ? UiFlags::ColorRed : UiFlags::ColorWhitegold);
+	}
+	if (!expanded && count > MaxNear) Line(out, Tf("more", count - MaxNear), { x, y + 18 + shown * 26 }, w - 8, UiFlags::ColorWhitegold | UiFlags::AlignRight);
+	return y + h;
+}
+
+void DrawMenu(const Surface &out, int anchorY)
+{
+	if (!U.menu) return;
+	const std::vector<MenuItem> items = MenuItems();
+	const bool exped = U.expedition.state == "proposed" || U.expedition.state == "launching";
+	const int w = 176, x = U.section == Section::Group ? 6 + (exped ? 176 : 128) + 4 : out.w() - 6 - NearWidth - 4 - w;
+	const int extra = U.targetGone ? 12 : 0;
+	const int h = 8 + static_cast<int>(items.size()) * 13 + extra + 14;
+	const int y = std::clamp(anchorY, 6, std::max(6, 352 - h - 6));
+	Frame(out, Rectangle { { x, y }, { w, h } }, true);
+	Line(out, U.menuName, { x + 4, y + 4 }, w - 8, UiFlags::ColorGold | UiFlags::AlignCenter);
+	int ry = y + 18;
+	if (U.targetGone) {
+		Line(out, T("moved_away"), { x + 4, ry }, w - 8, UiFlags::ColorRed);
+		ry += 12;
+	}
+	for (size_t i = 0; i < items.size(); i++) {
+		const bool focus = static_cast<int>(i) == U.menuRow;
+		const bool enabled = MenuEnabled(items[i]);
+		if (focus) Spinner(out, { x + 2, ry - 1 });
+		Line(out, MenuLabel(items[i]), { x + 16, ry }, w - 18, !enabled ? UiFlags::ColorRed : focus ? UiFlags::ColorWhite : UiFlags::ColorGold);
+		ry += 13;
+	}
+}
+
+int DrawInvite(const Surface &out, int top)
+{
+	if (U.invites.empty()) return top;
+	const Invite &invite = U.invites.front();
+	const int w = 236, x = out.w() - 6 - w, y = top + 4, h = 72;
+	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Invite));
+	Portrait(out, { x + 6, y + 6 }, invite.fromClass, -1);
+	Line(out, Tf("invites_you", invite.fromName), { x + 34, y + 6 }, w - 38, UiFlags::ColorGold);
+	std::string where = Tf("invite_party", invite.partySize, invite.max);
+	if (!invite.labelArg.empty()) where += " - " + DoorName(invite.labelArg, {});
+	Line(out, where, { x + 34, y + 18 }, w - 38, UiFlags::ColorGold);
+	const bool f = Focused(Section::Invite);
+	Button(out, Rectangle { { x + 30, y + 34 }, { 96, 16 } }, T("accept"), f && U.row == 0, true);
+	Button(out, Rectangle { { x + 132, y + 34 }, { 96, 16 } }, T("decline"), f && U.row == 1, true);
+	const int64_t left = std::max<int64_t>(0, (invite.expiresMs - EpochMs() + 999) / 1000);
+	Line(out, Tf("expires", left), { x, y + 55 }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
+	if (!U.social) Line(out, T("hint_answer"), { x, y + h + 2 }, w, UiFlags::ColorWhitegold | UiFlags::AlignRight | UiFlags::Outlined);
+	return y + h + (U.social ? 0 : 14);
+}
+
+void DrawInspect(const Surface &out, int top)
+{
+	if (U.inspect.heroId.empty() || SDL_GetTicks() - U.inspect.at > 10000) return;
+	const int w = 160, x = out.w() - 6 - w, y = top + 4, h = 52;
+	Frame(out, Rectangle { { x, y }, { w, h } }, false);
+	Portrait(out, { x + 6, y + 6 }, U.inspect.heroClass, -1);
+	Line(out, U.inspect.name, { x + 34, y + 6 }, w - 38, UiFlags::ColorGold);
+	Line(out, Tf("level_class", U.inspect.level, T("class" + std::to_string(std::clamp(U.inspect.heroClass, 0, 5)))), { x + 34, y + 18 }, w - 38, UiFlags::ColorWhitegold);
+	if (!U.inspect.pseudo.empty()) Line(out, Tf("account", U.inspect.pseudo), { x + 6, y + 34 }, w - 12, UiFlags::ColorWhitegold);
+	else if (U.inspect.inParty) Line(out, T("in_party"), { x + 6, y + 34 }, w - 12, UiFlags::ColorBlue);
+}
+
+bool TabShows(Tab tab, const ChatLine &line)
+{
+	if (line.ch == "system") return true;
+	switch (tab) {
+	case Tab::All: return true;
+	case Tab::Zone: return line.ch == "zone";
+	case Tab::Party: return line.ch == "party";
+	case Tab::Private: return line.ch == "private";
+	}
+	return true;
+}
+
+std::string VoiceLine()
+{
+	if (U.voiceChannel.empty() || U.voiceChannel == "off") return T("voice_off");
+	return Tf("voice_line", T(U.voiceChannel == "party" ? "voice_party" : "voice_zone"), T(U.voiceMic == "on" ? "mic_on" : "mic_off"));
+}
+
+void DrawChat(const Surface &out)
+{
+	const bool typing = talkflag;
+	if (!U.chatShown && !typing && !Focused(Section::Chat)) return;
+	const int w = 300, x = 6;
+	const bool quick = Focused(Section::Chat) && !typing;
+	const int lines = 4;
+	const int quickRows = quick ? 7 : 0;
+	const int h = 4 + 14 + 4 + lines * 12 + 4 + 12 + 4 + quickRows * 12;
+	const int y = 352 - 4 - h;
+	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Chat) || typing);
+	// Onglets.
+	static constexpr Tab Tabs[] = { Tab::All, Tab::Zone, Tab::Party, Tab::Private };
+	static constexpr const char *TabKeys[] = { "tab_all", "tab_zone", "tab_party", "tab_private" };
+	for (int i = 0; i < 4; i++) {
+		const bool on = U.tab == Tabs[i];
+		const int tx = x + 4 + i * 74;
+		Line(out, T(TabKeys[i]), { tx, y + 5 }, 70, (on ? UiFlags::ColorWhite : UiFlags::ColorGold) | UiFlags::AlignCenter);
+		if (on) DrawHorizontalLine(out, { tx + 12, y + 17 }, 46, GoldLight);
+	}
+	DrawHorizontalLine(out, { x + 4, y + 19 }, w - 8, GoldDark);
+	// Les dernieres lignes de l'onglet, retour a la ligne compris.
+	std::vector<std::pair<std::string, UiFlags>> wrapped;
+	for (auto it = U.chat.rbegin(); it != U.chat.rend() && wrapped.size() < static_cast<size_t>(lines); ++it) {
+		const ChatLine &line = *it;
+		if (!TabShows(U.tab, line) || U.muted.count(line.fromId) != 0) continue;
+		std::string text = line.ch == "system" ? line.text : ChannelPrefix(line) + Upper(line.fromName.empty() ? NameOf(line.fromId) : line.fromName) + " : " + line.text;
+		const std::string wrap = WordWrapString(text, w - 10, GameFont12, 1);
+		std::vector<std::string> parts;
+		size_t start = 0;
+		while (start <= wrap.size()) {
+			size_t end = wrap.find('\n', start);
+			if (end == std::string::npos) end = wrap.size();
+			parts.push_back(wrap.substr(start, end - start));
+			start = end + 1;
+		}
+		// Un message entier ou rien (sauf le plus recent, coupe par le haut s'il est plus long que le cadre).
+		if (!wrapped.empty() && wrapped.size() + parts.size() > static_cast<size_t>(lines)) break;
+		for (auto part = parts.rbegin(); part != parts.rend() && wrapped.size() < static_cast<size_t>(lines); ++part)
+			wrapped.emplace_back(*part, ChannelColor(line.ch));
+	}
+	int ly = y + 22 + (lines - static_cast<int>(wrapped.size())) * 12;
+	for (auto it = wrapped.rbegin(); it != wrapped.rend(); ++it) {
+		Line(out, it->first, { x + 5, ly }, w - 10, it->second);
+		ly += 12;
+	}
+	const int vy = y + 22 + lines * 12 + 2;
+	DrawHorizontalLine(out, { x + 4, vy }, w - 8, GoldDark);
+	Line(out, VoiceLine(), { x + 5, vy + 3 }, w - 10, UiFlags::ColorWhitegold);
+	if (quick) {
+		int qy = vy + 17;
+		Line(out, T("quick"), { x + 5, qy }, w - 10, UiFlags::ColorGold);
+		for (int i = 0; i < 6; i++) {
+			qy += 12;
+			const bool focus = U.row == i;
+			if (focus) Spinner(out, { x + 4, qy - 1 });
+			Line(out, T("q" + std::to_string(i)), { x + 20, qy }, w - 24, focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
+		}
+	}
+}
+
+// Bouton de la discussion (afficher / masquer) dans l'angle de la boite d'information.
+void DrawChatButton(const Surface &out)
+{
+	const Point panel = GetMainPanel().position;
+	const Rectangle rect { panel + Displacement { InfoBoxTopLeft.deltaX + InfoBoxSize.width - 26, InfoBoxTopLeft.deltaY + InfoBoxSize.height - 17 }, Size { 24, 15 } };
+	if (talkflag || rect.position.y + rect.size.height > out.h()) return;
+	Frame(out, rect, U.chatShown);
+	const std::string text = !U.chatShown && U.unread > 0 ? std::to_string(std::min(U.unread, 99)) : "...";
+	DrawString(out, text, Rectangle { rect.position + Displacement { 0, 2 }, Size { rect.size.width, 12 } },
+	    { .flags = (!U.chatShown && U.unread > 0 ? UiFlags::ColorRed : UiFlags::ColorGold) | UiFlags::AlignCenter });
+}
+
+// ---------------------------------------------------------------- dialogue a choix
+bool PartyVote()
+{
+	return U.party.present && U.party.size >= 2;
+}
+
+std::vector<const ChoiceOption *> DialogRows(const ChoiceDef &def)
+{
+	std::vector<const ChoiceOption *> rows;
+	for (const ChoiceOption &option : def.options) rows.push_back(&option);
+	return rows;
+}
+
+bool CanConfirm()
+{
+	if (!PartyVote()) return !U.soloPick.empty();
+	if (!U.vote.present || U.vote.id != U.dialogId || U.vote.state != "open" || !U.vote.youLeader) return false;
+	if (U.vote.answered * 2 < U.vote.of) return false;
+	for (const VoteOption &option : U.vote.options)
+		if (option.mine || option.key == U.vote.leading) return true;
+	return false;
+}
+
+void DrawDialog(const Surface &out)
+{
+	if (!U.dialog) return;
+	const ChoiceDef *def = FindChoice(U.dialogId);
+	if (def == nullptr) return;
+	const int x = 30, y = 20, w = 580;
+	const bool group = PartyVote();
+	const auto rows = DialogRows(*def);
+	const std::string quote = std::string("\xC2\xAB ") + (U.reply != nullptr ? U.reply->Get() : def->line.Get()) + " \xC2\xBB";
+	const std::string wrap = WordWrapString(quote, w - 60, GameFont12, 1);
+	const int quoteLines = static_cast<int>(std::count(wrap.begin(), wrap.end(), '\n')) + 1;
+	const int h = 14 + 14 + quoteLines * 13 + 10 + 14 + static_cast<int>(rows.size()) * 16 + 12 + 24;
+	Frame(out, Rectangle { { x, y }, { w, h } }, true);
+	int cy = y + 6;
+	// Nom du personnage entre deux filets.
+	const int nameWidth = GetLineWidth(def->speaker, GameFont12, 2) + 20;
+	DrawHorizontalLine(out, { x + w / 2 - nameWidth / 2 - 70, cy + 6 }, 66, GoldDark);
+	DrawHorizontalLine(out, { x + w / 2 + nameWidth / 2 + 4, cy + 6 }, 66, GoldDark);
+	DrawString(out, def->speaker, Rectangle { { x, cy }, { w, 12 } }, { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 2 });
+	cy += 16;
+	DrawString(out, wrap, Rectangle { { x + 30, cy }, { w - 60, quoteLines * 13 } }, { .flags = UiFlags::ColorWhite | UiFlags::AlignCenter, .spacing = 1, .lineHeight = 13 });
+	cy += quoteLines * 13 + 6;
+	DrawHorizontalLine(out, { x + 20, cy }, w - 40, GoldDark);
+	cy += 4;
+	Line(out, T(group ? "group_choice" : "own_choice"), { x, cy }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
+	cy += 16;
+	for (size_t i = 0; i < rows.size(); i++) {
+		const ChoiceOption &option = *rows[i];
+		const bool focus = static_cast<int>(i) == U.dialogRow;
+		bool chosen = false;
+		int votes = -1;
+		if (group && U.vote.present && U.vote.id == U.dialogId) {
+			for (const VoteOption &v : U.vote.options)
+				if (v.key == option.key) {
+					votes = v.votes;
+					chosen = v.mine;
+				}
+		} else if (!group) {
+			chosen = U.soloPick == option.key;
+		}
+		if (focus) Spinner(out, { x + 26, cy - 1 });
+		Line(out, option.text.Get(), { x + 44, cy }, w - 160, focus ? UiFlags::ColorWhite : chosen ? UiFlags::ColorWhitegold : UiFlags::ColorGold);
+		if (option.branch && votes > 0)
+			Line(out, votes == 1 ? T("vote1") : Tf("votes", votes), { x + w - 130, cy }, 100, UiFlags::ColorWhitegold | UiFlags::AlignRight);
+		else if (chosen && !group)
+			Line(out, "*", { x + w - 130, cy }, 100, UiFlags::ColorWhite | UiFlags::AlignRight);
+		cy += 16;
+	}
+	cy += 4;
+	DrawHorizontalLine(out, { x + 20, cy }, w - 40, GoldDark);
+	cy += 5;
+	if (group && U.vote.present) Line(out, Tf("answered", U.vote.answered, U.vote.of), { x + 20, cy + 3 }, 160, UiFlags::ColorGold);
+	const bool leader = !group || (U.vote.present ? U.vote.youLeader : U.party.youLeader);
+	const bool confirmFocus = U.dialogRow == static_cast<int>(rows.size());
+	if (leader) {
+		Button(out, Rectangle { { x + w / 2 - 95, cy }, { 190, 17 } }, T("confirm"), confirmFocus, CanConfirm());
+		if (!group) Line(out, T("you_confirm"), { x + w - 190, cy + 3 }, 170, UiFlags::ColorGold | UiFlags::AlignRight);
+	} else {
+		Line(out, T("leader_confirms"), { x + w / 2 - 120, cy + 3 }, 240, UiFlags::ColorWhitegold | UiFlags::AlignCenter);
+	}
+}
+
+// Compteurs discrets pendant un dialogue (CDC 7.1 : les panneaux sociaux se replient).
+void DrawCounters(const Surface &out)
+{
+	std::string text;
+	if (U.party.present) text += Tf("party", U.party.size, U.party.max);
+	if (!U.invites.empty()) text += (text.empty() ? "" : "   ") + Tf("invites_you", U.invites.front().fromName);
+	if (U.unread > 0) text += (text.empty() ? "" : "   ") + std::string("... ") + std::to_string(U.unread);
+	if (!text.empty()) Line(out, text, { 6, 4 }, out.w() - 12, UiFlags::ColorGold | UiFlags::Outlined);
+}
+
+// ---------------------------------------------------------------- actions
+void OpenMenu(const std::string &heroId, const std::string &name, int heroClass, int level, bool member)
+{
+	U.menu = true;
+	U.menuTarget = heroId;
+	U.menuName = name;
+	U.menuClass = heroClass;
+	U.menuLevel = level;
+	U.menuIsMember = member;
+	U.menuRow = 0;
+	U.targetGone = false;
+}
+
+void StartWhisper(const std::string &heroId, const std::string &name)
+{
+	U.privateTo = heroId;
+	U.privateName = name;
+	U.tab = Tab::Private;
+	U.chatShown = true;
+	U.social = false;
+	U.menu = false;
+	if (!talkflag) control_type_message();
+}
+
+void RunMenuItem(MenuItem item)
+{
+	if (!MenuEnabled(item)) return;
+	switch (item) {
+	case MenuItem::Invite:
+		PartyCommand("invite", Field("hero_id", U.menuTarget));
+		InitDiabloMsg(Tf("invite_sent", U.menuName));
+		U.menu = false;
+		break;
+	case MenuItem::Whisper:
+		StartWhisper(U.menuTarget, U.menuName);
+		break;
+	case MenuItem::Inspect:
+		PartyCommand("inspect", Field("hero_id", U.menuTarget));
+		U.inspect = {};
+		U.inspect.heroId = U.menuTarget;
+		U.inspect.name = U.menuName;
+		U.inspect.heroClass = U.menuClass;
+		U.inspect.level = U.menuLevel;
+		U.inspect.inParty = U.menuIsMember;
+		U.inspect.at = SDL_GetTicks();
+		U.menu = false;
+		break;
+	case MenuItem::Kick:
+		PartyCommand("kick", Field("hero_id", U.menuTarget));
+		U.menu = false;
+		break;
+	case MenuItem::Promote:
+		PartyCommand("promote", Field("hero_id", U.menuTarget));
+		U.menu = false;
+		break;
+	case MenuItem::Leave:
+		PartyCommand("leave");
+		U.menu = false;
+		break;
+	case MenuItem::Mute:
+		if (U.muted.count(U.menuTarget) != 0) {
+			U.muted.erase(U.menuTarget);
+			ChatCommand("unmute", Field("hero_id", U.menuTarget));
+		} else {
+			U.muted.insert(U.menuTarget);
+			ChatCommand("mute", Field("hero_id", U.menuTarget));
+		}
+		U.menu = false;
+		break;
+	case MenuItem::Report:
+		for (auto it = U.chat.rbegin(); it != U.chat.rend(); ++it)
+			if (it->fromId == U.menuTarget && !it->local) {
+				ChatCommand("report", Field("id", it->id) + "," + Field("reason", "other"));
+				break;
+			}
+		U.menu = false;
+		break;
+	case MenuItem::Close:
+		U.menu = false;
+		break;
+	}
+}
+
+void AnswerInvite(bool accept)
+{
+	if (U.invites.empty()) return;
+	const Invite invite = U.invites.front();
+	PartyCommand(accept ? "accept" : "decline", Field("id", invite.id));
+	U.declined.insert(invite.id);
+	U.invites.erase(U.invites.begin());
+	U.row = 0;
+}
+
+void SendSay(const std::string &ch, const std::string &text, const std::string &to)
+{
+	if (text.empty()) return;
+	std::string extra = Field("ch", ch) + "," + Field("text", text);
+	if (ch == "private") extra += "," + Field("to", to);
+	ChatCommand("say", extra);
+	ChatLine echo;
+	echo.id = "echo_" + std::to_string(U.chatCmds.seq);
+	echo.ch = ch;
+	echo.fromName = MyPlayer != nullptr ? party::SanitizeName(MyPlayer->_pName) : std::string();
+	echo.toId = to;
+	if (!to.empty()) NameOf(to); // retenu tant que le heros est encore la
+	echo.text = text;
+	echo.ts = EpochMs();
+	echo.mine = true;
+	echo.local = true;
+	echo.shownAt = SDL_GetTicks();
+	U.chat.push_back(std::move(echo));
+	if (U.chat.size() > MaxChat) U.chat.erase(U.chat.begin());
+}
+
+std::string CurrentChannel()
+{
+	switch (U.tab) {
+	case Tab::Party: return "party";
+	case Tab::Private: return "private";
+	default: return "zone";
+	}
+}
+
+void SendToCurrent(const std::string &text)
+{
+	const std::string ch = CurrentChannel();
+	if (ch == "private" && U.privateTo.empty()) {
+		AddSystemLine(T("talk_noone"));
+		return;
+	}
+	if (ch == "party" && !U.party.present) {
+		AddSystemLine(T("not_in_party"));
+		return;
+	}
+	SendSay(ch, text, ch == "private" ? U.privateTo : std::string());
+}
+
+void CycleTab(int step)
+{
+	const int next = (static_cast<int>(U.tab) + step + 4) % 4;
+	U.tab = static_cast<Tab>(next);
+}
+
+void CloseDialog()
+{
+	if (U.dialog && PartyVote() && U.vote.present && U.vote.id == U.dialogId && U.vote.state == "open") U.laterVote = U.dialogId;
+	U.dialog = false;
+	U.reply = nullptr;
+	U.soloPick.clear();
+}
+
+void DialogSelect()
+{
+	const ChoiceDef *def = FindChoice(U.dialogId);
+	if (def == nullptr) {
+		U.dialog = false;
+		return;
+	}
+	const auto rows = DialogRows(*def);
+	if (U.dialogRow == static_cast<int>(rows.size())) {
+		// CONFIRMER LE CHOIX.
+		if (!CanConfirm()) return;
+		if (!PartyVote()) {
+			const std::string option = U.soloPick;
+			U.dialog = false;
+			U.soloPick.clear();
+			InitDiabloMsg(T("choice_done"));
+			RetroCoreLogInfo("Haven UI: choice " + U.dialogId + " = " + option + " (solo).");
+			if (U.onChoice) U.onChoice(U.dialogId, option);
+			return;
+		}
+		std::string option;
+		for (const VoteOption &v : U.vote.options)
+			if (v.mine) option = v.key;
+		if (!U.vote.leading.empty()) option = U.vote.leading;
+		for (const VoteOption &v : U.vote.options)
+			if (U.vote.leading.empty() && v.mine) option = v.key;
+		if (option.empty()) return;
+		VoteCommand("confirm", Field("id", U.dialogId) + "," + Field("option", option));
+		return;
+	}
+	const ChoiceOption &option = *rows[U.dialogRow];
+	if (!option.branch) {
+		if (option.reply != nullptr) {
+			U.reply = option.reply;
+			return;
+		}
+		CloseDialog(); // « Je reviens » : ni refus, ni abstention.
+		return;
+	}
+	U.reply = nullptr;
+	if (!PartyVote()) {
+		U.soloPick = option.key;
+		U.dialogRow = static_cast<int>(rows.size()); // la confirmation est une action separee
+		return;
+	}
+	VoteCommand("answer", Field("id", U.dialogId) + "," + Field("option", option.key));
+}
+
+void SocialEnter()
+{
+	switch (U.section) {
+	case Section::Invite: AnswerInvite(U.row == 0); break;
+	case Section::Exped:
+		if (U.party.youLeader) {
+			if (U.row == 0) {
+				if (U.expedition.canConfirm) PartyCommand("launch");
+				else AddSystemLine(T("not_ready"));
+			} else {
+				PartyCommand("unchoose");
+			}
+		} else {
+			PartyCommand("answer", Field("answer", U.row == 0 ? "yes" : "no"));
+		}
+		break;
+	case Section::Group: {
+		if (U.row < 0 || U.row >= static_cast<int>(U.party.members.size())) break;
+		const Member &member = U.party.members[U.row];
+		OpenMenu(member.heroId, member.name, member.heroClass, member.level, true);
+		break;
+	}
+	case Section::Near: {
+		const auto nearby = NearList();
+		if (U.row < 0 || U.row >= static_cast<int>(nearby.size())) break;
+		const RetroHavenGhostView &ghost = nearby[U.row];
+		OpenMenu(ghost.id, ghost.name, ghost.heroClass, ghost.level, IsMember(ghost.id) || ghost.inGroup);
+		break;
+	}
+	case Section::Chat:
+		if (U.row >= 0 && U.row < 6) SendToCurrent(T("q" + std::to_string(U.row)));
+		break;
+	}
+}
+
+int SectionRows(Section section)
+{
+	switch (section) {
+	case Section::Invite: return 2;
+	case Section::Exped: return 2;
+	case Section::Group: return static_cast<int>(U.party.members.size());
+	case Section::Near: return static_cast<int>(NearList().size());
+	case Section::Chat: return 6;
+	}
+	return 0;
+}
+
+void MoveSection(int step)
+{
+	const std::vector<Section> sections = Sections();
+	auto it = std::find(sections.begin(), sections.end(), U.section);
+	int index = it == sections.end() ? 0 : static_cast<int>(it - sections.begin());
+	index = (index + step + static_cast<int>(sections.size())) % static_cast<int>(sections.size());
+	U.section = sections[index];
+	U.row = 0;
+	U.menu = false;
+}
+
+void OpenSocial()
+{
+	U.social = true;
+	U.menu = false;
+	U.row = 0;
+	const std::vector<Section> sections = Sections();
+	U.section = sections.front(); // l'invitation recue d'abord, sinon l'expedition, le groupe, les proches
+	if (U.section == Section::Chat || U.section == Section::Near) U.section = U.party.present ? Section::Group : Section::Near;
+}
+
+void ToggleSocial()
+{
+	// Un vote du groupe referme par « Je reviens » se rouvre d'abord.
+	if (!U.social && U.vote.present && U.vote.state == "open" && FindChoice(U.vote.id) != nullptr && !U.dialog) {
+		U.laterVote.clear();
+		U.dialog = true;
+		U.dialogId = U.vote.id;
+		U.dialogRow = 0;
+		return;
+	}
+	if (U.social) {
+		U.social = false;
+		U.menu = false;
+	} else {
+		OpenSocial();
+	}
+}
+
+// Une direction ou une validation dans le mode social, le dialogue ou le menu.
+enum class Nav { Up, Down, Left, Right, Ok, Back, PrevTab, NextTab };
+
+bool Navigate(Nav nav)
+{
+	if (U.dialog) {
+		const ChoiceDef *def = FindChoice(U.dialogId);
+		// La ligne CONFIRMER n'existe que pour celui qui confirme (le chef, ou le joueur seul).
+		const bool confirms = !PartyVote() || (U.vote.present ? U.vote.youLeader : U.party.youLeader);
+		const int rows = def != nullptr ? static_cast<int>(def->options.size()) + (confirms ? 1 : 0) : 1;
+		switch (nav) {
+		case Nav::Up: U.dialogRow = (U.dialogRow + rows - 1) % rows; break;
+		case Nav::Down: U.dialogRow = (U.dialogRow + 1) % rows; break;
+		case Nav::Ok: DialogSelect(); break;
+		case Nav::Back:
+			if (U.reply != nullptr) U.reply = nullptr;
+			else CloseDialog();
+			break;
+		default: break;
+		}
+		return true;
+	}
+	if (!U.social) return false;
+	if (U.menu) {
+		const auto items = MenuItems();
+		const int rows = static_cast<int>(items.size());
+		switch (nav) {
+		case Nav::Up: U.menuRow = (U.menuRow + rows - 1) % rows; break;
+		case Nav::Down: U.menuRow = (U.menuRow + 1) % rows; break;
+		case Nav::Ok: RunMenuItem(items[U.menuRow]); break;
+		case Nav::Back:
+		case Nav::Left: U.menu = false; break;
+		default: break;
+		}
+		return true;
+	}
+	const int rows = std::max(1, SectionRows(U.section));
+	const bool across = U.section == Section::Invite || U.section == Section::Exped;
+	switch (nav) {
+	case Nav::Up:
+		if (across) MoveSection(-1);
+		else if (U.row == 0) MoveSection(-1);
+		else U.row--;
+		break;
+	case Nav::Down:
+		if (across) MoveSection(1);
+		else if (U.row >= rows - 1) MoveSection(1);
+		else U.row++;
+		break;
+	case Nav::Left:
+		if (across) U.row = 0;
+		else MoveSection(-1);
+		break;
+	case Nav::Right:
+		if (across) U.row = 1;
+		else MoveSection(1);
+		break;
+	case Nav::Ok: SocialEnter(); break;
+	case Nav::Back:
+		U.social = false;
+		break;
+	case Nav::PrevTab: CycleTab(-1); break;
+	case Nav::NextTab: CycleTab(1); break;
+	}
+	U.row = std::clamp(U.row, 0, std::max(0, SectionRows(U.section) - 1));
+	return true;
+}
+
+// ---------------------------------------------------------------- journal et marqueurs
+// Etat du heros lu dans player.ini (pose par l'API a l'entree) et dans les cles
+// posees pendant la session (RetroHavenSetState) : relu une fois par seconde.
+struct HeroFacts {
+	uint32_t readAt = 0;
+	bool ok = false;
+	bool tremainDead = false, lazarusDead = false, fleshdoomDead = false, shadowfang = false, lightforge = false;
+	std::string said;
+	int depth = 0;
+	bool Said(char k) const { return said.find(k) != std::string::npos; }
+};
+HeroFacts Facts;
+
+void ReadFacts()
+{
+	const uint32_t now = SDL_GetTicks();
+	if (Facts.ok && now - Facts.readAt < 1000) return;
+	Facts.readAt = now;
+	Facts.ok = true;
+	Facts.tremainDead = RetroHavenStateValue("tremain") == "mort";
+	Facts.lazarusDead = RetroHavenStateValue("lazarus") == "tue";
+	Facts.fleshdoomDead = RetroHavenStateValue("fleshdoom") == "tue";
+	Facts.shadowfang = RetroHavenStateValue("shadowfang") == "porte";
+	Facts.lightforge = RetroHavenStateValue("lightforge") == "donnee";
+	Facts.said = RetroHavenStateValue("tremain.dites");
+	Facts.depth = std::atoi(RetroHavenStateValue("profondeur").c_str());
+}
+
+struct JournalEntry {
+	std::string title;
+	std::string objective;
+	bool done = false;
+	int native = -1; // quete du jeu (indice de Quests)
+};
+
+std::vector<JournalEntry> JournalEntries()
+{
+	ReadFacts();
+	std::vector<JournalEntry> entries;
+	// Tremain (lot 10) : memes conditions que RetroFolkQuestLines / RetroFolkQuest (retro_village.cpp).
+	if (Facts.Said('1')) {
+		JournalEntry e { T("q_lazarus"), T("q_lazarus_go"), false };
+		if (Facts.lazarusDead) e.objective = T("q_lazarus_back");
+		if (Facts.lightforge || (Facts.lazarusDead && Facts.tremainDead)) {
+			e.objective = T("q_lazarus_done");
+			e.done = true;
+		}
+		entries.push_back(e);
+	}
+	if (Facts.Said('5')) {
+		JournalEntry e { T("q_fleshdoom"), T("q_fleshdoom_go"), false };
+		if (Facts.fleshdoomDead || Facts.shadowfang) e.objective = T("q_fleshdoom_back");
+		if (Facts.tremainDead) {
+			e.objective = T("q_fleshdoom_done");
+			e.done = true;
+		}
+		entries.push_back(e);
+	}
+	// Les quetes du jeu restent dans le journal, comme sans le havre.
+	for (int i = 0; i < MAXQUESTS; i++) {
+		const Quest &quest = Quests[i];
+		if (quest._qactive == QUEST_ACTIVE && quest._qlog) entries.push_back({ std::string(_(QuestsData[quest._qidx]._qlstr)), {}, false, i });
+		else if (quest._qactive == QUEST_DONE || quest._qactive == QUEST_HIVE_DONE) entries.push_back({ std::string(_(QuestsData[quest._qidx]._qlstr)), {}, true, i });
+	}
+	std::stable_partition(entries.begin(), entries.end(), [](const JournalEntry &e) { return !e.done; });
+	return entries;
+}
+
+int JournalSelected = 0;
+
+// Marqueur au-dessus d'un habitant : '!' une quete a prendre, '?' une quete a rendre (style WoW).
+char MarkerFor(const std::string &folk)
+{
+	ReadFacts();
+	if (folk == "tremain" && !Facts.tremainDead) {
+		if ((Facts.Said('1') && Facts.lazarusDead && !Facts.lightforge) || (Facts.Said('5') && Facts.shadowfang)) return '?';
+		if ((Facts.depth >= 9 && !Facts.Said('1') && !Facts.lightforge) || (Facts.Said('1') && Facts.depth >= 11 && !Facts.Said('5'))) return '!';
+	}
+	return '\0';
+}
+
+struct Marker {
+	Point at;
+	char mark;
+};
+std::vector<Marker> Markers;
+
+void DrawMarkers(const Surface &out)
+{
+	for (const Marker &marker : Markers) {
+		Point at = marker.at;
+		if (*sgOptions.Graphics.zoom) at = { at.x * 2, at.y * 2 };
+		if (at.y < 2 || at.y > out.h() - 24 || at.x < 10 || at.x > out.w() - 10) continue;
+		const std::string text(1, marker.mark);
+		DrawString(out, text, Rectangle { at + Displacement { -20, 0 }, Size { 40, 24 } },
+		    { .flags = UiFlags::FontSize24 | UiFlags::ColorGold | UiFlags::AlignCenter | UiFlags::Outlined });
+	}
+	Markers.clear();
+}
+
+void Start()
+{
+	U = UiState {};
+	U.started = true;
+	U.root = RetroHavenFolder();
+	// Le compteur des commandes repart de 1 : les anciennes ne doivent pas etre relues.
+	for (const char *stale : { "party_cmd.json", "vote_cmd.json", "chat_out.json" }) {
+		std::error_code error;
+		std::filesystem::remove(U.root / stale, error);
+	}
+	if (const char *test = std::getenv("NELFEPLAY_HAVRE_UI_ESSAI"); test != nullptr && FindChoice(test) != nullptr) {
+		U.dialog = true;
+		U.dialogId = test;
+	}
+	RetroCoreLogInfo("Haven UI: ready.");
+}
+
+// Une boutique, un texte de quete ou le menu du jeu sont ouverts : le havre ne prend pas la main.
+bool NativeScreenOpen()
+{
+	return stextflag != TalkID::None || qtextflag || gmenu_is_active();
+}
+
+} // namespace
+
+// ---------------------------------------------------------------- points d'appel
+bool RetroHavenUiChatAvailable()
+{
+	return RetroHavenActive();
+}
+
+void RetroHavenUiUpdate()
+{
+	if (!RetroHavenActive() || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
+	if (!U.started) Start();
+	const uint32_t now = SDL_GetTicks();
+	if (now - U.lastPoll < PollMs) return;
+	U.lastPoll = now;
+	ReadParty();
+	ReadVote();
+	ReadChat();
+	ReadInspect();
+	// L'invitation expiree est declinee par la borne qui l'a recue (contrat 5.7).
+	const int64_t epoch = EpochMs();
+	for (auto it = U.invites.begin(); it != U.invites.end();) {
+		if (it->expiresMs > 0 && epoch > it->expiresMs) {
+			PartyCommand("decline", Field("id", it->id));
+			U.declined.insert(it->id);
+			it = U.invites.erase(it);
+		} else {
+			++it;
+		}
+	}
+	if (U.section == Section::Invite && U.invites.empty() && U.social) U.section = U.party.present ? Section::Group : Section::Near;
+	if (U.section == Section::Exped && U.expedition.state != "proposed" && U.social) U.section = U.party.present ? Section::Group : Section::Near;
+	if (U.menu && !U.menuIsMember) {
+		const auto here = RetroHavenGhostsHere();
+		U.targetGone = std::none_of(here.begin(), here.end(), [](const RetroHavenGhostView &g) { return g.id == U.menuTarget; });
+	}
+	if (U.chatShown || talkflag) U.unread = 0;
+}
+
+void RetroHavenUiDraw(const Surface &out)
+{
+	if (!RetroHavenActive() || !U.started || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
+	const Surface view = out.subregionY(0, std::min(out.h(), GetMainPanel().position.y));
+	if (NativeScreenOpen() && !U.dialog) return;
+	DrawMarkers(view);
+	if (U.dialog) {
+		DrawCounters(view);
+		DrawDialog(view);
+		DrawChatButton(out);
+		return;
+	}
+	// Panneaux natifs a gauche (personnage, quetes) ou a droite (inventaire, sorts) : on s'efface de ce cote.
+	const bool leftBusy = chrflag || QuestLogIsOpen || IsStashOpen;
+	const bool rightBusy = invflag || sbookflag;
+	if (!leftBusy) {
+		int bottom = DrawGroup(view);
+		DrawExpeditionPrompt(view, bottom);
+		if (U.menu && U.section == Section::Group) DrawMenu(view, 6 + 18 + std::max(0, U.row) * 26);
+	}
+	if (!rightBusy) {
+		const auto nearby = NearList();
+		int bottom = DrawNear(view, nearby);
+		if (U.menu && U.section != Section::Group) DrawMenu(view, 6 + 18 + std::max(0, U.row) * 26);
+		bottom = DrawInvite(view, bottom);
+		DrawInspect(view, bottom);
+	}
+	if (!leftBusy) {
+		DrawChat(view);
+		if (U.vote.present && U.vote.state == "open" && FindChoice(U.vote.id) != nullptr && !U.social)
+			Line(view, T("vote_running"), { 6, view.h() - 16 }, 300, UiFlags::ColorGold | UiFlags::Outlined);
+	}
+	DrawChatButton(out);
+}
+
+bool RetroHavenUiModal()
+{
+	return RetroHavenActive() && (U.social || U.dialog);
+}
+
+bool RetroHavenUiPadButton(ControllerButton button, bool up)
+{
+	if (!RetroHavenActive() || !U.started) return false;
+	const int id = static_cast<int>(button);
+	if (up) {
+		if (U.heldButtons.erase(id) != 0) return true;
+		return false;
+	}
+	const ControllerButton b = TranslateTo(GamepadType, button);
+	auto consume = [&]() {
+		U.heldButtons.insert(id);
+		return true;
+	};
+	if (NativeScreenOpen() && !U.dialog) return false;
+	// START tenu (navigateur natif) : Y = mode social, B = discussion repliee ou depliee.
+	if (PadMenuNavigatorActive) {
+		if (b == ControllerButton_BUTTON_Y) {
+			ToggleSocial();
+			return consume();
+		}
+		if (b == ControllerButton_BUTTON_B) {
+			U.chatShown = !U.chatShown;
+			return consume();
+		}
+		return false;
+	}
+	// Saisie ouverte : L / R changent de canal, B replie, A envoie.
+	if (talkflag) {
+		switch (b) {
+		case ControllerButton_BUTTON_LEFTSHOULDER: CycleTab(-1); return consume();
+		case ControllerButton_BUTTON_RIGHTSHOULDER: CycleTab(1); return consume();
+		case ControllerButton_BUTTON_B: control_reset_talk(); return consume();
+		case ControllerButton_BUTTON_A: control_presskeys(SDLK_RETURN); return consume();
+		default: return false;
+		}
+	}
+	if (!U.social && !U.dialog) return false;
+	if (b == ControllerButton_BUTTON_START || b == ControllerButton_BUTTON_BACK) return false; // navigateur natif (START + Y referme)
+	Nav nav;
+	switch (b) {
+	case ControllerButton_BUTTON_DPAD_UP: nav = Nav::Up; break;
+	case ControllerButton_BUTTON_DPAD_DOWN: nav = Nav::Down; break;
+	case ControllerButton_BUTTON_DPAD_LEFT: nav = Nav::Left; break;
+	case ControllerButton_BUTTON_DPAD_RIGHT: nav = Nav::Right; break;
+	case ControllerButton_BUTTON_A: nav = Nav::Ok; break;
+	case ControllerButton_BUTTON_B: nav = Nav::Back; break;
+	case ControllerButton_BUTTON_LEFTSHOULDER: nav = Nav::PrevTab; break;
+	case ControllerButton_BUTTON_RIGHTSHOULDER: nav = Nav::NextTab; break;
+	default: return consume(); // tout le reste est muet pendant le mode social
+	}
+	Navigate(nav);
+	return consume();
+}
+
+bool RetroHavenUiPressKey(SDL_Keycode key)
+{
+	if (!RetroHavenActive() || !U.started) return false;
+	if (talkflag) {
+		if (key == SDLK_TAB) {
+			CycleTab(1);
+			return true;
+		}
+		return false;
+	}
+	if (!U.social && !U.dialog) {
+		if (key == SDLK_o && !NativeScreenOpen()) {
+			ToggleSocial();
+			return true;
+		}
+		return false;
+	}
+	switch (key) {
+	case SDLK_UP: Navigate(Nav::Up); return true;
+	case SDLK_DOWN: Navigate(Nav::Down); return true;
+	case SDLK_LEFT: Navigate(Nav::Left); return true;
+	case SDLK_RIGHT: Navigate(Nav::Right); return true;
+	case SDLK_RETURN:
+	case SDLK_KP_ENTER: Navigate(Nav::Ok); return true;
+	case SDLK_ESCAPE: Navigate(Nav::Back); return true;
+	case SDLK_TAB: Navigate(Nav::NextTab); return true;
+	case SDLK_o:
+		if (!U.dialog) ToggleSocial();
+		return true;
+	default: return U.dialog; // le dialogue garde les touches
+	}
+}
+
+bool RetroHavenUiSendTyped(const char *typed)
+{
+	if (!RetroHavenActive()) return false;
+	std::string text = typed != nullptr ? typed : "";
+	if (text.empty()) return true;
+	// Alias facon WoW : /z zone, /g ou /p groupe, /w Nom message, /r reponse.
+	auto word = [&](size_t from) {
+		const size_t end = text.find(' ', from);
+		return end == std::string::npos ? text.substr(from) : text.substr(from, end - from);
+	};
+	if (text[0] == '/') {
+		const std::string cmd = word(1);
+		const size_t rest = std::min(text.size(), cmd.size() + 2);
+		const std::string body = text.substr(rest);
+		if (cmd == "z" || cmd == "zone" || cmd == "s") {
+			SendSay("zone", body, {});
+			return true;
+		}
+		if (cmd == "g" || cmd == "p" || cmd == "party" || cmd == "groupe") {
+			if (!U.party.present) AddSystemLine(T("not_in_party"));
+			else SendSay("party", body, {});
+			return true;
+		}
+		if (cmd == "r") {
+			if (U.lastWhisperFrom.empty()) AddSystemLine(T("talk_noone"));
+			else SendSay("private", body, U.lastWhisperFrom);
+			return true;
+		}
+		if (cmd == "w" || cmd == "whisper" || cmd == "chuchoter") {
+			const std::string name = word(rest);
+			const std::string message = rest + name.size() + 1 <= text.size() ? text.substr(std::min(text.size(), rest + name.size() + 1)) : std::string();
+			std::string target;
+			for (const RetroHavenGhostView &ghost : RetroHavenGhostsHere())
+				if (Upper(ghost.name) == Upper(name)) target = ghost.id;
+			for (const Member &member : U.party.members)
+				if (Upper(member.name) == Upper(name)) target = member.heroId;
+			if (target.empty()) {
+				AddSystemLine(T("unknown_target"));
+				return true;
+			}
+			U.privateTo = target;
+			U.privateName = name;
+			SendSay("private", message, target);
+			return true;
+		}
+	}
+	SendToCurrent(text);
+	return true;
+}
+
+bool RetroHavenUiDrawTalk(const Surface &out)
+{
+	if (!RetroHavenActive()) return false;
+	static OptionalOwnedClxSpriteList buttons;
+	static bool loaded = false;
+	if (!loaded) {
+		loaded = true;
+		buttons = LoadOptionalClx("data\\talkbutton.clx");
+	}
+	const Point panel = GetMainPanel().position;
+	// Aide de la saisie sous le texte tape.
+	Line(out, T("talk_hint"), { panel.x + 200, panel.y + 40 }, 250, UiFlags::ColorGold);
+	// Les trois boutons natifs « voice » deviennent les canaux ZONE, GROUPE, PRIVE.
+	static constexpr const char *Keys[] = { "tab_zone", "tab_party", "tab_private" };
+	const std::string ch = CurrentChannel();
+	const int selected = ch == "party" ? 1 : ch == "private" ? 2 : 0;
+	const std::string place = RetroHavenPlaceId();
+	const std::string infos[] = {
+		Tf("talk_zone", Upper(place == "town" ? std::string("Tristram") : place), static_cast<int>(NearList().size()) + 1),
+		U.party.present ? Tf("talk_party", U.party.size, U.party.max) : T("talk_noparty"),
+		U.privateTo.empty() ? T("talk_noone") : Tf("talk_to", U.privateName),
+	};
+	for (int i = 0; i < 3; i++) {
+		const Point at = panel + Displacement { 172, 84 + 18 * i };
+		const Rectangle rect { at + Displacement { 0, -15 }, Size { 61, 16 } };
+		if (buttons && ClxSpriteList(*buttons).numSprites() > 0) {
+			const ClxSprite sprite = ClxSpriteList(*buttons)[std::min<uint32_t>(i == selected ? 1 : 0, ClxSpriteList(*buttons).numSprites() - 1)];
+			RenderClxSprite(out, sprite, at + Displacement { 4, -15 });
+		} else {
+			Frame(out, rect, i == selected);
+		}
+		DrawString(out, T(Keys[i]), Rectangle { at + Displacement { 4, -12 }, Size { 57, 12 } },
+		    { .flags = (i == selected ? UiFlags::ColorButtonpushed : UiFlags::ColorButtonface) | UiFlags::AlignCenter | UiFlags::KerningFitSpacing, .spacing = 1 });
+		DrawString(out, infos[i], Rectangle { panel + Displacement { 246, 70 + 18 * i }, Size { 204, 12 } },
+		    { .flags = (i == selected ? UiFlags::ColorWhite : UiFlags::ColorWhitegold) | UiFlags::KerningFitSpacing, .spacing = 1 });
+	}
+	return true;
+}
+
+bool RetroHavenUiPortal(int firstLevel)
+{
+	if (!RetroHavenActive() || !U.started || !U.party.present) return false;
+	const int required = firstLevel <= 1 ? 1 : firstLevel <= 5 ? 8 : firstLevel <= 9 ? 13 : 17;
+	return RetroHavenUiProposeDoor("portal_" + std::to_string(firstLevel <= 1 ? 1 : firstLevel), required);
+}
+
+bool RetroHavenUiProposeDoor(const std::string &door, int requiredLevel)
+{
+	if (!RetroHavenActive() || !U.started || !U.party.present) return false;
+	static uint32_t lastAt = 0;
+	static std::string lastDoor;
+	const uint32_t now = SDL_GetTicks();
+	if (!U.party.youLeader) {
+		if (now - lastAt > 2000) InitDiabloMsg(T("leader_door"));
+		lastAt = now;
+		return true;
+	}
+	if (lastDoor != door || now - lastAt > 2000) {
+		if (U.expedition.state != "proposed" || U.expedition.door != door) {
+			PartyCommand("choose", Field("door", door) + ",\"required_level\":" + std::to_string(requiredLevel));
+			InitDiabloMsg(T("door_proposed"));
+		}
+	}
+	lastDoor = door;
+	lastAt = now;
+	return true;
+}
+
+void RetroHavenUiOpenChoice(const std::string &id)
+{
+	const ChoiceDef *def = FindChoice(id);
+	if (!RetroHavenActive() || !U.started || def == nullptr) return;
+	if (PartyVote()) {
+		if (!U.party.youLeader) {
+			if (U.vote.present && U.vote.id == id && U.vote.state == "open") {
+				U.dialog = true;
+				U.dialogId = id;
+				U.dialogRow = 0;
+				U.laterVote.clear();
+			} else {
+				InitDiabloMsg(T("leader_speaks"));
+			}
+			return;
+		}
+		if (!U.vote.present || U.vote.id != id || U.vote.state != "open") {
+			std::string options = "\"options\":[";
+			bool first = true;
+			for (const ChoiceOption &option : def->options) {
+				if (!option.branch) continue;
+				if (!first) options += ',';
+				options += party::JsonText(option.key);
+				first = false;
+			}
+			options += "]";
+			VoteCommand("open", Field("id", id) + "," + Field("quest", def->quest) + "," + options);
+		}
+	}
+	U.dialog = true;
+	U.dialogId = id;
+	U.dialogRow = 0;
+	U.reply = nullptr;
+	U.soloPick.clear();
+	U.laterVote.clear();
+	U.social = false;
+	U.menu = false;
+}
+
+void RetroHavenUiOnChoice(std::function<void(const std::string &id, const std::string &option)> callback)
+{
+	U.onChoice = std::move(callback);
+}
+
+// ---------------------------------------------------------------- journal (bouton QUETES natif)
+void RetroHavenUiFolkDrawn(const std::string &id, Point head)
+{
+	if (!RetroHavenActive()) return;
+	const char mark = MarkerFor(id);
+	if (mark != '\0' && Markers.size() < 16) Markers.push_back({ head + Displacement { 0, -26 }, mark });
+}
+
+void RetroHavenUiQuestlogStart()
+{
+	JournalSelected = 0;
+}
+
+bool RetroHavenUiDrawQuestLog(const Surface &out)
+{
+	if (!RetroHavenActive()) return false;
+	const std::vector<JournalEntry> entries = JournalEntries();
+	const int active = static_cast<int>(std::count_if(entries.begin(), entries.end(), [](const JournalEntry &e) { return !e.done; }));
+	if (active == 0) JournalSelected = -1;
+	else JournalSelected = std::clamp(JournalSelected, 0, active - 1);
+	constexpr int X = 32, Top = 26, Height = 300, Width = 257;
+	if (entries.empty()) {
+		DrawString(out, T("q_none"), { GetPanelPosition(UiPanels::Quest, { X, Top + Height / 2 - 6 }), { Width, 0 } },
+		    { .flags = UiFlags::ColorWhitegold | UiFlags::AlignCenter });
+		return true;
+	}
+	const int count = static_cast<int>(entries.size());
+	// Quetes en cours (titre, puis objectif courant en dessous), puis quetes finies sous un titre.
+	// Objectif sur quatre lignes au plus, dans la largeur du panneau.
+	std::vector<std::string> wraps(entries.size());
+	int objectives = 0;
+	for (size_t i = 0; i < entries.size(); i++) {
+		if (entries[i].done || entries[i].objective.empty()) continue;
+		wraps[i] = WordWrapString(entries[i].objective, Width - 16, GameFont12, 1);
+		int n = 0;
+		size_t pos = 0;
+		for (; n < 4; n++) {
+			pos = wraps[i].find('\n', pos);
+			if (pos == std::string::npos) break;
+			if (n == 3) wraps[i].resize(pos);
+			pos++;
+		}
+		objectives += std::min(n + 1, 4);
+	}
+	const bool doneHeader = active < count;
+	const int gap = doneHeader ? 22 : 0;
+	const int spacing = std::clamp((Height - gap - objectives * 13) / std::max(count, 1), 14, 24);
+	int y = Top + std::max(0, (Height - (count * spacing + objectives * 13 + gap)) / 2);
+	for (int i = 0; i < count; i++) {
+		if (i == active && doneHeader) {
+			y += 6;
+			DrawString(out, T("q_done_header"), { GetPanelPosition(UiPanels::Quest, { X, y }), { Width, 0 } },
+			    { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 2 });
+			y += gap - 6;
+		}
+		const std::string title = Fit(entries[i].title, Width - 50);
+		const int width = GetLineWidth(title);
+		const int x = X + std::max((Width - width) / 2, 0);
+		const bool marked = i == JournalSelected;
+		if (marked && pSPentSpn2Cels) ClxDraw(out, GetPanelPosition(UiPanels::Quest, { x - 20, y + 13 }), (*pSPentSpn2Cels)[PentSpn2Spin()]);
+		DrawString(out, title, { GetPanelPosition(UiPanels::Quest, { x, y }), { Width, 0 } },
+		    { .flags = entries[i].done ? UiFlags::ColorWhitegold : UiFlags::ColorWhite });
+		if (marked && pSPentSpn2Cels) ClxDraw(out, GetPanelPosition(UiPanels::Quest, { x + width + 7, y + 13 }), (*pSPentSpn2Cels)[PentSpn2Spin()]);
+		if (!wraps[i].empty()) {
+			y += 14;
+			const int n = static_cast<int>(std::count(wraps[i].begin(), wraps[i].end(), '\n')) + 1;
+			DrawString(out, wraps[i], { GetPanelPosition(UiPanels::Quest, { X + 8, y }), { Width - 16, n * 13 } },
+			    { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 1, .lineHeight = 13 });
+			y += (n - 1) * 13;
+		}
+		y += spacing;
+	}
+	return true;
+}
+
+bool RetroHavenUiQuestlogMove(int step)
+{
+	if (!RetroHavenActive()) return false;
+	const std::vector<JournalEntry> entries = JournalEntries();
+	const int active = static_cast<int>(std::count_if(entries.begin(), entries.end(), [](const JournalEntry &e) { return !e.done; }));
+	if (active == 0) {
+		JournalSelected = -1;
+		return true;
+	}
+	JournalSelected = (std::max(JournalSelected, 0) + step + active) % active;
+	PlaySFX(SfxID::MenuMove);
+	return true;
+}
+
+bool RetroHavenUiQuestlogEnter()
+{
+	if (!RetroHavenActive()) return false;
+	PlaySFX(SfxID::MenuSelect);
+	const std::vector<JournalEntry> entries = JournalEntries();
+	if (JournalSelected >= 0 && JournalSelected < static_cast<int>(entries.size()) && !entries[JournalSelected].done) {
+		const JournalEntry &entry = entries[JournalSelected];
+		if (entry.native >= 0) InitQTextMsg(Quests[entry.native]._qmsg);
+		else InitQTextLine(entry.title + "\n\n" + entry.objective, SfxID::None);
+	}
+	QuestLogIsOpen = false;
+	return true;
+}
+
+} // namespace devilution

@@ -74,9 +74,35 @@ private:
 			case 'f': out.push_back('\f'); break;
 			case 'u': {
 				if (i_ + 4 > s_.size()) return false;
-				const unsigned code = static_cast<unsigned>(std::strtoul(s_.substr(i_, 4).c_str(), nullptr, 16));
+				unsigned code = static_cast<unsigned>(std::strtoul(s_.substr(i_, 4).c_str(), nullptr, 16));
 				i_ += 4;
-				out.push_back(code < 0x80 ? static_cast<char>(code) : '?');
+				// NelfePlay (10/12) : UTF-8 complet (l'API C# echappe les accents en é, paires de substitution comprises).
+				if (code >= 0xD800 && code <= 0xDBFF && i_ + 6 <= s_.size() && s_[i_] == '\\' && s_[i_ + 1] == 'u') {
+					const unsigned low = static_cast<unsigned>(std::strtoul(s_.substr(i_ + 2, 4).c_str(), nullptr, 16));
+					if (low >= 0xDC00 && low <= 0xDFFF) {
+						code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+						i_ += 6;
+					}
+				}
+				if (code < 0x80) {
+					out.push_back(static_cast<char>(code));
+				} else if (code < 0x800) {
+					out.push_back(static_cast<char>(0xC0 | (code >> 6)));
+					out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+				} else if (code < 0x10000) {
+					if (code >= 0xD800 && code <= 0xDFFF) {
+						out.push_back('?');
+						break;
+					}
+					out.push_back(static_cast<char>(0xE0 | (code >> 12)));
+					out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+					out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+				} else {
+					out.push_back(static_cast<char>(0xF0 | (code >> 18)));
+					out.push_back(static_cast<char>(0x80 | ((code >> 12) & 0x3F)));
+					out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+					out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+				}
 				break;
 			}
 			default: out.push_back(c); break;

@@ -62,6 +62,7 @@
 
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ville_jour.h"
 #endif
@@ -1378,6 +1379,9 @@ void DrawView(const Surface &out, Point startPosition)
 
 	DrawControllerModifierHints(out);
 	DrawPlrMsg(out);
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroHavenUiDraw(out); // NelfePlay : interfaces du havre (groupe, proches, invitation, discussion, dialogue)
+#endif
 	gmenu_draw(out);
 	doom_draw(out);
 	DrawInfoBox(out);

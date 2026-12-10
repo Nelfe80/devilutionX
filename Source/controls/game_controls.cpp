@@ -1,4 +1,7 @@
 #include "controls/game_controls.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_havre_ui.h"
+#endif
 
 #include <cstdint>
 
@@ -375,6 +378,11 @@ bool HandleControllerButtonEvent(const SDL_Event &event, const ControllerButtonE
 			return true;
 		SuppressedButton = ControllerButton_NONE;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay : interfaces du havre (START+Y mode social, START+B discussion, croix et A/B dans le mode social).
+	if (ctrlEvent.button != ControllerButton_NONE && RetroHavenUiPadButton(ctrlEvent.button, ctrlEvent.up))
+		return true;
+#endif
 
 	if (ctrlEvent.up && sgOptions.Padmapper.ActionNameTriggeredByButtonEvent(ctrlEvent) != "") {
 		// Button press may have brought up a menu;
