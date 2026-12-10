@@ -80,11 +80,12 @@ constexpr Text Texts[] = {
 	{ "recap_end_stairs", "Back up the stairs.", "Retour par l'escalier.", "Regreso por la escalera." },
 	{ "recap_end_death", "Fallen on level {}. You woke up at the tavern, nothing lost.", "Tombé à l'étage {}. Réveillé à la taverne, rien n'est perdu.", "Caído en el nivel {}. Despiertas en la taberna, sin perder nada." },
 	{ "recap_end_quit", "The expedition was cut short.", "L'expédition a été interrompue.", "La expedición se interrumpió." },
-	{ "recap_end_group_return", "Back in the haven.", "De retour au havre.", "De vuelta en el refugio." },
+	{ "recap_end_group_return", "Your party is back in the haven.", "Votre groupe est de retour au havre.", "Tu grupo ha vuelto al refugio." },
+	{ "recap_end_solo_return", "You are back in the haven.", "Vous êtes de retour au havre.", "Has vuelto al refugio." },
 	{ "recap_level", "Hero level", "Niveau du héros", "Nivel del héroe" },
 	{ "recap_xp", "Experience gained", "Expérience gagnée", "Experiencia ganada" },
 	{ "recap_gold", "Gold", "Or", "Oro" },
-	{ "recap_depth", "Deepest", "Plus profond", "Más profundo" },
+	{ "recap_depth", "Level reached", "Étage atteint", "Nivel alcanzado" },
 	{ "recap_start", "Way down", "Départ", "Salida" },
 	{ "recap_start_level", "level {}", "étage {}", "nivel {}" },
 	{ "recap_kills", "Monsters slain", "Monstres tués", "Monstruos abatidos" },
@@ -95,7 +96,7 @@ constexpr Text Texts[] = {
 	{ "recap_quests", "QUESTS", "QUÊTES", "MISIONES" },
 	{ "recap_quest_done", "done", "terminée", "completada" },
 	{ "recap_quest_active", "started", "commencée", "comenzada" },
-	{ "recap_close", "A, ENTER or ESC: continue", "A, ENTRÉE ou ÉCHAP : continuer", "A, INTRO o ESC: continuar" },
+	{ "recap_close", "A / ENTER / ESC: continue", "A / ENTRÉE / ÉCHAP : continuer", "A / INTRO / ESC: continuar" },
 	{ "party", "PARTY {}/{}", "GROUPE {}/{}", "GRUPO {}/{}" },
 	{ "nearby", "NEARBY - {}", "PROCHES - {}", "CERCA - {}" },
 	{ "nobody", "NO ONE NEARBY", "PERSONNE ICI", "NADIE CERCA" },
@@ -2123,6 +2124,8 @@ void DrawRecap(const Surface &out)
 	std::string end;
 	if (r.end == "death")
 		end = Tf("recap_end_death", r.deepest > 0 ? r.deepest : r.startLevel);
+	else if (r.end == "group_return" && RetroHavenUiPartySize() <= 1)
+		end = T("recap_end_solo_return"); // le heros etait seul : « Vous etes de retour au havre. »
 	else if (!r.end.empty())
 		end = T("recap_end_" + r.end);
 	if (end.rfind("recap_end_", 0) == 0) end.clear();

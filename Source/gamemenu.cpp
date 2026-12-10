@@ -18,6 +18,9 @@
 #include "pfile.h"
 #include "qol/floatingnumbers.h"
 #include "utils/language.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 
 namespace devilution {
 
@@ -58,6 +61,20 @@ TMenuItem sgMultiMenu[] = {
 	{ GMENU_ENABLED, nullptr,               nullptr              },
 	// clang-format on
 };
+#ifdef DEVILUTIONX_LIBRETRO
+/**
+ * NelfePlay haven (10/12), in town and during an expedition played in the haven game: the hero belongs to the
+ * launcher (hero.in / hero.out), so no other game can be loaded, created or saved from here. Only the options and quit.
+ */
+TMenuItem sgHavenMenu[] = {
+	// clang-format off
+	// dwFlags,      pszStr,          fnMenu
+	{ GMENU_ENABLED, N_("Options"),   &GamemenuOptions    },
+	{ GMENU_ENABLED, N_("Quit Game"), &gamemenu_quit_game },
+	{ GMENU_ENABLED, nullptr,         nullptr             }
+	// clang-format on
+};
+#endif
 TMenuItem sgOptionsMenu[] = {
 	// clang-format off
 	// dwFlags,                     pszStr,              fnMenu
@@ -295,6 +312,10 @@ void gamemenu_quit_game(bool bActivate)
 
 void gamemenu_load_game(bool /*bActivate*/)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// Haven: no other game is loaded (menu and quick load F3 alike).
+	if (!gbIsMultiplayer && RetroHavenActive()) return;
+#endif
 	EventHandler saveProc = SetEventHandler(DisableInputEventHandler);
 	gamemenu_off();
 	ClearFloatingNumbers();
@@ -318,6 +339,10 @@ void gamemenu_load_game(bool /*bActivate*/)
 
 void gamemenu_save_game(bool /*bActivate*/)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// Haven: the hero is saved by the haven itself (hero.out), never by the player (menu and quick save F2 alike).
+	if (!gbIsMultiplayer && RetroHavenActive()) return;
+#endif
 	if (pcurs != CURSOR_HAND) {
 		return;
 	}
@@ -350,6 +375,13 @@ void gamemenu_save_game(bool /*bActivate*/)
 void gamemenu_on()
 {
 	isGameMenuOpen = true;
+#ifdef DEVILUTIONX_LIBRETRO
+	if (!gbIsMultiplayer && RetroHavenActive()) {
+		gmenu_set_items(sgHavenMenu, nullptr);
+		PressEscKey();
+		return;
+	}
+#endif
 	if (!gbIsMultiplayer) {
 		gmenu_set_items(sgSingleMenu, GamemenuUpdateSingle);
 	} else {
