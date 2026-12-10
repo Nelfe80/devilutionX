@@ -12117,3 +12117,26 @@ msgstr "La fine di Fleshdoom è un gran bene per il mondo, ma Shadowfang resta! 
 
 msgid "Light be praised! You found the cursed demonblade! Only its destruction can ensure the safety of us all! Wait... what treachery is this?! Ow, it burns! Hellfire, consuming me! You must take this, to the Hellforge and cast it in before-NOOOOOOO!"
 msgstr "Sia lodata la Luce! Hai trovato la maledetta lama demoniaca! Solo la sua distruzione può garantire la salvezza di tutti noi! Aspetta... che tradimento è questo?! Ah, brucia! Il fuoco infernale mi consuma! Devi portarla alla Forgia infernale e gettarla dentro prima che... NOOOOOO!"
+
+# NelfePlay (10/12) : intitules du panneau du personnage qui tiennent dans leur cadre (contexte charpanel,
+# lu d abord par DrawShadowString sous DEVILUTIONX_LIBRETRO ; msgid sans contexte inchange : "Gold" reste le prefixe d objet).
+#: Source/panels/charpanel.cpp
+msgctxt "charpanel"
+msgid "Armor class"
+msgstr "Difesa"
+
+#: Source/panels/charpanel.cpp
+msgctxt "charpanel"
+msgid "Resist magic"
+msgstr "Resist. magia"
+
+#: Source/panels/charpanel.cpp
+msgctxt "charpanel"
+msgid "Resist fire"
+msgstr "Resist. fuoco"
+
+#: Source/panels/charpanel.cpp
+msgctxt "charpanel"
+msgid "Resist lightning"
+msgstr "Resist. fulmine"
+

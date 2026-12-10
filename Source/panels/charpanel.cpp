@@ -125,7 +125,12 @@ PanelEntry panelEntries[] = {
 	{ "", { 161, 14 }, 149, 0,
 	    []() { return StyledText { UiFlags::ColorWhite, std::string(InspectPlayer->getClassName()) }; } },
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay (10/12) : cadres de l'intitule un peu plus larges, « Niveau », « Livello » tenaient sur deux lignes coupees au milieu du mot.
+	{ N_("Level"), { 57, 52 }, 57, 50,
+#else
 	{ N_("Level"), { 57, 52 }, 57, 45,
+#endif
 	    []() { return StyledText { UiFlags::ColorWhite, StrCat(InspectPlayer->getCharacterLevel()) }; } },
 	{ N_("Experience"), { TopRightLabelX, 52 }, 99, 91,
 	    []() {
@@ -143,7 +148,12 @@ PanelEntry panelEntries[] = {
 	    } },
 
 	{ N_("Base"), { LeftColumnLabelX, /* set dynamically */ 0 }, 0, 44, {} },
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay (10/12) : « Actuel », « Aktuell », « Atual » (centre sur la meme colonne, 157)
+	{ N_("Now"), { 129, /* set dynamically */ 0 }, 0, 56, {} },
+#else
 	{ N_("Now"), { 135, /* set dynamically */ 0 }, 0, 44, {} },
+#endif
 	{ N_("Strength"), { LeftColumnLabelX, 135 }, 45, LeftColumnLabelWidth,
 	    []() { return StyledText { GetBaseStatColor(CharacterAttribute::Strength), StrCat(InspectPlayer->_pBaseStr) }; } },
 	{ "", { 135, 135 }, 45, 0,
@@ -219,7 +229,14 @@ void DrawShadowString(const Surface &out, const PanelEntry &entry)
 		return;
 
 	constexpr int Spacing = 0;
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay (10/12) : un intitule propre au panneau (msgctxt "charpanel" de nos .po) passe avant la traduction commune,
+	// partagee ailleurs (« Gold » est aussi le prefixe d'objet « d'Or »). Sans entree propre : la traduction commune.
+	std::string_view textStr = LanguageParticularTranslate("charpanel", entry.label);
+	if (textStr.data() == entry.label.data()) textStr = LanguageTranslate(entry.label);
+#else
 	const std::string_view textStr = LanguageTranslate(entry.label);
+#endif
 	std::string_view text;
 	std::string wrapped;
 	if (entry.labelLength > 0) {

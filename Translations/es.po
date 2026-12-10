@@ -12528,3 +12528,11 @@ msgstr "¡La caída de Fleshdoom es un gran bien para el mundo, pero Shadowfang 
 
 msgid "Light be praised! You found the cursed demonblade! Only its destruction can ensure the safety of us all! Wait... what treachery is this?! Ow, it burns! Hellfire, consuming me! You must take this, to the Hellforge and cast it in before-NOOOOOOO!"
 msgstr "¡Alabada sea la Luz! ¡Has encontrado la espada demoníaca maldita! ¡Solo su destrucción puede garantizar la seguridad de todos! Espera... ¿qué traición es esta? ¡Ay, quema! ¡El fuego del Infierno me consume! Debes llevar esto a la Forja infernal y arrojarlo antes de... ¡NOOOOOO!"
+
+# NelfePlay (10/12) : intitules du panneau du personnage qui tiennent dans leur cadre (contexte charpanel,
+# lu d abord par DrawShadowString sous DEVILUTIONX_LIBRETRO ; msgid sans contexte inchange : "Gold" reste le prefixe d objet).
+#: Source/panels/charpanel.cpp
+msgctxt "charpanel"
+msgid "Armor class"
+msgstr "Defensa"
+
