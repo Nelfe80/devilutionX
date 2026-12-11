@@ -258,8 +258,24 @@ appartient au core).
   reste fermée (message), le héros revient d'un pas.
 - `status.json` (core) : `loading`, `town`, `exited`, `error`.
 
-Réserve (stash) et états RetroArch refusés en havre. Contrat complet :
-`CONTRAT.md` du chantier havre (NelfePlay).
+États RetroArch refusés en havre. Contrat complet : `CONTRAT.md` du chantier
+havre (NelfePlay).
+
+Coffre du héros (cachette, « stash », 11/12, `retro_coffre.cpp`) : ouvert dans
+le havre quand `player.ini` porte `stash=on` (le lanceur garde le coffre avec le
+héros), sinon fermé (« The stash is closed in the haven. »).
+- `stash.in` (lanceur) : le coffre du héros, archive native en forme
+  multijoueur (entrée `mpstashitems`, comme `hero.out`) ; absent = coffre vide.
+  La cachette native du dossier (`haven/native/stash.sv`) est effacée puis
+  refaite depuis lui à chaque installation : jamais le coffre d'un autre héros.
+  Illisible ou refusé (contrôles natifs des pages, cases et objets) : coffre
+  fermé pour la séance, jamais exporté.
+- `stash.out` (core) : écrit AVANT `hero.out` à chaque export ; `hero.json`
+  porte alors `"stash":{"sha256","size","gold","items","pages"}`. Un dépôt ou
+  un retrait au coffre suffit à refaire l'export (empreinte du héros + coffre).
+- Accès : Gillian « Accéder au coffre », et tout meuble `"use":"stash"` d'une
+  disposition (le coffre de la chambre de l'étage de la taverne). L'objet tenu
+  en main à la sortie va au sac, sinon au coffre.
 
 Depuis `.9`, un seul cœur porte le lobby de `.7` et le havre de `.8`. Le havre
 n'ouvre ni le Netpacket ni la party : le lobby (écrans d'attente, bandeau,
@@ -365,6 +381,9 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     `lit`, `blocks`, animation). Une case déjà prise (objet ou case en plus
     d'un autre meuble) refuse le meuble (journal « furniture refused ») ; au
     plus 127 objets dans le niveau (`MAXOBJECTS`).
+  - `"use": "stash"` (11/12) : le meuble libre est le COFFRE DU HÉROS : il se
+    vise (souris, manette) sous le nom « Chest » et l'action ouvre la cachette
+    (`RetroHavenOperateStashChest`), comme Gillian « Accéder au coffre ».
   - `"light": 1..15` : lumière fixe à la case (rayon du moteur), cuite avec la
     lumière ambiante au chargement (`DoLighting` avant `SavePreLighting`) ; une
     entrée sans `sprite` avec `"layer":"floor"` est une lumière seule.

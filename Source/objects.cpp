@@ -36,6 +36,9 @@
 #include "missiles.h"
 #include "monster.h"
 #include "options.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_haven.h"
+#endif
 #include "qol/stash.h"
 #include "stores.h"
 #include "towners.h"
@@ -4352,6 +4355,11 @@ _item_indexes ItemMiscIdIdx(item_misc_id imiscid)
 void OperateObject(Player &player, Object &object)
 {
 	bool sendmsg = &player == MyPlayer;
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven (11/12): the hero's stash chest opens the stash.
+	if (RetroHavenOperateStashChest(player, object))
+		return;
+#endif
 
 	switch (object._otype) {
 	case OBJ_L1LDOOR:
@@ -4765,6 +4773,10 @@ void SyncObjectAnim(Object &object, bool syncWorld)
 
 StringOrView Object::name() const
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroHavenIsStashChest(*this))
+		return _("Chest");
+#endif
 	switch (_otype) {
 	case OBJ_CRUX1:
 	case OBJ_CRUX2:

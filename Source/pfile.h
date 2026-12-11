@@ -192,6 +192,8 @@ bool pfile_libretro_hero_identity(uint32_t slot, std::string &name, uint8_t &her
 /** Write the local hero (and the local stash) to a standalone native archive. */
 void pfile_libretro_write_local_hero(const std::string &path);
 void pfile_libretro_write_local_stash(const std::string &path);
+/** NelfePlay haven (11/12): copy a native stash archive between the single player and multiplayer forms (entry name and password), checked. */
+bool pfile_libretro_convert_stash(const std::string &source, bool sourceMultiplayer, const std::string &target, bool targetMultiplayer, std::string &error);
 /** Create a level-1 hero in the first unused slot; MAX_CHARACTERS when full. */
 uint32_t pfile_libretro_create_hero(std::string_view name, HeroClass heroClass);
 /** NelfePlay haven: install a native multiplayer hero archive as the single player hero of a slot, renamed when asked. */

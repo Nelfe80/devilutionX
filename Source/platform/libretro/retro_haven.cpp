@@ -3,6 +3,7 @@
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_expedition.h"
 #include "platform/libretro/retro_checkpoint_store.h"
+#include "platform/libretro/retro_coffre.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_party.h"
 #include "platform/libretro/retro_party_codec.h"
@@ -139,6 +140,9 @@ struct InteriorFurniture {
 	// tiles it takes): a wall hanging pushed into the plane of its wall, a
 	// hearth set into the wall behind it.
 	Displacement offset { 0, 0 };
+	// "use": "stash" (11/12) : le COFFRE du heros (retro_coffre.cpp) ; l'objet se vise et s'ouvre comme un objet du jeu (souris ou
+	// manette), sous le nom natif « Chest », et ouvre la cachette au lieu de lacher un objet.
+	bool stash = false;
 };
 struct InteriorLayout {
 	bool read = false;
@@ -897,6 +901,7 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 				f.lit = std::clamp(NumberOr(item, "lit", -1), -1, 1);
 				f.light = std::clamp(NumberOr(item, "light", 0), 0, 15);
 				f.floor = TextOr(item, "layer") == "floor";
+				f.stash = TextOr(item, "use") == "stash";
 				if (const JsonValue *offset = item.Get("offset"); offset != nullptr && offset->kind == JsonValue::Array && offset->items.size() >= 2
 				    && offset->items[0].kind == JsonValue::Number && offset->items[1].kind == JsonValue::Number) {
 					f.offset = { std::clamp(static_cast<int>(std::lround(offset->items[0].number)), -96, 96),
@@ -1245,6 +1250,12 @@ uint64_t HeroPrint(const Player &player)
 	return hash;
 }
 
+// Le heros ET son coffre (11/12) : un depot au changement de l'un ou de l'autre.
+uint64_t HavenPrint(const Player &player)
+{
+	return HeroPrint(player) ^ (RetroCoffrePrint() * 0x9E3779B97F4A7C15ULL);
+}
+
 // hero.out (exact native archive bytes) then hero.json (its readable summary).
 void PublishHero(const std::filesystem::path &directory, const Bytes &bytes, const char *reason, uint32_t exportNumber, const std::string &extra = {})
 {
@@ -1262,6 +1273,11 @@ void PublishHero(const std::filesystem::path &directory, const Bytes &bytes, con
 void ExportHero(const char *reason)
 {
 	if (MyPlayer == nullptr) return;
+	// Une pile d'or passee au coffre par la manette (TransferItemToStash) laisse _pGold en retard jusqu'au prochain calcul :
+	// l'or du heros exporte (hero.json, site) est recompte sur le sac.
+	MyPlayer->_pGold = CalculateGold(*MyPlayer);
+	// Le coffre d'abord (stash.out), puis le heros : hero.json cite le coffre ecrit avec lui (couple depose ensemble).
+	const std::string stash = RetroCoffreExport();
 	const auto staging = H.native / "export.sv";
 	{
 		const TownPose pose;
@@ -1270,8 +1286,8 @@ void ExportHero(const char *reason)
 	const Bytes bytes = checkpoint::ReadFile(staging, 4 * 1024 * 1024);
 	std::error_code error;
 	std::filesystem::remove(staging, error);
-	PublishHero(H.root, bytes, reason, ++H.exports);
-	H.heroPrint = HeroPrint(*MyPlayer);
+	PublishHero(H.root, bytes, reason, ++H.exports, stash);
+	H.heroPrint = HavenPrint(*MyPlayer);
 	H.heroDirty = false;
 	RetroCoreLogInfo(std::string("Haven: hero exported (") + reason + ", " + std::to_string(bytes.size()) + " bytes).");
 }
@@ -1283,7 +1299,7 @@ void ExitExport()
 	try {
 		Player &player = *MyPlayer;
 		// An item held on the cursor goes back to the bag before leaving.
-		if (!player.HoldItem.isEmpty() && AutoPlaceItemInInventory(player, player.HoldItem, true))
+		if (!player.HoldItem.isEmpty() && (AutoPlaceItemInInventory(player, player.HoldItem, true) || RetroCoffrePlaceHeld(player)))
 			player.HoldItem.clear();
 		ExportHero("exit");
 	} catch (const std::exception &e) {
@@ -1338,8 +1354,9 @@ uint32_t RetroHavenInstallHero()
 		WriteStatus("error", "No hero.in for the haven.");
 		RetroCoreFatal("NelfePlay haven: no hero to bring into town (hero.in is missing).");
 	}
-	// player.ini name= : the launcher may rename the hero (site renaming).
+	// player.ini name= : the launcher may rename the hero (site renaming). stash=on : the launcher carries the stash (11/12).
 	std::string rename;
+	bool stashCarried = false;
 	try {
 		const auto ini = H.root / "player.ini";
 		if (std::filesystem::is_regular_file(ini, error)) {
@@ -1352,6 +1369,7 @@ uint32_t RetroHavenInstallHero()
 				std::string line = text.substr(start, end - start);
 				while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
 				if (line.rfind("name=", 0) == 0) rename = RetroPartySanitizeName(line.substr(5));
+				if (line == "stash=on") stashCarried = true;
 				start = end + 1;
 			}
 		}
@@ -1364,6 +1382,7 @@ uint32_t RetroHavenInstallHero()
 		RetroCoreFatal(message);
 	}
 	RetroCoreLogInfo("Haven: hero.in installed" + (rename.empty() ? std::string() : " as " + rename) + ".");
+	RetroCoffreInstall(H.root, stashCarried);
 	return 0;
 }
 
@@ -1739,7 +1758,7 @@ void CheckHeroChange(uint32_t now)
 {
 	if (now - H.lastHeroCheck < HeroCheckMs) return;
 	H.lastHeroCheck = now;
-	const uint64_t print = HeroPrint(*MyPlayer);
+	const uint64_t print = HavenPrint(*MyPlayer);
 	if (print != H.heroPrint) {
 		if (!H.heroDirty || print != H.heroPrint) H.heroChangedAt = now;
 		H.heroDirty = true;
@@ -2240,6 +2259,7 @@ std::vector<FloorDecor> TavernFloorDecor;
 // index; reset with the floor decor at every level load.
 std::array<Displacement, MAXOBJECTS> TavernObjectOffset {};
 bool TavernOffsetsActive = false;
+std::array<bool, MAXOBJECTS> StashChests {}; // objets « use: stash » du niveau (remis a zero a chaque chargement)
 // Void tiles of the level (outside the room): black, nothing drawn on them.
 bool TavernVoidActive = false;
 std::array<std::array<bool, MAXDUNY>, MAXDUNX> TavernVoid {};
@@ -2538,6 +2558,11 @@ void PlaceTavernFurniture(const std::vector<InteriorFurniture> &list)
 		if (f.solid >= 0) object._oSolidFlag = f.solid != 0;
 		object._oPreFlag = f.pre;
 		if (f.lit >= 0) object.applyLighting = f.lit != 0;
+		if (f.stash && object._otype == OBJ_SKPILE) {
+			object._oSelFlag = 1; // se vise (souris, manette) et s'actionne comme un objet du jeu
+			StashChests[static_cast<size_t>(objectId - 1)] = true;
+			RetroCoreLogInfo("Haven: stash chest at " + TileText(f.at) + ".");
+		}
 		for (const Displacement d : f.blocks) {
 			const Point tile = f.at + d;
 			if (!InsideMap(tile) || dObject[tile.x][tile.y] != 0) continue;
@@ -2599,6 +2624,22 @@ void MarkVoid(const std::vector<int> &megatiles)
 }
 
 } // namespace
+
+bool RetroHavenIsStashChest(const Object &object)
+{
+	const ptrdiff_t index = &object - &Objects[0];
+	return H.active && index >= 0 && index < MAXOBJECTS && StashChests[static_cast<size_t>(index)] && object._otype == OBJ_SKPILE;
+}
+
+bool RetroHavenOperateStashChest(const Player &player, const Object &object)
+{
+	if (!RetroHavenIsStashChest(object)) return false;
+	if (&player == MyPlayer) {
+		RetroCoreLogInfo("Haven: stash chest opened.");
+		RetroCoffreOpenPanel();
+	}
+	return true;
+}
 
 Displacement RetroHavenObjectOffset(const Object &object)
 {
@@ -2706,6 +2747,7 @@ void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTa
 void RetroHavenInteriorTiles()
 {
 	TavernOwnTiles = false;
+	if (H.active) RetroCoffreLevelLoaded();
 	// Every level load: no decor and no void until an interior places its own.
 	TavernFloorDecor.clear();
 	TavernVoidActive = false;
@@ -2723,6 +2765,7 @@ void RetroHavenInteriorTiles()
 	DiagonalPasses.clear();
 	TavernObjectOffset.fill(Displacement { 0, 0 });
 	TavernOffsetsActive = false;
+	StashChests.fill(false);
 	const InteriorLayout *room = Here();
 	if (room == nullptr || leveltype != DTYPE_CATHEDRAL || pDungeonCels == nullptr) return;
 	const InteriorLayout &layout = *room;
