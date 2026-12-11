@@ -21,6 +21,7 @@
 #include "player.h"
 #include "quests.h"
 #include "stores.h"
+#include "utils/language.h"
 #include "engine/backbuffer_state.hpp"
 #include "engine/random.hpp"
 #include "levels/gendung.h"
@@ -845,6 +846,59 @@ std::vector<RetroQuetesJournalLine> RetroQuetesJournal()
 				break;
 			}
 			}
+		}
+		// (11/12) Fiche du journal facon WoW et suivi a l'ecran : les memes compteurs que l'objectif ci-dessus, en morceaux.
+		line.id = id;
+		line.giver = d.giver;
+		line.giverName = NomDe(d.giver);
+		line.story = T(id + ".take");
+		if (d.service != Service::Aucun || d.etal != Etal::Aucun) line.after = T(id + ".done");
+		line.gold = d.gold;
+		line.xp = d.xp;
+		if (d.rewardItem != nullptr) {
+			const std::string name(_(d.rewardItem));
+			line.rewardItem = d.rewardCount > 1 ? std::to_string(d.rewardCount) + " x " + name : name;
+		}
+		line.daily = d.journaliere || d.hebdomadaire;
+		const bool finished = s.e >= 2;
+		auto objective = [&](const std::string &text, int have, int need) {
+			RetroQuetesObjective o;
+			o.text = text;
+			o.need = need;
+			o.have = std::clamp(have, 0, std::max(need, have));
+			o.done = finished || (need > 0 && have >= need);
+			line.objectives.push_back(std::move(o));
+		};
+		const auto unit = [&](const char *suffix) { return quetes::TexteTousExiste(id + suffix) ? T(id + suffix) : std::string(); };
+		switch (d.type) {
+		case Type::Chasse:
+			if (d.kills > 0) objective(unit(".unit"), s.a, d.kills);
+			if (d.items > 0) objective(unit(".item"), s.b, d.items);
+			line.progress = d.items > 0 ? std::to_string(std::min(s.b, d.items)) + "/" + std::to_string(d.items) : std::to_string(std::min(s.a, d.kills)) + "/" + std::to_string(d.kills);
+			if (d.kills > 0 && d.items > 0) line.progress = std::to_string(std::min(s.a, d.kills)) + "/" + std::to_string(d.kills) + " " + line.progress;
+			break;
+		case Type::Livraison: {
+			std::string left;
+			for (size_t i = 0; i < d.recipients.size(); i++) {
+				if (!Present(d.recipients[i])) continue;
+				const bool served = (s.b & (1 << i)) != 0;
+				objective(NomDe(d.recipients[i]), served ? 1 : 0, 1);
+				if (!served && left.empty()) left = NomDe(d.recipients[i]);
+			}
+			line.progress = (left.empty() ? std::string() : left + " ") + std::to_string(Servis(d, s)) + "/" + std::to_string(Destinataires(d));
+			break;
+		}
+		case Type::Objets: {
+			const int have = static_cast<int>(NonIdentifies().size());
+			objective(unit(".item"), have, d.items);
+			line.progress = std::to_string(std::min(have, d.items)) + "/" + std::to_string(d.items);
+			break;
+		}
+		case Type::Recolte:
+		case Type::Examen:
+			objective(quetes::TexteTousExiste(id + ".item") ? T(id + ".item") : unit(".nom"), s.a, d.items);
+			line.progress = std::to_string(std::min(s.a, d.items)) + "/" + std::to_string(d.items);
+			break;
 		}
 		out.push_back(std::move(line));
 	}

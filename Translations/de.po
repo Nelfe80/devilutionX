@@ -12151,6 +12151,9 @@ msgstr "Haus betreten"
 msgid "Enter her house"
 msgstr "Ihr Haus betreten"
 
+msgid "Enter the cathedral"
+msgstr "Kathedrale betreten"
+
 msgid "You sit down at the bar."
 msgstr "Ihr setzt Euch an die Theke."
 

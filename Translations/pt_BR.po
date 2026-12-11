@@ -12481,6 +12481,9 @@ msgstr "Entrar na casa"
 msgid "Enter her house"
 msgstr "Entrar na casa dela"
 
+msgid "Enter the cathedral"
+msgstr "Entrar na catedral"
+
 msgid "You sit down at the bar."
 msgstr "Você se senta no balcão."
 

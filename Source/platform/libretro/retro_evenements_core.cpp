@@ -23,21 +23,30 @@ int64_t FloorMod(int64_t a, int64_t b)
 	return a - FloorDiv(a, b) * b;
 }
 
-// Catalogue 5.3 (one week of the game = 7 game days = 14 real hours). Priorities: Long Night 5,
-// Siege 4, Demon of the tomb 3, the others 1 (catalogue: « Longue Nuit, Siège, Démon, les autres »).
+// Catalogue 5.3 (one week of the game = 7 game days = 14 real hours at the scale 12 of the village: one game day =
+// 2 real hours, one game hour = 5 real minutes). Priorities: Long Night 5, Siege 4, Demon of the tomb 3, the others 1.
+// (11/12, decision of the user: the events come back MORE OFTEN.) A small event lasts 210 game minutes (17 min 30 s
+// real) and takes one of the daily SLOTS, which never touch each other nor the two big nights:
+//   S0 01:00-04:30   S1 06:30-10:00   S2 11:00-14:30   S3 15:30-19:00   S4 21:00-00:30
+//   big: evt01 J4 22:00-02:00 (240 min, 20 real min), evt10 J7 20:00-06:00 (600 min, 50 real min), once a game week
+//   each (every 14 real hours). No slot is used twice on a day, so no two events ever overlap.
+// The demon of the tomb (the only one coded) holds S4 every day but J4 and J7, and S2 on J4 and J7: it comes back
+// every 1 h 10 to 2 h 50 real. The others (not coded yet) share the remaining slots, two or three times a game week.
+// One entry per (event, slot): an id may have two entries (never on the same day: the key "g<day>" stays unique).
 const std::vector<EventDef> Table = {
-	{ "evt12", "HAV-EVT-12", J(1), 16 * 60, 60, 1, 1, 0, false },             // the peddler on the road
-	{ "evt02", "HAV-EVT-02", J(1) | J(5), 21 * 60, 90, 3, 1, 0, true },      // the thing in the tomb (cows)
-	{ "evt06", "HAV-EVT-06", J(2), 5 * 60 + 30, 90, 1, 1, 0, false },        // the beast of the barns
-	{ "evt03", "HAV-EVT-03", J(2), 20 * 60, 180, 1, 1, 0, false },           // the white hour (fog, L6)
-	{ "evt08", "HAV-EVT-08", J(3), 18 * 60, 120, 1, 3, 0, false },           // where is Celia (Hellfire, L9)
-	{ "evt05", "HAV-EVT-05", J(3), 23 * 60, 90, 1, 2, 0, false },            // midnight at the graves (even weeks, L6)
-	{ "evt07", "HAV-EVT-07", J(3), 23 * 60, 60, 1, 2, 1, false },            // the room that remembers (odd weeks)
-	{ "evt04", "HAV-EVT-04", J(4), 14 * 60, 120, 1, 2, 0, false },           // the pilgrim's eyes (L6)
-	{ "evt01", "HAV-EVT-01", J(4), 22 * 60, 240, 4, 1, 0, false },           // the night of the risen (L6)
-	{ "evt11", "HAV-EVT-11", J(5), 15 * 60, 90, 1, 1, 0, false },            // the barn afire
-	{ "evt09", "HAV-EVT-09", J(6), 18 * 60, 420, 1, 1, 0, false },           // the harvest fire (L6)
-	{ "evt10", "HAV-EVT-10", J(7), 20 * 60, 600, 5, 1, 0, false },           // the long night (L6)
+	{ "evt02", "HAV-EVT-02", J(1) | J(2) | J(3) | J(5) | J(6), 21 * 60, 210, 3, 1, 0, true }, // the thing in the tomb (cows), S4
+	{ "evt02", "HAV-EVT-02", J(4) | J(7), 11 * 60, 210, 3, 1, 0, true },                     // the same, S2 on the big nights' days
+	{ "evt01", "HAV-EVT-01", J(4), 22 * 60, 240, 4, 1, 0, false },                           // the night of the risen (L6), big
+	{ "evt10", "HAV-EVT-10", J(7), 20 * 60, 600, 5, 1, 0, false },                           // the long night (L6), big
+	{ "evt05", "HAV-EVT-05", J(2) | J(6), 1 * 60, 210, 1, 1, 0, false },                     // midnight at the graves (L6), S0
+	{ "evt07", "HAV-EVT-07", J(3) | J(7), 1 * 60, 210, 1, 1, 0, false },                     // the room that remembers, S0
+	{ "evt06", "HAV-EVT-06", J(1) | J(4), 6 * 60 + 30, 210, 1, 1, 0, false },                // the beast of the barns, S1
+	{ "evt03", "HAV-EVT-03", J(2) | J(6), 6 * 60 + 30, 210, 1, 1, 0, false },                // the white hour (fog, L6), S1
+	{ "evt12", "HAV-EVT-12", J(1) | J(3) | J(6), 11 * 60, 210, 1, 1, 0, false },             // the peddler on the road, S2
+	{ "evt04", "HAV-EVT-04", J(2) | J(5), 11 * 60, 210, 1, 1, 0, false },                    // the pilgrim's eyes (L6), S2
+	{ "evt11", "HAV-EVT-11", J(1) | J(5), 15 * 60 + 30, 210, 1, 1, 0, false },               // the barn afire, S3
+	{ "evt09", "HAV-EVT-09", J(3) | J(6), 15 * 60 + 30, 210, 1, 1, 0, false },               // the harvest fire (L6), S3
+	{ "evt08", "HAV-EVT-08", J(2) | J(7), 15 * 60 + 30, 210, 1, 1, 0, false },               // where is Celia (Hellfire, L9), S3
 };
 
 bool Scheduled(const EventDef &def, int64_t day)

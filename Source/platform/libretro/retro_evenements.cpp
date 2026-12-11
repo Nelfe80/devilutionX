@@ -23,6 +23,8 @@
 #include "diablo_msg.hpp"
 #include "effects.h"
 #include "engine.h"
+#include "engine/assets.hpp"
+#include "engine/load_file.hpp"
 #include "engine/path.h"
 #include "engine/random.hpp"
 #include "engine/render/clx_render.hpp"
@@ -162,6 +164,8 @@ struct Pending {
 	int what; // 0 moo and stone, 1 Garda, 2 Ogden
 };
 
+constexpr const char *TrialFile = "nelfeplay\\essai_evenement.txt";
+
 struct EventState {
 	bool envRead = false;
 	std::string forcedId;
@@ -169,6 +173,7 @@ struct EventState {
 	int forcedDurationS = 0;
 	bool forcedDone = false;
 	std::optional<Occurrence> forced;
+	bool trialFile = false; // force par assets\nelfeplay\essai_evenement.txt : rien dans l'etat du heros
 
 	std::optional<Occurrence> occ;
 	Phase phase = Phase::None;
@@ -647,7 +652,14 @@ void Finish(Result result)
 	for (EventMonster &m : E.monsters)
 		if (!m.dead && m.id >= 0) m.fade = 1;
 	const bool present = E.presenceMs >= PresenceMs || E.struck || (E.inTown && InZone(MyPlayer->position.tile));
-	RetroHavenSetState("state.evt.evt02.fait", E.occ->key);
+	// Essai force par le fichier d'essai : joue et recompense comme l'autre, mais AUCUNE cle d'etat (ni fait, ni
+	// reussites, ni echecs, ni vaches perdues) : il se rejoue a la seance suivante.
+	const bool trial = E.trialFile && E.occ->key.rfind("banc", 0) == 0;
+	const auto setState = [trial](const std::string &key, const std::string &value) {
+		if (!trial) RetroHavenSetState(key, value);
+	};
+	if (trial) Log("trial event: nothing kept in the hero's state.");
+	setState("state.evt.evt02.fait", E.occ->key);
 	Log(fmt::format("{} ends: {}, {} cows of {} saved, presence {} s{}.", E.occ->def->code,
 	    result == Result::Victory ? "victory" : result == Result::Saved ? "cows saved at the end" : "failure", CowsAlive(), E.cowsAtStart,
 	    E.presenceMs / 1000, present ? "" : " (not present: no result for this hero)"));
@@ -660,10 +672,10 @@ void Finish(Result result)
 		for (size_t k = 0; k < E.cows.size(); ++k)
 			if (E.cows[k].hp <= 0) mask |= 1 << k;
 		const int64_t until = NextSixOClock(VillageGameMs());
-		RetroHavenSetState("state.evt.evt02.vaches_perdues", fmt::format("{}@{}", mask, until / 1000));
+		setState("state.evt.evt02.vaches_perdues", fmt::format("{}@{}", mask, until / 1000));
 		E.absentMask = mask;
 		E.absentUntilGameMs = until;
-		RetroHavenSetState("state.evt.evt02.echecs", std::to_string(StateNumber("state.evt.evt02.echecs") + 1));
+		setState("state.evt.evt02.echecs", std::to_string(StateNumber("state.evt.evt02.echecs") + 1));
 		InitDiabloMsg(T("evt02_fail"));
 		return;
 	}
@@ -674,12 +686,12 @@ void Finish(Result result)
 	const int left = AddGoldToInventory(hero, gold);
 	const int successes = StateNumber("state.evt.evt02.reussites") + 1;
 	const int all = StateNumber("state.evt.reussites") + 1;
-	RetroHavenSetState("state.evt.evt02.reussites", std::to_string(successes));
-	RetroHavenSetState("state.evt.reussites", std::to_string(all));
+	setState("state.evt.evt02.reussites", std::to_string(successes));
+	setState("state.evt.reussites", std::to_string(all));
 	InitDiabloMsg(T(result == Result::Victory ? "evt02_win" : "evt02_win_time"));
 	InitDiabloMsg(fmt::format(fmt::runtime(T("evt_reward")), experience, gold - left));
 	if (evenements::RankOf(all) != evenements::RankOf(all - 1)) {
-		RetroHavenSetState("state.evt.rang", std::to_string(evenements::RankOf(all)));
+		setState("state.evt.rang", std::to_string(evenements::RankOf(all)));
 		InitDiabloMsg(T(fmt::format("evt_rank{}", evenements::RankOf(all))));
 	}
 	Log(fmt::format("reward: {} experience, {} gold ({} left over), successes {} (all events {}).", experience, gold, left, successes, all));
@@ -830,8 +842,23 @@ void ReadEnvironment()
 	if (E.envRead) return;
 	E.envRead = true;
 	const char *text = std::getenv("NELFEPLAY_EVENEMENT");
-	if (text == nullptr || *text == '\0') return;
-	std::string value = text;
+	std::string value = text != nullptr ? text : "";
+	if (value.empty()) {
+		// (11/12, demande du user) DECLENCHEUR D'ESSAI sans variable d'environnement : le fichier
+		// assets\nelfeplay\essai_evenement.txt (pose a la main, jamais dans un paquet livre), meme syntaxe
+		// « id:delai:duree ». L'evenement force part une fois par seance et ne compte pas dans l'etat du heros.
+		if (!FindAsset(TrialFile).ok()) return;
+		size_t size = 0;
+		auto data = LoadFileInMem<char>(TrialFile, &size);
+		if (data == nullptr) return;
+		value.assign(data.get(), size);
+		while (!value.empty() && (value.back() == '\n' || value.back() == '\r' || value.back() == ' ' || value.back() == '\t')) value.pop_back();
+		while (!value.empty() && (value.front() == ' ' || value.front() == '\t' || static_cast<unsigned char>(value.front()) == 0xEF || static_cast<unsigned char>(value.front()) == 0xBB || static_cast<unsigned char>(value.front()) == 0xBF)) value.erase(0, 1);
+		if (const size_t eol = value.find_first_of("\r\n"); eol != std::string::npos) value.resize(eol);
+		if (value.empty()) return;
+		E.trialFile = true;
+		Log("trial file " + std::string(TrialFile) + " read: \"" + value + "\" (not kept in the hero's state).");
+	}
 	const size_t c1 = value.find(':');
 	E.forcedId = value.substr(0, c1);
 	if (c1 != std::string::npos) {

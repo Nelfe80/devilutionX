@@ -36,12 +36,30 @@ constexpr int RetroQuetesActionBase = 100;
 // Sujet L1 choisi chez cet habitant. True : traite (le menu natif est ferme ou remplace par la reponse).
 bool RetroQuetesTopicChosen(const std::string &npc, int action);
 // Lignes du journal (quetes L1 prises, a rendre, rendues).
+// (11/12, journal facon WoW) Un objectif de la fiche : libelle traduit, compteur (need 0 : sans compteur), coche.
+struct RetroQuetesObjective {
+	std::string text;
+	int have = 0;
+	int need = 0;
+	bool done = false;
+};
 struct RetroQuetesJournalLine {
 	std::string title;
 	std::string objective;
 	HavenQuestKind kind = HavenQuestKind::Simple;
 	bool toReturn = false;
 	bool done = false;
+	// Fiche (presentation seulement : lu de la definition et de l'etat, aucune logique de quete ici).
+	std::string id;        // court (« ogd02 ») : cle du suivi
+	std::string giver;     // habitant (ids de RetroHavenTownerId)
+	std::string giverName; // « Ogden »
+	std::string story;     // la replique de prise (recit)
+	std::string after;     // ce qui change une fois rendue (service, etal), vide sinon
+	std::string progress;  // court, pour la liste et le suivi : « 3/8 », « Farnham 3/4 » ; vide : rien
+	int gold = 0, xp = 0;
+	std::string rewardItem; // nom traduit, « 3 x Potion de mana »
+	bool daily = false;     // journaliere ou hebdomadaire
+	std::vector<RetroQuetesObjective> objectives;
 };
 std::vector<RetroQuetesJournalLine> RetroQuetesJournal();
 // Les boutiques de la ville viennent d'etre garnies (SetupTownStores) : offres gagnees par les quetes de CE heros.

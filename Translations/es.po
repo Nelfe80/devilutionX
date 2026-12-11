@@ -12364,6 +12364,9 @@ msgstr "Entrar en la casa"
 msgid "Enter her house"
 msgstr "Entrar en su casa"
 
+msgid "Enter the cathedral"
+msgstr "Entrar en la catedral"
+
 msgid "You sit down at the bar."
 msgstr "Te sientas en la barra."
 

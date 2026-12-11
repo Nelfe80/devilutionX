@@ -359,6 +359,11 @@ bool ForceTownTrig()
 	for (const uint16_t tileId : TownDownList) {
 		if (dPiece[cursPosition.x][cursPosition.y] == tileId) {
 			InfoString = _("Down to dungeon");
+#ifdef DEVILUTIONX_LIBRETRO
+			// NelfePlay (11/12, retour du user) : au havre, la porte de l'eglise mene a la nef de Tremain (un interieur),
+			// pas au labyrinthe ; seuls les escaliers de la nef descendent vraiment (portal.json, niveau 1).
+			if (RetroHavenActive()) InfoString = _("Enter the cathedral");
+#endif
 			cursPosition = { 25, 29 };
 			return true;
 		}

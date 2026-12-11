@@ -1500,9 +1500,13 @@ void DrawTalkPan(const Surface &out)
 	}
 #endif
 
+	UiFlags talkFlags = UiFlags::ColorWhite | UiFlags::PentaCursor;
+#ifdef DEVILUTIONX_LIBRETRO
+	if (havenTalk) talkFlags = UiFlags::ColorWhite; // NelfePlay : curseur barre « | » au havre (maquette), pas le pentacle
+#endif
 	const uint32_t len = DrawString(out, TalkMessage, { { x, y }, { textWidth, textHeight } },
 	    {
-	        .flags = UiFlags::ColorWhite | UiFlags::PentaCursor,
+	        .flags = talkFlags,
 	        .lineHeight = 13,
 	        .cursorPosition = static_cast<int>(ChatCursor.position),
 	        .highlightRange = { static_cast<int>(ChatCursor.selection.begin), static_cast<int>(ChatCursor.selection.end) },

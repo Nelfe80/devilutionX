@@ -78,6 +78,9 @@ void RetroHavenUiQuestlogStart();
 bool RetroHavenUiDrawQuestLog(const Surface &out); // true : liste dessinee par le havre
 bool RetroHavenUiQuestlogMove(int step);
 bool RetroHavenUiQuestlogEnter();
+// Journal du havre (11/12) : la fiche revient a la liste (B, Echap) ; clic dans le panneau du journal.
+bool RetroHavenUiQuestlogBack();
+bool RetroHavenUiQuestlogClick(Point mouse);
 // Signaux des quetes (decision du user, 10/12 : AUCUN marqueur flottant « ! » ni « ? ») : sujets dans « Parler a X »
 // au-dessus de Potins (stores.cpp), salut a l'approche (sous-titre, une fois par quete et par heros ; rappel une fois
 // par jour de jeu), ligne sous le nom au survol, contour de survol et rune de la carte (TAB) a la couleur du genre.

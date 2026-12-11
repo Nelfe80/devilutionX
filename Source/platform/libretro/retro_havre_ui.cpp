@@ -50,6 +50,9 @@
 #include "qol/chatlog.h"
 #include "qol/stash.h"
 #include "quests.h"
+#include "levels/gendung.h"
+#include "levels/setmaps.h"
+#include "panels/ui_panels.hpp"
 #include "gmenu.h"
 #include "stores.h"
 #include "minitext.h"
@@ -227,6 +230,50 @@ constexpr Text Texts[] = {
 	{ "class3", "MONK", "MOINE", "MONJE" },
 	{ "class4", "BARD", "BARDE", "BARDO" },
 	{ "class5", "BARBARIAN", "BARBARE", "BÁRBARO" },
+	// (11/12, cible 204 du user) Habillage sans cadre au-dessus du jeu : lieu, groupe, proches (classe abregee, niveau).
+	{ "nearby_dot", "NEARBY · {}", "PROCHES · {}", "CERCA · {}" },
+	{ "cls0", "WAR", "GUE", "GUE" },
+	{ "cls1", "ROG", "ARC", "PÍC" },
+	{ "cls2", "SOR", "SOR", "HEC" },
+	{ "cls3", "MNK", "MOI", "MON" },
+	{ "cls4", "BRD", "BRD", "BRD" },
+	{ "cls5", "BAR", "BAR", "BÁR" },
+	{ "lvl_short", "L.{}", "N.{}", "N.{}" },
+	{ "place_town", "Tristram", "Tristram", "Tristram" },
+	{ "place_gallery", "Gillian's gallery", "La galerie de Gillian", "La galería de Gillian" },
+	{ "place_crypt", "The crypt", "La crypte", "La cripta" },
+	{ "tab_table", "TABLE", "TABLE", "MESA" },
+	{ "tab_bar", "BAR", "BAR", "BARRA" },
+	// (11/12) Journal de quetes facon WoW : liste par categorie, fiche, suivi a l'ecran (3 au plus).
+	{ "jl_title", "QUEST LOG {}/{}", "JOURNAL DE QUÊTES {}/{}", "DIARIO DE MISIONES {}/{}" },
+	{ "jl_cat0", "Story", "Histoire", "Historia" },
+	{ "jl_cat1", "Quests", "Quêtes", "Misiones" },
+	{ "jl_cat2", "Class", "Classe", "Clase" },
+	{ "jl_cat3", "Daily", "Journalières", "Diarias" },
+	{ "jl_cat4", "Events", "Événements", "Eventos" },
+	{ "jl_cat5", "Completed", "Terminées", "Terminadas" },
+	{ "jl_return", "to hand in", "à rendre", "a entregar" },
+	{ "jl_done", "done", "terminée", "terminada" },
+	{ "jl_hint", "A: OPEN   Y: TRACK   B: CLOSE", "A : FICHE   Y : SUIVRE   B : FERMER", "A: FICHA   Y: SEGUIR   B: CERRAR" },
+	{ "jl_hint_sheet", "Y: TRACK   B: BACK", "Y : SUIVRE   B : RETOUR", "Y: SEGUIR   B: VOLVER" },
+	{ "jl_given", "Given by {}, {}", "Donnée par {}, {}", "Dada por {}, {}" },
+	{ "jl_given_short", "Given by {}", "Donnée par {}", "Dada por {}" },
+	{ "jl_objectives", "OBJECTIVES", "OBJECTIFS", "OBJETIVOS" },
+	{ "jl_reward", "REWARD", "RÉCOMPENSE", "RECOMPENSA" },
+	{ "jl_gold", "{} gold", "{} pièces d'or", "{} de oro" },
+	{ "jl_xp", "{} experience", "{} d'expérience", "{} de experiencia" },
+	{ "jl_back_to", "Go back to {}", "Retourner voir {}", "Volver con {}" },
+	{ "jl_tracked", "Tracked on screen.", "Suivie à l'écran.", "Seguida en pantalla." },
+	{ "jl_track_full", "3 quests tracked at most.", "3 quêtes suivies au plus.", "3 misiones seguidas como máximo." },
+	{ "jl_track", "TRACK", "SUIVRE", "SEGUIR" },
+	{ "jl_untrack", "UNTRACK", "NE PLUS SUIVRE", "DEJAR DE SEGUIR" },
+	{ "jl_back", "BACK", "RETOUR", "VOLVER" },
+	{ "jl_kill_lazarus", "Slay Lazarus in the depths", "Tuer Lazarus dans les profondeurs", "Matar a Lázaro en las profundidades" },
+	{ "jl_kill_fleshdoom", "Slay Fleshdoom", "Abattre Fleshdoom", "Abatir a Fleshdoom" },
+	{ "jl_take_shadowfang", "Take back Shadowfang", "Reprendre Shadowfang", "Recuperar Shadowfang" },
+	{ "jl_captains", "Skeleton captains silenced", "Capitaines squelettes réduits au silence", "Capitanes esqueleto silenciados" },
+	{ "jl_lightforge", "Lightforge", "Lightforge", "Lightforge" },
+	{ "jl_native", "A quest of the labyrinth.", "Une quête du labyrinthe.", "Una misión del laberinto." },
 	// Journal du havre (etat du heros : player.ini et cles de la session).
 	{ "q_lazarus", "Archbishop Lazarus", "L'archevêque Lazarus", "El arzobispo Lázaro" },
 	{ "q_lazarus_go", "Tremain spoke of Lazarus, who led the people of Tristram into the labyrinth. Find him in the depths and slay him.",
@@ -1174,7 +1221,8 @@ std::vector<Section> Sections()
 	if (!U.invites.empty()) sections.push_back(Section::Invite);
 	if (U.party.present && U.expedition.state == "proposed") sections.push_back(Section::Exped);
 	if (U.party.present) sections.push_back(Section::Group);
-	sections.push_back(Section::Near);
+	// (11/12, retour du user) PROCHES n'existe a l'ecran que s'il y a du monde : sans personne, rien a viser.
+	if (!NearList().empty()) sections.push_back(Section::Near);
 	sections.push_back(Section::Chat);
 	return sections;
 }
@@ -1184,56 +1232,117 @@ bool Focused(Section section)
 	return U.social && U.section == section;
 }
 
-int DrawGroup(const Surface &out)
+// ---------------------------------------------------------------- petite police (11/12, cible 204 du user)
+// Les minuscules de la police 12 de Diablo sont des petites capitales (le journal natif : « Les clients du fond ») : un
+// texte mis en minuscules s'ecrit en petites capitales d'environ 7 pixels de haut, la petite police de la cible. Pose
+// directement sur le jeu (aucun cadre, aucun fond), avec un contour noir d'un pixel (Outlined) pour rester lisible.
+std::string Small(std::string_view text)
 {
-	if (!U.party.present) return 0;
+	std::string out;
+	out.reserve(text.size());
+	for (size_t i = 0; i < text.size(); i++) {
+		const unsigned char c = static_cast<unsigned char>(text[i]);
+		if (c >= 'A' && c <= 'Z') {
+			out += static_cast<char>(c + 32);
+		} else if ((c == 0xC3 || c == 0xC5) && i + 1 < text.size()) {
+			const unsigned char d = static_cast<unsigned char>(text[i + 1]);
+			out += static_cast<char>(c);
+			if (c == 0xC3) out += static_cast<char>(d >= 0x80 && d <= 0x9E && d != 0x97 ? d + 0x20 : d); // À..Þ -> à..þ
+			else out += static_cast<char>(d == 0x92 ? 0x93 : d);                                          // Œ -> œ
+			i++;
+		} else {
+			out += static_cast<char>(c);
+		}
+	}
+	return out;
+}
+
+constexpr int SmallPitch = 11; // une ligne de petite police
+
+int SmallWidth(std::string_view text)
+{
+	return GetLineWidth(Small(text), GameFont12, 1);
+}
+
+void SmallLine(const Surface &out, std::string_view text, Point at, int width, UiFlags flags)
+{
+	DrawString(out, Fit(Small(text), width), Rectangle { at, Size { width, 12 } }, { .flags = flags | UiFlags::Outlined, .spacing = 1 });
+}
+
+// Curseur des listes sans cadre (cible 204 : « ✚ INVITER AU GROUPE ») : une petite croix doree de 5 x 5, ombre noire.
+void CrossCursor(const Surface &out, Point at)
+{
+	for (int pass = 0; pass < 2; pass++) {
+		const uint8_t color = pass == 0 ? 0 : GoldLight;
+		const int d = pass == 0 ? 1 : 0;
+		DrawHorizontalLine(out, at + Displacement { d, 2 + d }, 5, color);
+		DrawVerticalLine(out, at + Displacement { 2 + d, d }, 5, color);
+	}
+}
+
+// Nom du lieu en haut a gauche (cible 204 : « Taverne du Soleil Levant, étage »), police doree, sans cadre.
+std::string PlaceName()
+{
+	if (!setlevel) return leveltype == DTYPE_TOWN ? T("place_town") : std::string();
+	if (setlvlnum == SL_NELFE_GALERIE) return T("place_gallery");
+	if (setlvlnum == SL_NELFE_CRYPTE) return T("place_crypt");
+	if (setlvlnum >= SL_NELFE_FIRST_INTERIOR && setlvlnum <= SL_NELFE_ADRIA_CELLAR) return std::string(_(QuestLevelNames[setlvlnum]));
+	return {};
+}
+
+int DrawPlaceName(const Surface &out)
+{
+	const std::string name = PlaceName();
+	if (name.empty()) return 6;
+	DrawString(out, Fit(name, 300), Rectangle { { 8, 5 }, Size { 300, 14 } }, { .flags = UiFlags::ColorGold | UiFlags::Outlined, .spacing = 1 });
+	return 22;
+}
+
+// GROUPE n/4 sous le lieu, sans cadre : portraits et noms (cible 204).
+constexpr int GroupPitch = 25;
+int GroupTop = 22;
+
+int DrawGroup(const Surface &out, int top)
+{
+	GroupTop = top;
+	if (!U.party.present) return top;
 	const bool exped = U.expedition.state == "proposed" || U.expedition.state == "launching";
-	const int x = 6, y = 6, w = exped ? 176 : 128; // plus large pendant une expedition : porte et niveau lisibles
+	const int x = 8, w = 176;
 	const int rows = static_cast<int>(U.party.members.size());
-	// La porte sur ses propres lignes (titre, puis le nom, a la ligne s'il est long) : rien n'est coupe.
-	const std::string doorWrap = exped ? WordWrapString(DoorName(U.expedition.door, U.expedition.labelKey), w - 8, GameFont12, 1) : std::string();
-	const int doorLines = exped ? static_cast<int>(std::count(doorWrap.begin(), doorWrap.end(), '\n')) + 1 : 0;
-	const int expedLines = exped ? 2 + doorLines + static_cast<int>(U.expedition.blocked.size()) : 0;
-	const int h = 20 + rows * 26 + expedLines * 12 + (exped ? 4 : 0) + 2;
-	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Group) || Focused(Section::Exped));
-	Line(out, Tf("party", U.party.size, U.party.max), { x, y + 4 }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
+	const bool focusGroup = Focused(Section::Group) || Focused(Section::Exped);
+	SmallLine(out, Tf("party", U.party.size, U.party.max), { x, top }, w, focusGroup ? UiFlags::ColorWhite : UiFlags::ColorGold);
+	const int listTop = top + 13;
 	for (int i = 0; i < rows; i++) {
 		const Member &member = U.party.members[i];
-		const int ry = y + 18 + i * 26;
+		const int ry = listTop + i * GroupPitch;
 		const bool focus = Focused(Section::Group) && U.row == i;
-		if (focus) Spinner(out, { x + 2, ry + 6 });
-		Portrait(out, { x + 14, ry }, member.heroClass, -1);
+		Portrait(out, { x, ry }, member.heroClass, -1);
 		UiFlags color = focus ? UiFlags::ColorWhite : member.leader ? UiFlags::ColorGold : UiFlags::ColorWhitegold;
 		if (!member.present) color = UiFlags::ColorBlack;
-		std::string name = member.name;
-		if (member.leader) name = "* " + name;
-		Line(out, name, { x + 42, ry + 2 }, w - 44, color);
-		std::string sub = member.level > 0 ? std::to_string(member.level) : std::string();
+		std::string line = member.name;
 		if (exped) {
 			auto answer = U.expedition.answers.find(member.heroId);
 			const std::string a = answer != U.expedition.answers.end() ? answer->second : member.ready;
-			sub += a == "yes" ? "  " + T("yes") : a == "no" ? "  " + T("no") : "  ...";
+			line += a == "yes" ? "  " + T("yes") : a == "no" ? "  " + T("no") : "  ...";
 		}
-		Line(out, sub, { x + 42, ry + 13 }, w - 44, UiFlags::ColorWhitegold);
+		if (focus) CrossCursor(out, { x + 28, ry + 9 });
+		SmallLine(out, line, { x + (focus ? 36 : 30), ry + 7 }, w - 36, color);
 	}
+	int ey = listTop + rows * GroupPitch + 2;
 	if (exped) {
-		int ey = y + 18 + rows * 26 + 2;
-		DrawHorizontalLine(out, { x + 6, ey }, w - 12, GoldDark);
-		ey += 3;
-		Line(out, T("door_title"), { x + 4, ey }, w - 8, UiFlags::ColorGold);
-		ey += 12;
-		DrawString(out, doorWrap, Rectangle { { x + 4, ey }, { w - 8, doorLines * 12 } }, { .flags = UiFlags::ColorWhite, .spacing = 1, .lineHeight = 12 });
-		ey += doorLines * 12;
+		SmallLine(out, T("door_title") + " " + DoorName(U.expedition.door, U.expedition.labelKey), { x, ey }, w + 60, UiFlags::ColorGold);
+		ey += SmallPitch;
 		if (U.expedition.state == "launching")
-			Line(out, T("launching"), { x + 4, ey }, w - 8, UiFlags::ColorWhite);
+			SmallLine(out, T("launching"), { x, ey }, w, UiFlags::ColorWhite);
 		else
-			Line(out, Tf("door_level", U.expedition.requiredLevel), { x + 4, ey }, w - 8, UiFlags::ColorWhitegold);
+			SmallLine(out, Tf("door_level", U.expedition.requiredLevel), { x, ey }, w, UiFlags::ColorWhitegold);
+		ey += SmallPitch;
 		for (const Blocked &blocked : U.expedition.blocked) {
-			ey += 12;
-			Line(out, Tf("blocked", NameOf(blocked.heroId), blocked.level, blocked.required), { x + 4, ey }, w - 8, UiFlags::ColorRed);
+			SmallLine(out, Tf("blocked", NameOf(blocked.heroId), blocked.level, blocked.required), { x, ey }, w + 60, UiFlags::ColorRed);
+			ey += SmallPitch;
 		}
 	}
-	return y + h;
+	return ey;
 }
 
 // Bloc OUI / NON (membre) ou LANCER / ANNULER (chef) sous le cadre du groupe.
@@ -1250,57 +1359,68 @@ int DrawExpeditionPrompt(const Surface &out, int top)
 	return y + h;
 }
 
-constexpr int NearWidth = 144;
+// PROCHES · n en haut a droite (cible 204) : une case encadree par proche (portrait, nom, classe abregee et niveau),
+// le menu du proche a cote, a droite ; RIEN quand personne n'est proche (retour du user, capture 203 : plus de
+// « PROCHES - 0 / PERSONNE ICI »).
+constexpr int NearWidth = 94;
+constexpr int MenuWidth = 124;
+constexpr int NearPitch = 28;
+
+int NearX(const Surface &out)
+{
+	return out.w() - 6 - MenuWidth - NearWidth + 8;
+}
 
 int DrawNear(const Surface &out, const std::vector<RetroHavenGhostView> &nearby)
 {
-	const int w = NearWidth, x = out.w() - 6 - w, y = 6;
 	const int count = static_cast<int>(nearby.size());
-	const int shown = std::min(count, MaxNear);
+	if (count == 0) return 0;
+	const int w = NearWidth, x = NearX(out), y = 6;
 	const bool expanded = Focused(Section::Near);
-	const int rows = expanded ? count : shown;
-	const int h = 20 + std::max(rows, 1) * 26 + (!expanded && count > MaxNear ? 12 : 0) + 2;
-	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Near));
-	Line(out, Tf("nearby", count), { x, y + 4 }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
-	if (count == 0) Line(out, T("nobody"), { x, y + 26 }, w, UiFlags::ColorWhitegold | UiFlags::AlignCenter);
+	const int rows = expanded ? count : std::min(count, MaxNear);
+	SmallLine(out, Tf("nearby_dot", count), { x, y }, w + 40, expanded ? UiFlags::ColorWhite : UiFlags::ColorGold);
 	for (int i = 0; i < rows; i++) {
 		const RetroHavenGhostView &ghost = nearby[i];
-		const int ry = y + 18 + i * 26;
+		const int ry = y + 13 + i * NearPitch;
 		const bool focus = Focused(Section::Near) && U.row == i;
-		if (focus) Spinner(out, { x + 2, ry + 6 });
-		Portrait(out, { x + 14, ry }, ghost.heroClass, ghost.gfx);
+		Frame(out, Rectangle { { x, ry }, { w, NearPitch - 2 } }, focus);
+		Portrait(out, { x + 1, ry + 1 }, ghost.heroClass, ghost.gfx);
 		UiFlags color = focus ? UiFlags::ColorWhite : ghost.inGroup ? UiFlags::ColorBlue : UiFlags::ColorWhitegold;
 		if (U.muted.count(ghost.id) != 0) color = UiFlags::ColorBlack;
-		Line(out, ghost.name, { x + 42, ry + 2 }, w - 44, color);
-		std::string sub = ghost.level > 0 ? std::to_string(ghost.level) + " " + T("class" + std::to_string(std::clamp(ghost.heroClass, 0, 5))) : std::string();
-		Line(out, sub, { x + 42, ry + 13 }, w - 44, ghost.invitesYou ? UiFlags::ColorRed : UiFlags::ColorWhitegold);
+		SmallLine(out, ghost.name, { x + 28, ry + 3 }, w - 30, color);
+		std::string sub = T("cls" + std::to_string(std::clamp(ghost.heroClass, 0, 5)));
+		if (ghost.level > 0) sub += " " + Tf("lvl_short", ghost.level);
+		SmallLine(out, sub, { x + 28, ry + 14 }, w - 30, ghost.invitesYou ? UiFlags::ColorRed : UiFlags::ColorGold);
 	}
-	if (!expanded && count > MaxNear) Line(out, Tf("more", count - MaxNear), { x, y + 18 + shown * 26 }, w - 8, UiFlags::ColorWhitegold | UiFlags::AlignRight);
-	return y + h;
+	int bottom = y + 13 + rows * NearPitch;
+	if (!expanded && count > MaxNear) {
+		SmallLine(out, Tf("more", count - MaxNear), { x, bottom }, w, UiFlags::ColorWhitegold | UiFlags::AlignRight);
+		bottom += SmallPitch;
+	}
+	return bottom;
 }
 
 void DrawMenu(const Surface &out, int anchorY)
 {
 	if (!U.menu) return;
 	const std::vector<MenuItem> items = MenuItems();
-	const bool exped = U.expedition.state == "proposed" || U.expedition.state == "launching";
-	const int w = 176, x = U.section == Section::Group ? 6 + (exped ? 176 : 128) + 4 : out.w() - 6 - NearWidth - 4 - w;
-	const int extra = U.targetGone ? 12 : 0;
-	const int h = 8 + static_cast<int>(items.size()) * 13 + extra + 14;
+	const int w = MenuWidth;
+	const int x = U.section == Section::Group ? 8 + 30 + 110 : NearX(out) + NearWidth - 6;
+	const int extra = U.targetGone ? SmallPitch : 0;
+	const int h = 6 + static_cast<int>(items.size()) * 12 + extra + 2;
 	const int y = std::clamp(anchorY, 6, std::max(6, GetMainPanel().position.y - h - 6));
 	Frame(out, Rectangle { { x, y }, { w, h } }, true);
-	Line(out, U.menuName, { x + 4, y + 4 }, w - 8, UiFlags::ColorGold | UiFlags::AlignCenter);
-	int ry = y + 18;
+	int ry = y + 4;
 	if (U.targetGone) {
-		Line(out, T("moved_away"), { x + 4, ry }, w - 8, UiFlags::ColorRed);
-		ry += 12;
+		SmallLine(out, T("moved_away"), { x + 4, ry }, w - 8, UiFlags::ColorRed);
+		ry += SmallPitch;
 	}
 	for (size_t i = 0; i < items.size(); i++) {
 		const bool focus = static_cast<int>(i) == U.menuRow;
 		const bool enabled = MenuEnabled(items[i]);
-		if (focus) Spinner(out, { x + 2, ry - 1 });
-		Line(out, MenuLabel(items[i]), { x + 16, ry }, w - 18, !enabled ? UiFlags::ColorRed : focus ? UiFlags::ColorWhite : UiFlags::ColorGold);
-		ry += 13;
+		if (focus) CrossCursor(out, { x + 4, ry + 3 });
+		SmallLine(out, MenuLabel(items[i]), { x + 12, ry }, w - 14, !enabled ? UiFlags::ColorRed : focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
+		ry += 12;
 	}
 }
 
@@ -1382,35 +1502,43 @@ void ChatFrame(const Surface &out, Rectangle rect, bool focused)
 	DrawVerticalLine(out, { x + w - 1, y + 1 }, h - 2, color);
 }
 
+// Messages en bas a gauche (cible 204 du user, 11/12) : AUCUN cadre ni fond, le texte pose sur le jeu avec un contour
+// noir, petite police, un message par ligne quand il tient (sinon la suite a la ligne, sous le texte) ; l'etiquette du
+// canal en couleur ([ZONE] doree, [GROUPE] orangee, [PRIVE] bleue, [TABLE] et [BAR] jaunes), puis « NOM : texte » en clair.
+constexpr int ChatLines = 6;
+constexpr int ChatWidth = 400;
+
+UiFlags LabelColor(const std::string &ch)
+{
+	if (ch == "party") return UiFlags::ColorOrange;
+	if (ch == "private") return UiFlags::ColorBlue;
+	if (ch == "table" || ch == "bar") return UiFlags::ColorYellow;
+	return UiFlags::ColorGold;
+}
+
 void DrawChat(const Surface &out)
 {
 	const bool typing = talkflag;
 	if (!U.chatShown && !typing && !Focused(Section::Chat)) return;
-	const int w = 300, x = 6;
-	// Messages rapides du mode social (START + Y) dans le cadre ; pendant la saisie, la liste du selecteur MESSAGES a son
-	// propre cadre au-dessus du panneau (DrawQuickList, 10/12 : dans la discussion elle se melait aux messages).
+	const int x = 8;
+	// Messages rapides du mode social (START + Y) : leur propre cadre au-dessus des messages.
 	const bool quick = Focused(Section::Chat) && !typing;
-	const int quickAt = U.row;
 	U.quickRects.clear();
-	// 11/12 (decision du user) : plus d'onglets au-dessus des messages ; le selecteur de la zone d'ecriture (TOUS, ZONE,
-	// GROUPE, PRIVE) est a la fois le filtre de ce cadre et le canal d'envoi. Cinq lignes de messages ; plus de ligne VOCAL
-	// (capture 193 du user, 11/12) : l'etat du micro est la bouche a cote de la bulle (DrawVoiceMouth).
-	const int lines = 5;
-	const int quickRows = quick ? 7 : 0;
-	const int h = 4 + lines * 12 + 4 + (quick ? 4 + quickRows * 12 : 0);
-	// Au-dessus du panneau avec une marge : le haut du panneau (orbes, ornements) ne doit pas mordre la ligne VOCAL (1112e).
-	// Le bouton « Niveau superieur » du jeu (texte gris a 62 pixels au-dessus du panneau, a gauche) passait derriere le
-	// cadre et se melait aux messages (capture 187 du user, 11/12) : le cadre monte au-dessus de lui tant qu'il est la.
-	const int y = GetMainPanel().position.y - (LevelUpShown() ? 66 : 12) - h;
-	ChatFrame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Chat) || typing);
-	const int top = y - 18; // (les lignes partaient sous les onglets, 22 pixels sous le haut du cadre)
-	// Les dernieres lignes du filtre choisi au selecteur, retour a la ligne compris.
-	std::vector<std::pair<std::string, UiFlags>> wrapped;
-	for (auto it = U.chat.rbegin(); it != U.chat.rend() && wrapped.size() < static_cast<size_t>(lines); ++it) {
+	struct Row {
+		std::string label, body;
+		UiFlags labelColor, bodyColor;
+		int indent;
+	};
+	std::vector<Row> rows; // de la plus recente (en bas) a la plus ancienne
+	for (auto it = U.chat.rbegin(); it != U.chat.rend() && rows.size() < static_cast<size_t>(ChatLines); ++it) {
 		const ChatLine &line = *it;
 		if (!TabShows(U.tab, line) || U.muted.count(line.fromId) != 0) continue;
-		std::string text = line.ch == "system" ? line.text : ChannelPrefix(line) + Upper(line.fromName.empty() ? NameOf(line.fromId) : line.fromName) + " : " + line.text;
-		const std::string wrap = WordWrapString(text, w - 10, GameFont12, 1);
+		std::string label = line.ch == "system" ? std::string() : ChannelPrefix(line);
+		if (line.ch == "table") label = "[" + T("tab_table") + "] ";
+		if (line.ch == "bar") label = "[" + T("tab_bar") + "] ";
+		const std::string body = line.ch == "system" ? line.text : Upper(line.fromName.empty() ? NameOf(line.fromId) : line.fromName) + " : " + line.text;
+		const int labelW = label.empty() ? 0 : SmallWidth(label);
+		const std::string wrap = WordWrapString(Small(body), ChatWidth - labelW, GameFont12, 1);
 		std::vector<std::string> parts;
 		size_t start = 0;
 		while (start <= wrap.size()) {
@@ -1419,32 +1547,40 @@ void DrawChat(const Surface &out)
 			parts.push_back(wrap.substr(start, end - start));
 			start = end + 1;
 		}
-		// Un message entier ou rien (sauf le plus recent, coupe par le haut s'il est plus long que le cadre).
-		if (!wrapped.empty() && wrapped.size() + parts.size() > static_cast<size_t>(lines)) break;
-		for (auto part = parts.rbegin(); part != parts.rend() && wrapped.size() < static_cast<size_t>(lines); ++part)
-			wrapped.emplace_back(*part, ChannelColor(line.ch));
+		// Un message entier ou rien (sauf le plus recent, coupe par le haut s'il est plus long que la place).
+		if (!rows.empty() && rows.size() + parts.size() > static_cast<size_t>(ChatLines)) break;
+		const UiFlags bodyColor = line.ch == "system" ? UiFlags::ColorWhitegold : UiFlags::ColorWhite;
+		for (size_t k = parts.size(); k-- > 0 && rows.size() < static_cast<size_t>(ChatLines);)
+			rows.push_back({ k == 0 ? label : std::string(), parts[k], LabelColor(line.ch), bodyColor, labelW });
 	}
-	int ly = top + 22 + (lines - static_cast<int>(wrapped.size())) * 12;
-	for (auto it = wrapped.rbegin(); it != wrapped.rend(); ++it) {
-		Line(out, it->first, { x + 5, ly }, w - 10, it->second);
-		ly += 12;
+	// Au-dessus du panneau ; au-dessus du bouton « Niveau superieur » du jeu tant qu'il est la (capture 187 du user).
+	const int bottom = GetMainPanel().position.y - (LevelUpShown() ? 64 : 8);
+	int ly = bottom - static_cast<int>(rows.size()) * SmallPitch;
+	const int messagesTop = ly;
+	for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+		if (!it->label.empty())
+			DrawString(out, Small(it->label), Rectangle { { x, ly }, Size { it->indent + 4, 12 } }, { .flags = it->labelColor | UiFlags::Outlined, .spacing = 1 });
+		DrawString(out, it->body, Rectangle { { x + it->indent, ly }, Size { ChatWidth - it->indent + 4, 12 } }, { .flags = it->bodyColor | UiFlags::Outlined, .spacing = 1 });
+		ly += SmallPitch;
 	}
-	const int vy = top + 22 + lines * 12 + 2;
 	if (quick) {
-		DrawHorizontalLine(out, { x + 4, vy }, w - 8, GoldDark);
-		int qy = vy + 5;
-		Line(out, T("quick"), { x + 5, qy }, w - 10, UiFlags::ColorGold);
-		// 12 messages, 6 visibles : la liste defile avec la ligne choisie (fleches quand il en reste au-dessus ou dessous).
+		const int w = 300, h = 4 + 14 + QuickVisible * 12 + 6;
+		const int y = std::max(4, messagesTop - 6 - h);
+		Frame(out, Rectangle { { x - 2, y }, { w, h } }, true);
+		SmallLine(out, T("quick"), { x + 4, y + 4 }, w - 12, UiFlags::ColorGold);
+		const int quickAt = U.row;
+		// 12 messages, 6 visibles : la liste defile avec la ligne choisie.
 		const int first = std::clamp(quickAt - (QuickVisible - 1), 0, QuickCount - QuickVisible);
-		if (first > 0) Line(out, "^", { x + w - 14, qy }, 10, UiFlags::ColorGold);
+		if (first > 0) Line(out, "^", { x + w - 16, y + 4 }, 10, UiFlags::ColorGold);
+		int qy = y + 18;
 		for (int i = first; i < first + QuickVisible; i++) {
-			qy += 12;
 			const bool focus = quickAt == i;
-			if (focus) Spinner(out, { x + 4, qy - 1 });
-			Line(out, T("q" + std::to_string(i)), { x + 20, qy }, w - 24, focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
-			U.quickRects.emplace_back(Rectangle { { x + 2, qy }, Size { w - 4, 12 } }, i);
+			if (focus) CrossCursor(out, { x + 2, qy + 3 });
+			SmallLine(out, T("q" + std::to_string(i)), { x + 12, qy }, w - 20, focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
+			U.quickRects.emplace_back(Rectangle { { x, qy }, Size { w - 4, 12 } }, i);
+			qy += 12;
 		}
-		if (first + QuickVisible < QuickCount) Line(out, "v", { x + w - 14, qy }, 10, UiFlags::ColorGold);
+		if (first + QuickVisible < QuickCount) Line(out, "v", { x + w - 16, qy - 12 }, 10, UiFlags::ColorGold);
 	}
 }
 
@@ -1577,16 +1713,35 @@ std::optional<OwnedSurface> MouthStone;
 bool MouthStoneTried = false;
 constexpr SDL_Rect MouthCrop { 5, 10, 22, 16 };
 
+// 11/12 (agent maitre) : la bouche prend la place du bouton de discussion natif du multijoueur (PanBtnPos[6] =
+// { 87, 91, 33, 32 }, ClxDraw en (87, 122) comme DrawCtrlBtns), image entiere 0 de ctrlpan\p8but2.
 Rectangle VoiceMouthRect()
 {
 	const Point panel = GetMainPanel().position;
-	return Rectangle { panel + Displacement { 399, 100 }, Size { MouthCrop.w + 2, MouthCrop.h + 2 } };
+	return Rectangle { panel + Displacement { 87, 90 }, Size { 33, 32 } };
+}
+
+// Le liseré doré des boutons du panneau (INV, SORTS), lu dans l'image du panneau (pBtmBuff) a gauche du bouton INV :
+// trois anneaux d'un pixel autour du bouton, de l'interieur vers l'exterieur, avec leurs couleurs exactes.
+void PanelGoldRing(const Surface &out, Rectangle rect)
+{
+	constexpr int InvX = 560, InvY = 9 + 16; // le bouton INV dans pBtmBuff (PanBtnPos[4])
+	for (int k = 1; k <= 3; k++) {
+		uint8_t color = k == 1 ? 0 : (k == 2 ? GoldDark : GoldLight);
+		if (pBtmBuff && pBtmBuff->w() > InvX && pBtmBuff->h() > InvY + 10) color = (*pBtmBuff)[{ InvX - k, InvY + 10 }];
+		const int x = rect.position.x - k, y = rect.position.y - k, w = rect.size.width + 2 * k, h = rect.size.height + 2 * k;
+		if (x < 0 || y < 0 || x + w > out.w() || y + h > out.h()) continue;
+		DrawHorizontalLine(out, { x, y }, w, color);
+		DrawHorizontalLine(out, { x, y + h - 1 }, w, color);
+		DrawVerticalLine(out, { x, y }, h, color);
+		DrawVerticalLine(out, { x + w - 1, y }, h, color);
+	}
 }
 
 void DrawVoiceMouth(const Surface &out)
 {
 	const Rectangle rect = VoiceMouthRect();
-	if (rect.position.x < 0 || rect.position.y < 0 || rect.position.y + rect.size.height > out.h()) return;
+	if (rect.position.x < 3 || rect.position.y < 3 || rect.position.y + rect.size.height + 3 > out.h()) return;
 	if (!MouthStoneTried) {
 		MouthStoneTried = true;
 		try {
@@ -1599,18 +1754,15 @@ void DrawVoiceMouth(const Surface &out)
 		}
 	}
 	const int x = rect.position.x, y = rect.position.y;
-	if (MouthStone && MouthStone->w() >= MouthCrop.x + MouthCrop.w && MouthStone->h() >= MouthCrop.y + MouthCrop.h)
-		out.BlitFrom(*MouthStone, MouthCrop, { x + 1, y + 1 });
+	if (MouthStone)
+		out.BlitFrom(*MouthStone, SDL_Rect { 0, 0, std::min(MouthStone->w(), rect.size.width), std::min(MouthStone->h(), rect.size.height) }, { x, y });
 	else
-		FillRect(out, x + 1, y + 1, MouthCrop.w, MouthCrop.h, 0);
-	DrawHorizontalLine(out, { x, y }, rect.size.width, GoldDark);
-	DrawHorizontalLine(out, { x, y + rect.size.height - 1 }, rect.size.width, GoldDark);
-	DrawVerticalLine(out, { x, y }, rect.size.height, GoldDark);
-	DrawVerticalLine(out, { x + rect.size.width - 1, y }, rect.size.height, GoldDark);
+		FillRect(out, x, y, rect.size.width, rect.size.height, 0);
+	PanelGoldRing(out, rect);
 	const bool open = U.voiceChannel != "off" && !U.voiceChannel.empty() && U.voiceMic == "on";
 	if (!open) {
 		// Croix rouge de 2 pixels, ombre noire d'un pixel (comme le texte des boutons).
-		const int x0 = x + 4, y0 = y + 2, n = MouthCrop.h - 3;
+		const int x0 = x + MouthCrop.x + 3, y0 = y + MouthCrop.y + 1, n = MouthCrop.h - 3;
 		for (int pass = 0; pass < 2; pass++) {
 			const uint8_t color = pass == 0 ? 0 : PAL16_RED + 2;
 			const int d = pass == 0 ? 1 : 0;
@@ -1624,7 +1776,7 @@ void DrawVoiceMouth(const Surface &out)
 	if (rect.contains(MousePosition)) {
 		const std::string label = VoiceLine();
 		const int lw = GetLineWidth(label, GameFont12, 1) + 10;
-		const int lx = std::max(2, x + rect.size.width - lw), ly = y - 16;
+		const int lx = std::max(2, x), ly = y - 19;
 		DrawHalfTransparentRectTo(out, lx, ly, lw, 14);
 		Line(out, label, { lx + 5, ly + 1 }, lw - 10, UiFlags::ColorWhitegold);
 	}
@@ -1683,6 +1835,7 @@ void DrawChatBubble(const Surface &out)
 	} else {
 		FillRect(out, x, y, w, h, 0);
 	}
+	PanelGoldRing(out, rect); // 11/12 (agent maitre) : le liseré doré des autres boutons
 	LoadBubbleStone();
 	const int plateW = w - 8, plateH = h - 1; // la plaque dans la loge : 4 pixels de loge de chaque cote, 1 en haut
 	if (down && BubbleStone[1] && BubbleStone[1]->w() >= plateW && BubbleStone[1]->h() >= plateH) {
@@ -2097,8 +2250,7 @@ void OpenSocial()
 	U.menu = false;
 	U.row = 0;
 	const std::vector<Section> sections = Sections();
-	U.section = sections.front(); // l'invitation recue d'abord, sinon l'expedition, le groupe, les proches
-	if (U.section == Section::Chat || U.section == Section::Near) U.section = U.party.present ? Section::Group : Section::Near;
+	U.section = sections.front(); // l'invitation recue d'abord, sinon l'expedition, le groupe, les proches, la discussion
 }
 
 void ToggleSocial()
@@ -2216,6 +2368,9 @@ void ReadFacts()
 	Facts.depth = std::atoi(RetroHavenStateValue("profondeur").c_str());
 }
 
+// (11/12, journal facon WoW) Categories de la liste, dans cet ordre ; les quetes terminees a la fin.
+enum JournalCategory { CatStory, CatQuests, CatClass, CatDaily, CatEvents, CatDone };
+
 struct JournalEntry {
 	std::string title;
 	std::string objective;
@@ -2224,7 +2379,47 @@ struct JournalEntry {
 	bool haven = false;    // quete du havre : pentacles de son genre (chaines d'histoire : or)
 	bool toReturn = false; // a rendre : pleine clarte
 	HavenQuestKind kind = HavenQuestKind::Story; // couleur des pentacles (quetes simples du lot L1 : bleu)
+	// Fiche (presentation seulement : les memes etats que les sujets « Parler a X » et que l'objectif ci-dessus).
+	std::string id;       // cle du suivi (« ogd02 », « gil01 », « tre_laz », « n3 »)
+	int category = CatQuests;
+	std::string giverName, place, story, after, progress, rewardItem;
+	int gold = 0, xp = 0;
+	std::vector<RetroQuetesObjective> objectives;
 };
+
+int CategoryOf(HavenQuestKind kind, bool daily)
+{
+	if (daily) return CatDaily;
+	switch (kind) {
+	case HavenQuestKind::Story: return CatStory;
+	case HavenQuestKind::Class: return CatClass;
+	case HavenQuestKind::Daily: return CatDaily;
+	case HavenQuestKind::Event: return CatEvents;
+	default: return CatQuests;
+	}
+}
+
+// Le lieu ou se tient le donneur (noms des interieurs deja traduits par le jeu).
+std::string GiverPlace(const std::string &giver)
+{
+	if (giver == "ogden" || giver == "garda") return std::string(_("Rising Sun Tavern"));
+	if (giver == "pepin") return std::string(_("Pepin's house"));
+	if (giver == "griswold") return std::string(_("Griswold's forge"));
+	if (giver == "adria") return std::string(_("Adria's shack"));
+	if (giver == "gillian") return std::string(_("Gillian's house"));
+	if (giver == "tremain") return std::string(_("Tristram Cathedral"));
+	return T("place_town");
+}
+
+RetroQuetesObjective Objective(const std::string &text, int have, int need, bool done)
+{
+	RetroQuetesObjective o;
+	o.text = text;
+	o.have = have;
+	o.need = need;
+	o.done = done;
+	return o;
+}
 
 std::vector<JournalEntry> JournalEntries()
 {
@@ -2240,6 +2435,13 @@ std::vector<JournalEntry> JournalEntries()
 		}
 		e.haven = true;
 		e.toReturn = Facts.lazarusDead && !e.done;
+		e.id = "tre_laz";
+		e.giverName = "Tremain";
+		e.place = GiverPlace("tremain");
+		e.story = T("q_lazarus_go");
+		e.rewardItem = T("jl_lightforge");
+		e.objectives.push_back(Objective(T("jl_kill_lazarus"), Facts.lazarusDead ? 1 : 0, 1, Facts.lazarusDead || e.done));
+		e.progress = Facts.lazarusDead ? std::string() : "0/1";
 		entries.push_back(e);
 	}
 	if (Facts.Said('5')) {
@@ -2251,6 +2453,12 @@ std::vector<JournalEntry> JournalEntries()
 		}
 		e.haven = true;
 		e.toReturn = Facts.shadowfang && !e.done;
+		e.id = "tre_fle";
+		e.giverName = "Tremain";
+		e.place = GiverPlace("tremain");
+		e.story = T("q_fleshdoom_go");
+		e.objectives.push_back(Objective(T("jl_kill_fleshdoom"), Facts.fleshdoomDead ? 1 : 0, 1, Facts.fleshdoomDead || e.done));
+		e.objectives.push_back(Objective(T("jl_take_shadowfang"), Facts.shadowfang ? 1 : 0, 1, Facts.shadowfang || e.done));
 		entries.push_back(e);
 	}
 	// Gillian (HAV-GIL-01), des que son expedition est acceptee : meme etat que son sujet (retro_haven.cpp).
@@ -2259,6 +2467,7 @@ std::vector<JournalEntry> JournalEntries()
 		const int captains = std::clamp(std::atoi(RetroHavenStateValue("gillian.capitaines").c_str()), 0, 10);
 		JournalEntry e { topic.title, Tf("q_gillian_go", captains), false };
 		e.haven = true;
+		e.kind = topic.kind;
 		if (topic.state == HavenQuestState::ToReturn) {
 			e.objective = T("q_gillian_back");
 			e.toReturn = true;
@@ -2266,23 +2475,52 @@ std::vector<JournalEntry> JournalEntries()
 			e.objective = T("q_gillian_done");
 			e.done = true;
 		}
+		e.id = topic.quest.empty() ? "gil01" : topic.quest;
+		e.giverName = "Gillian";
+		e.place = GiverPlace("gillian");
+		e.story = Tf("q_gillian_go", captains);
+		e.objectives.push_back(Objective(T("jl_captains"), captains, 10, captains >= 10 || e.done));
+		e.progress = std::to_string(captains) + "/10";
 		entries.push_back(e);
 	}
-	// Quetes simples du havre (lot L1, retro_quetes.cpp) : prises, a rendre, rendues.
+	// Quetes simples du havre (lots L1, L2, journalieres ; retro_quetes.cpp) : prises, a rendre, rendues.
 	for (const RetroQuetesJournalLine &line : RetroQuetesJournal()) {
 		JournalEntry e { line.title, line.objective, line.done };
 		e.haven = true;
 		e.toReturn = line.toReturn;
 		e.kind = line.kind;
+		e.id = line.id;
+		e.category = CategoryOf(line.kind, line.daily);
+		e.giverName = line.giverName;
+		e.place = GiverPlace(line.giver);
+		e.story = line.story;
+		e.after = line.after;
+		e.progress = line.progress;
+		e.gold = line.gold;
+		e.xp = line.xp;
+		e.rewardItem = line.rewardItem;
+		e.objectives = line.objectives;
 		entries.push_back(e);
 	}
-	// Les quetes du jeu restent dans le journal, comme sans le havre.
+	for (JournalEntry &e : entries)
+		if (e.haven && e.id.rfind("tre_", 0) == 0) e.category = CatStory;
+		else if (e.haven && e.id == "gil01") e.category = CategoryOf(e.kind, false);
+	// Les quetes du jeu restent dans le journal, comme sans le havre (categorie Quetes).
 	for (int i = 0; i < MAXQUESTS; i++) {
 		const Quest &quest = Quests[i];
-		if (quest._qactive == QUEST_ACTIVE && quest._qlog) entries.push_back({ std::string(_(QuestsData[quest._qidx]._qlstr)), {}, false, i });
-		else if (quest._qactive == QUEST_DONE || quest._qactive == QUEST_HIVE_DONE) entries.push_back({ std::string(_(QuestsData[quest._qidx]._qlstr)), {}, true, i });
+		const bool active = quest._qactive == QUEST_ACTIVE && quest._qlog;
+		const bool done = quest._qactive == QUEST_DONE || quest._qactive == QUEST_HIVE_DONE;
+		if (!active && !done) continue;
+		JournalEntry e { std::string(_(QuestsData[quest._qidx]._qlstr)), {}, done, i };
+		e.id = "n" + std::to_string(i);
+		e.kind = HavenQuestKind::Simple;
+		e.category = CatQuests;
+		e.story = T("jl_native");
+		entries.push_back(e);
 	}
-	std::stable_partition(entries.begin(), entries.end(), [](const JournalEntry &e) { return !e.done; });
+	for (JournalEntry &e : entries)
+		if (e.done) e.category = CatDone;
+	std::stable_sort(entries.begin(), entries.end(), [](const JournalEntry &a, const JournalEntry &b) { return a.category < b.category; });
 	return entries;
 }
 
@@ -2594,6 +2832,333 @@ void MoveQuick(int step)
 	U.quickRow = std::clamp(U.quickRow + step, 0, QuickCount - 1);
 }
 
+// ---------------------------------------------------------------- suivi des quetes a l'ecran (11/12)
+// Garde PAR HEROS dans la cle d'etat `state.suivi` (une cle `state.*` : l'API la garde au « dernier ecrit » et la rend
+// dans player.ini, sans changement de l'API ni du site) : les ids suivis separes par des virgules, « 0 » = aucun.
+// Absente (jamais choisie) : les trois premieres quetes en cours sont suivies d'office, comme WoW.
+constexpr int TrackMax = 3;
+constexpr const char *TrackKey = "state.suivi";
+
+std::vector<std::string> TrackedIds(const std::vector<JournalEntry> &entries)
+{
+	std::vector<std::string> ids;
+	const std::string value = RetroHavenStateValue(TrackKey);
+	if (value.empty()) {
+		for (const JournalEntry &e : entries)
+			if (!e.done && ids.size() < static_cast<size_t>(TrackMax)) ids.push_back(e.id);
+		return ids;
+	}
+	size_t start = 0;
+	while (start < value.size()) {
+		size_t end = value.find(',', start);
+		if (end == std::string::npos) end = value.size();
+		const std::string id = value.substr(start, end - start);
+		if (!id.empty() && id != "0" && ids.size() < static_cast<size_t>(TrackMax)) ids.push_back(id);
+		start = end + 1;
+	}
+	return ids;
+}
+
+bool IsTracked(const std::vector<std::string> &ids, const std::string &id)
+{
+	return std::find(ids.begin(), ids.end(), id) != ids.end();
+}
+
+std::string JournalNote;
+uint32_t JournalNoteUntil = 0;
+
+void ToggleTrack(const std::vector<JournalEntry> &entries, const JournalEntry &entry)
+{
+	if (entry.done || entry.id.empty()) return;
+	std::vector<std::string> ids = TrackedIds(entries);
+	// Une quete suivie terminee depuis libere sa place.
+	ids.erase(std::remove_if(ids.begin(), ids.end(), [&](const std::string &id) {
+		return std::none_of(entries.begin(), entries.end(), [&](const JournalEntry &e) { return e.id == id && !e.done; });
+	}), ids.end());
+	auto it = std::find(ids.begin(), ids.end(), entry.id);
+	if (it != ids.end()) {
+		ids.erase(it);
+	} else if (ids.size() >= static_cast<size_t>(TrackMax)) {
+		JournalNote = T("jl_track_full");
+		JournalNoteUntil = SDL_GetTicks() + 2500;
+		PlaySFX(SfxID::MenuMove);
+		return;
+	} else {
+		ids.push_back(entry.id);
+	}
+	std::string value;
+	for (const std::string &id : ids) value += (value.empty() ? "" : ",") + id;
+	RetroHavenSetState(TrackKey, value.empty() ? "0" : value);
+	PlaySFX(SfxID::MenuSelect);
+	RetroCoreLogInfo("Haven UI: quest " + entry.id + (IsTracked(ids, entry.id) ? " tracked" : " untracked") + " (" + (value.empty() ? "0" : value) + ").");
+}
+
+// Icone du genre de la quete (couleurs deja decidees : or histoire, bleu quetes, violet classe, vert journaliere, orange
+// evenement) : un losange de 7 x 7, plein quand la quete est a rendre, creux sinon ; gris une fois terminee.
+void KindIcon(const Surface &out, Point at, const JournalEntry &e)
+{
+	const uint8_t color = e.done ? static_cast<uint8_t>(PAL16_GRAY + 6) : e.native >= 0 ? static_cast<uint8_t>(PAL16_GRAY + 2) : QuestShade(e.kind, e.toReturn ? 0 : 2);
+	for (int r = 0; r < 7; r++) {
+		const int half = r <= 3 ? r : 6 - r;
+		const int y = at.y + r;
+		if (y < 0 || y >= out.h()) continue;
+		for (int c = 3 - half; c <= 3 + half; c++) {
+			const int x = at.x + c;
+			if (x < 0 || x >= out.w()) continue;
+			const bool edge = c == 3 - half || c == 3 + half || r == 0 || r == 6;
+			if (e.toReturn || edge) out[{ x, y }] = color;
+			else out[{ x, y }] = 0;
+		}
+	}
+}
+
+std::string ShortProgress(const JournalEntry &e)
+{
+	if (e.done) return T("jl_done");
+	if (e.toReturn) return T("jl_return");
+	return e.progress;
+}
+
+// Suivi en haut a droite (sous PROCHES s'il y a du monde, sinon a sa place) : petite police, sans cadre, aligne a
+// gauche, trois quetes au plus (« Les remèdes de Pepin - Farnham 3/4 »).
+constexpr int TrackWidth = 200;
+
+void DrawTracker(const Surface &out, int top)
+{
+	const std::vector<JournalEntry> entries = JournalEntries();
+	const std::vector<std::string> ids = TrackedIds(entries);
+	const int x = std::min(NearX(out), out.w() - 6 - TrackWidth); // le bord gauche de PROCHES (cible 204)
+	const int width = out.w() - 6 - x;
+	int y = top;
+	for (const std::string &id : ids) {
+		auto it = std::find_if(entries.begin(), entries.end(), [&](const JournalEntry &e) { return e.id == id && !e.done; });
+		if (it == entries.end()) continue;
+		KindIcon(out, { x, y + 3 }, *it);
+		const std::string progress = ShortProgress(*it);
+		const std::string text = progress.empty() ? it->title : it->title + " - " + progress;
+		SmallLine(out, text, { x + 11, y }, width - 11, it->toReturn ? UiFlags::ColorGold : UiFlags::ColorWhite);
+		y += SmallPitch + 1;
+	}
+}
+
+// ---------------------------------------------------------------- journal facon WoW (11/12) : LISTE puis FICHE
+// Dans le panneau natif des quetes (bouton QUETES, touche Q) : liste rangee par categorie, curseur, A ouvre la fiche,
+// Y ajoute ou retire du suivi, B ferme (fiche : B revient a la liste) ; souris : un clic sur une ligne ouvre sa fiche,
+// boutons SUIVRE et RETOUR dans la fiche.
+std::string JournalSheet;                                   // id de la quete dont la fiche est ouverte, vide : la liste
+std::vector<std::pair<Rectangle, int>> JournalRowRects;     // lignes visibles de la liste (clic)
+Rectangle JournalTrackButton {}, JournalBackButton {};      // boutons de la fiche
+int JournalScroll = 0;
+
+// Vide le panneau (le cadre de pierre natif reste) : 257 x 300 a partir de (32, 26) du panneau, comme le journal natif.
+constexpr int JX = 32, JTop = 22, JHeight = 306, JWidth = 257;
+
+Point JP(int x, int y)
+{
+	return GetPanelPosition(UiPanels::Quest, { x, y });
+}
+
+void JournalHeader(const Surface &out, const std::string &text, int y)
+{
+	SmallLine(out, text, JP(JX + 2, y), JWidth - 4, UiFlags::ColorGold);
+	const Point a = JP(JX + 2, y + 11);
+	DrawHorizontalLine(out, a, JWidth - 6, GoldDark);
+}
+
+void DrawJournalList(const Surface &out, const std::vector<JournalEntry> &entries)
+{
+	const int count = static_cast<int>(entries.size());
+	const int active = static_cast<int>(std::count_if(entries.begin(), entries.end(), [](const JournalEntry &e) { return e.haven && !e.done; }));
+	DrawString(out, Tf("jl_title", active, 12), Rectangle { JP(JX, JTop), Size { JWidth, 14 } }, { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 1 });
+	JournalRowRects.clear();
+	if (count == 0) {
+		DrawString(out, T("q_none"), Rectangle { JP(JX, JTop + JHeight / 2 - 6), Size { JWidth, 14 } }, { .flags = UiFlags::ColorWhitegold | UiFlags::AlignCenter });
+		return;
+	}
+	JournalSelected = std::clamp(JournalSelected, 0, count - 1);
+	// Lignes a dessiner : intertitre de categorie (15 px) puis les quetes (13 px).
+	struct Visual {
+		int entry; // -1 : intertitre
+		int category;
+		int y, h;
+	};
+	std::vector<Visual> visuals;
+	int y = 0, category = -1;
+	for (int i = 0; i < count; i++) {
+		if (entries[i].category != category) {
+			category = entries[i].category;
+			visuals.push_back({ -1, category, y, 15 });
+			y += 15;
+		}
+		visuals.push_back({ i, category, y, 13 });
+		y += 13;
+	}
+	const int listTop = JTop + 20, listHeight = JHeight - 20 - 16;
+	int selectedY = 0;
+	for (const Visual &v : visuals)
+		if (v.entry == JournalSelected) selectedY = v.y;
+	if (selectedY < JournalScroll) JournalScroll = std::max(0, selectedY - 15);
+	if (selectedY + 13 > JournalScroll + listHeight) JournalScroll = selectedY + 13 - listHeight;
+	JournalScroll = std::clamp(JournalScroll, 0, std::max(0, y - listHeight));
+	const std::vector<std::string> tracked = TrackedIds(entries);
+	const Point mouse = MousePosition;
+	for (const Visual &v : visuals) {
+		const int vy = listTop + v.y - JournalScroll;
+		if (vy < listTop || vy + v.h > listTop + listHeight + 1) continue;
+		if (v.entry < 0) {
+			JournalHeader(out, T("jl_cat" + std::to_string(v.category)), vy + 1);
+			continue;
+		}
+		const JournalEntry &e = entries[v.entry];
+		const Rectangle row { JP(JX, vy), Size { JWidth, 13 } };
+		JournalRowRects.emplace_back(row, v.entry);
+		if (row.contains(mouse) && ControlMode == ControlTypes::KeyboardAndMouse) JournalSelected = v.entry;
+		const bool marked = v.entry == JournalSelected;
+		if (marked) {
+			// Curseur ▶ (triangle dore de 4 x 7)
+			const Point c = JP(JX + 2, vy + 2);
+			for (int r = 0; r < 4; r++) DrawVerticalLine(out, c + Displacement { r, r }, 7 - 2 * r, GoldLight);
+		}
+		KindIcon(out, JP(JX + 10, vy + 2), e);
+		const std::string progress = ShortProgress(e);
+		const int progressW = progress.empty() ? 0 : SmallWidth(progress) + 4;
+		const bool isTracked = !e.done && IsTracked(tracked, e.id);
+		const UiFlags titleColor = e.done ? UiFlags::ColorWhitegold : marked ? UiFlags::ColorWhite : UiFlags::ColorWhitegold;
+		SmallLine(out, e.title, JP(JX + 21, vy), JWidth - 21 - progressW - (isTracked ? 10 : 0), titleColor);
+		if (!progress.empty())
+			DrawString(out, Small(progress), Rectangle { JP(JX + JWidth - progressW - 2, vy), Size { progressW, 12 } },
+			    { .flags = (e.toReturn ? UiFlags::ColorGold : UiFlags::ColorWhitegold) | UiFlags::AlignRight | UiFlags::Outlined, .spacing = 1 });
+		if (isTracked) {
+			// Suivie : une coche doree avant l'avancement.
+			const Point k = JP(JX + JWidth - progressW - 11, vy + 4);
+			for (int t = 0; t < 3; t++) out[k + Displacement { t, 2 + t }] = GoldLight;
+			for (int t = 0; t < 5; t++) out[k + Displacement { 2 + t, 4 - t }] = GoldLight;
+		}
+	}
+	if (JournalScroll > 0) Line(out, "^", JP(JX + JWidth - 10, listTop - 10), 10, UiFlags::ColorGold);
+	if (JournalScroll + listHeight < y) Line(out, "v", JP(JX + JWidth - 10, listTop + listHeight - 4), 10, UiFlags::ColorGold);
+	const bool note = SDL_GetTicks() < JournalNoteUntil;
+	DrawString(out, Small(note ? JournalNote : T("jl_hint")), Rectangle { JP(JX, JTop + JHeight - 12), Size { JWidth, 12 } },
+	    { .flags = (note ? UiFlags::ColorRed : UiFlags::ColorWhitegold) | UiFlags::AlignCenter | UiFlags::KerningFitSpacing, .spacing = 1 });
+}
+
+void CheckBox(const Surface &out, Point at, bool checked)
+{
+	DrawHorizontalLine(out, at, 7, GoldDark);
+	DrawHorizontalLine(out, at + Displacement { 0, 6 }, 7, GoldDark);
+	DrawVerticalLine(out, at, 7, GoldDark);
+	DrawVerticalLine(out, at + Displacement { 6, 0 }, 7, GoldDark);
+	if (!checked) return;
+	for (int t = 0; t < 3; t++) out[at + Displacement { 1 + t, 3 + t }] = GoldLight;
+	for (int t = 0; t < 5; t++) out[at + Displacement { 3 + t, 5 - t - 1 }] = GoldLight;
+}
+
+void DrawJournalSheet(const Surface &out, const std::vector<JournalEntry> &entries, const JournalEntry &e)
+{
+	int y = JTop;
+	const int x = JX + 4, w = JWidth - 8;
+	DrawString(out, Fit(e.title, w), Rectangle { JP(x, y), Size { w, 14 } }, { .flags = UiFlags::ColorWhite, .spacing = 1 });
+	y += 15;
+	if (!e.giverName.empty()) {
+		SmallLine(out, e.place.empty() ? Tf("jl_given_short", e.giverName) : Tf("jl_given", e.giverName, e.place), JP(x, y), w, UiFlags::ColorWhitegold);
+		y += 13;
+	}
+	JournalHeader(out, T("jl_objectives"), y);
+	y += 15;
+	std::vector<RetroQuetesObjective> objectives = e.objectives;
+	if (objectives.empty() && !e.objective.empty()) objectives.push_back(Objective(e.objective, 0, 0, e.done));
+	if (!e.giverName.empty() && e.haven) objectives.push_back(Objective(Tf("jl_back_to", e.giverName), 0, 0, e.done));
+	for (const RetroQuetesObjective &o : objectives) {
+		if (y > JTop + JHeight - 90) break;
+		CheckBox(out, JP(x, y + 2), o.done);
+		const std::string count = o.need > 0 ? std::to_string(std::min(o.have, o.need)) + "/" + std::to_string(o.need) : std::string();
+		const int countW = count.empty() ? 0 : SmallWidth(count) + 4;
+		// Objectif sans compteur (texte long d'une quete sans fiche) : sur plusieurs lignes.
+		if (o.need == 0 && SmallWidth(o.text) > w - 12) {
+			const std::string wrap = WordWrapString(Small(o.text), w - 12, GameFont12, 1);
+			const int n = std::min(4, static_cast<int>(std::count(wrap.begin(), wrap.end(), '\n')) + 1);
+			DrawString(out, wrap, Rectangle { JP(x + 11, y), Size { w - 12, n * SmallPitch } },
+			    { .flags = (o.done ? UiFlags::ColorWhitegold : UiFlags::ColorWhite) | UiFlags::Outlined, .spacing = 1, .lineHeight = SmallPitch });
+			y += n * SmallPitch + 2;
+			continue;
+		}
+		SmallLine(out, o.text, JP(x + 11, y), w - 12 - countW, o.done ? UiFlags::ColorWhitegold : UiFlags::ColorWhite);
+		if (!count.empty())
+			DrawString(out, Small(count), Rectangle { JP(x + w - countW, y), Size { countW, 12 } },
+			    { .flags = (o.done ? UiFlags::ColorGold : UiFlags::ColorWhite) | UiFlags::AlignRight | UiFlags::Outlined, .spacing = 1 });
+		y += 13;
+	}
+	// Recompense en bas, recit entre les deux (coupe s'il manque de place).
+	std::string reward;
+	if (e.gold > 0) reward += Tf("jl_gold", e.gold);
+	if (e.xp > 0) reward += (reward.empty() ? "" : ", ") + Tf("jl_xp", e.xp);
+	if (!e.rewardItem.empty()) reward += (reward.empty() ? "" : ", ") + e.rewardItem;
+	const std::string rewardWrap = reward.empty() ? std::string() : WordWrapString(reward, w, GameFont12, 1);
+	const std::string afterWrap = e.after.empty() ? std::string() : WordWrapString(e.after, w, GameFont12, 1);
+	const auto lines = [](const std::string &t) { return t.empty() ? 0 : static_cast<int>(std::count(t.begin(), t.end(), '\n')) + 1; };
+	const int rewardH = reward.empty() && e.after.empty() ? 0 : 16 + (lines(rewardWrap) + lines(afterWrap)) * 12 + 2;
+	const int buttonsY = JTop + JHeight - 34;
+	if (!e.story.empty()) {
+		y += 3;
+		const std::string story = "\xC2\xAB " + e.story + " \xC2\xBB";
+		const std::string wrap = WordWrapString(story, w, GameFont12, 1);
+		const int room = std::max(0, (buttonsY - rewardH - 4 - y) / 12);
+		int n = std::min(room, lines(wrap));
+		std::string shown = wrap;
+		if (n < lines(wrap)) {
+			size_t pos = 0;
+			for (int k = 0; k < n && pos != std::string::npos; k++) pos = shown.find('\n', pos + (k == 0 ? 0 : 1));
+			if (pos != std::string::npos) shown.resize(pos);
+			shown += "..";
+		}
+		if (n > 0) DrawString(out, shown, Rectangle { JP(x, y), Size { w, n * 12 } }, { .flags = UiFlags::ColorWhitegold, .spacing = 1, .lineHeight = 12 });
+		y += n * 12;
+	}
+	if (rewardH > 0) {
+		int ry = buttonsY - rewardH;
+		JournalHeader(out, T("jl_reward"), ry);
+		ry += 16;
+		if (!rewardWrap.empty()) {
+			DrawString(out, rewardWrap, Rectangle { JP(x, ry), Size { w, lines(rewardWrap) * 12 } }, { .flags = UiFlags::ColorGold, .spacing = 1, .lineHeight = 12 });
+			ry += lines(rewardWrap) * 12;
+		}
+		if (!afterWrap.empty()) DrawString(out, afterWrap, Rectangle { JP(x, ry), Size { w, lines(afterWrap) * 12 } }, { .flags = UiFlags::ColorWhitegold, .spacing = 1, .lineHeight = 12 });
+	}
+	const bool tracked = IsTracked(TrackedIds(entries), e.id);
+	JournalTrackButton = Rectangle { JP(JX + 8, buttonsY + 4), Size { 120, 16 } };
+	JournalBackButton = Rectangle { JP(JX + JWidth - 8 - 100, buttonsY + 4), Size { 100, 16 } };
+	if (!e.done) Button(out, JournalTrackButton, T(tracked ? "jl_untrack" : "jl_track"), false, true);
+	Button(out, JournalBackButton, T("jl_back"), false, true);
+	const bool note = SDL_GetTicks() < JournalNoteUntil;
+	DrawString(out, Small(note ? JournalNote : T("jl_hint_sheet")), Rectangle { JP(JX, JTop + JHeight - 12), Size { JWidth, 12 } },
+	    { .flags = (note ? UiFlags::ColorRed : UiFlags::ColorWhitegold) | UiFlags::AlignCenter, .spacing = 1 });
+}
+
+const JournalEntry *SheetEntry(const std::vector<JournalEntry> &entries)
+{
+	if (JournalSheet.empty()) return nullptr;
+	for (const JournalEntry &e : entries)
+		if (e.id == JournalSheet) return &e;
+	return nullptr;
+}
+
+void JournalOpenSheet(const std::vector<JournalEntry> &entries)
+{
+	if (JournalSelected < 0 || JournalSelected >= static_cast<int>(entries.size())) return;
+	JournalSheet = entries[JournalSelected].id;
+	PlaySFX(SfxID::MenuSelect);
+}
+
+void JournalTrackCurrent()
+{
+	const std::vector<JournalEntry> entries = JournalEntries();
+	if (const JournalEntry *e = SheetEntry(entries); e != nullptr) {
+		ToggleTrack(entries, *e);
+		return;
+	}
+	if (JournalSelected >= 0 && JournalSelected < static_cast<int>(entries.size())) ToggleTrack(entries, entries[JournalSelected]);
+}
+
 } // namespace
 
 // ---------------------------------------------------------------- recapitulatif d'expedition (10/12)
@@ -2848,22 +3413,27 @@ void RetroHavenUiDraw(const Surface &out)
 	const bool leftBusy = chrflag || QuestLogIsOpen || IsStashOpen;
 	const bool rightBusy = invflag || sbookflag;
 	if (!leftBusy) {
-		int bottom = DrawGroup(view);
+		// Cible 204 du user (11/12) : le lieu en haut a gauche, le groupe dessous, sans cadre.
+		const int top = DrawPlaceName(view);
+		const int bottom = DrawGroup(view, top);
 		DrawExpeditionPrompt(view, bottom);
-		if (U.menu && U.section == Section::Group) DrawMenu(view, 6 + 18 + std::max(0, U.row) * 26);
+		if (U.menu && U.section == Section::Group) DrawMenu(view, GroupTop + 13 + std::max(0, U.row) * GroupPitch);
 	}
 	if (!rightBusy) {
 		const auto nearby = NearList();
 		int bottom = DrawNear(view, nearby);
-		if (U.menu && U.section != Section::Group) DrawMenu(view, 6 + 18 + std::max(0, U.row) * 26);
-		bottom = DrawInvite(view, bottom);
+		if (U.menu && U.section != Section::Group) DrawMenu(view, 6 + 13 + std::max(0, U.row) * NearPitch);
+		bottom = DrawInvite(view, std::max(bottom, 2));
 		DrawInspect(view, bottom);
+		// Suivi des quetes : sous PROCHES (ou a sa place) ; masque pendant les menus, le mode social et la saisie.
+		const bool busy = U.menu || U.social || talkflag || spselflag || gmenu_is_active() || !U.invites.empty();
+		if (!busy) DrawTracker(view, bottom == 0 ? 6 : bottom + 6);
 	}
 	if (!leftBusy) {
 		DrawChat(view);
 		DrawQuickList(view);
 		if (U.vote.present && U.vote.state == "open" && FindChoice(U.vote.id) != nullptr && !U.social)
-			Line(view, T("vote_running"), { 6, view.h() - 16 }, 300, UiFlags::ColorGold | UiFlags::Outlined);
+			SmallLine(view, T("vote_running"), { 8, view.h() - 14 }, 300, UiFlags::ColorGold);
 	}
 }
 
@@ -2892,6 +3462,7 @@ bool RetroHavenUiChatOpen()
 bool RetroHavenUiPanelClick(Point mouse)
 {
 	if (!RetroHavenActive() || !U.started || RetroHavenPlaceId().empty()) return false;
+	if (QuestLogIsOpen && GetLeftPanel().contains(mouse)) return RetroHavenUiQuestlogClick(mouse); // journal (11/12)
 	if (U.dialog) {
 		// Dialogue a choix : un clic sur une ligne la choisit (comme A) ; ailleurs, rien (ni fermeture, ni pas du heros).
 		for (const auto &[rect, row] : U.dialogRects) {
@@ -2974,6 +3545,16 @@ bool RetroHavenUiPadButton(ControllerButton button, bool up)
 		return consume();
 	}
 	if (NativeScreenOpen() && !U.dialog) return false;
+	// Journal du havre ouvert (11/12) : Y ajoute ou retire du suivi ; B dans la fiche revient a la liste (A et la croix
+	// restent au journal natif, qui appelle RetroHavenUiQuestlogEnter et RetroHavenUiQuestlogMove).
+	if (QuestLogIsOpen && !PadMenuNavigatorActive) {
+		if (b == ControllerButton_BUTTON_Y) {
+			JournalTrackCurrent();
+			return consume();
+		}
+		if (b == ControllerButton_BUTTON_B && RetroHavenUiQuestlogBack()) return consume();
+		return false;
+	}
 	// START tenu (navigateur natif) : Y = mode social, B = discussion repliee ou depliee.
 	if (PadMenuNavigatorActive) {
 		if (b == ControllerButton_BUTTON_Y) {
@@ -3044,6 +3625,14 @@ bool RetroHavenUiPressKey(SDL_Keycode key)
 			return true;
 		}
 		return false;
+	}
+	if (QuestLogIsOpen && !U.social && !U.dialog) {
+		// Journal (11/12) : Y ou T suivre, Echap ou Retour arriere : de la fiche a la liste.
+		if (key == SDLK_y || key == SDLK_t) {
+			JournalTrackCurrent();
+			return true;
+		}
+		if ((key == SDLK_ESCAPE || key == SDLK_BACKSPACE) && RetroHavenUiQuestlogBack()) return true;
 	}
 	if (!U.social && !U.dialog) {
 		if (key == SDLK_o && !NativeScreenOpen()) {
@@ -3166,7 +3755,7 @@ bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &
 	const Rectangle field = TalkFieldRect();
 	Frame(out, field, true);
 	// L'aide en entier (sans « .. ») : espacement serre plutot que coupe.
-	DrawString(out, T("talk_hint_panel"), Rectangle { panel + Displacement { 184, 104 }, Size { 210, 12 } }, // la bouche du micro suit
+	DrawString(out, T("talk_hint_panel"), Rectangle { panel + Displacement { 184, 104 }, Size { 236, 12 } }, // la bulle suit (la bouche est a gauche, 11/12)
 	    { .flags = UiFlags::ColorGold | UiFlags::KerningFitSpacing, .spacing = 0 });
 	text = field.position + Displacement { 6, 4 };
 	textWidth = field.size.width - 12;
@@ -3319,86 +3908,32 @@ std::vector<RetroHavenRune> RetroHavenUiRunes()
 void RetroHavenUiQuestlogStart()
 {
 	JournalSelected = 0;
+	JournalSheet.clear();
+	JournalScroll = 0;
 }
 
 bool RetroHavenUiDrawQuestLog(const Surface &out)
 {
 	if (!RetroHavenActive()) return false;
 	const std::vector<JournalEntry> entries = JournalEntries();
-	const int active = static_cast<int>(std::count_if(entries.begin(), entries.end(), [](const JournalEntry &e) { return !e.done; }));
-	if (active == 0) JournalSelected = -1;
-	else JournalSelected = std::clamp(JournalSelected, 0, active - 1);
-	constexpr int X = 32, Top = 26, Height = 300, Width = 257;
-	if (entries.empty()) {
-		DrawString(out, T("q_none"), { GetPanelPosition(UiPanels::Quest, { X, Top + Height / 2 - 6 }), { Width, 0 } },
-		    { .flags = UiFlags::ColorWhitegold | UiFlags::AlignCenter });
+	if (const JournalEntry *e = SheetEntry(entries); e != nullptr) {
+		JournalRowRects.clear();
+		DrawJournalSheet(out, entries, *e);
 		return true;
 	}
-	const int count = static_cast<int>(entries.size());
-	// Quetes en cours (titre, puis objectif courant en dessous), puis quetes finies sous un titre.
-	// Objectif en entier (huit lignes au plus, garde-fou), dans la largeur du panneau.
-	std::vector<std::string> wraps(entries.size());
-	int objectives = 0;
-	for (size_t i = 0; i < entries.size(); i++) {
-		if (entries[i].done || entries[i].objective.empty()) continue;
-		wraps[i] = WordWrapString(entries[i].objective, Width - 16, GameFont12, 1);
-		int n = 0;
-		size_t pos = 0;
-		for (; n < 8; n++) {
-			pos = wraps[i].find('\n', pos);
-			if (pos == std::string::npos) break;
-			if (n == 7) wraps[i].resize(pos);
-			pos++;
-		}
-		objectives += std::min(n + 1, 8);
-	}
-	const bool doneHeader = active < count;
-	const int gap = doneHeader ? 22 : 0;
-	const int spacing = std::clamp((Height - gap - objectives * 13) / std::max(count, 1), 14, 24);
-	int y = Top + std::max(0, (Height - (count * spacing + objectives * 13 + gap)) / 2);
-	for (int i = 0; i < count; i++) {
-		if (i == active && doneHeader) {
-			y += 6;
-			DrawString(out, T("q_done_header"), { GetPanelPosition(UiPanels::Quest, { X, y }), { Width, 0 } },
-			    { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 2 });
-			y += gap - 6;
-		}
-		const std::string title = Fit(entries[i].title, Width - 50);
-		const int width = GetLineWidth(title);
-		const int x = X + std::max((Width - width) / 2, 0);
-		const bool marked = i == JournalSelected;
-		// Pentacles d'une quete du havre a la couleur de son genre (chaines d'histoire : or ; a rendre : pleine clarte).
-		const uint8_t *trn = entries[i].haven ? RetroHavenUiPentTrn(entries[i].kind, entries[i].toReturn ? HavenQuestState::ToReturn : HavenQuestState::Taken) : nullptr;
-		const auto pent = [&](Point at) {
-			if (trn != nullptr) ClxDrawTRN(out, at, (*pSPentSpn2Cels)[PentSpn2Spin()], trn);
-			else ClxDraw(out, at, (*pSPentSpn2Cels)[PentSpn2Spin()]);
-		};
-		if (marked && pSPentSpn2Cels) pent(GetPanelPosition(UiPanels::Quest, { x - 20, y + 13 }));
-		DrawString(out, title, { GetPanelPosition(UiPanels::Quest, { x, y }), { Width, 0 } },
-		    { .flags = entries[i].done ? UiFlags::ColorWhitegold : UiFlags::ColorWhite });
-		if (marked && pSPentSpn2Cels) pent(GetPanelPosition(UiPanels::Quest, { x + width + 7, y + 13 }));
-		if (!wraps[i].empty()) {
-			y += 14;
-			const int n = static_cast<int>(std::count(wraps[i].begin(), wraps[i].end(), '\n')) + 1;
-			DrawString(out, wraps[i], { GetPanelPosition(UiPanels::Quest, { X + 8, y }), { Width - 16, n * 13 } },
-			    { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 1, .lineHeight = 13 });
-			y += (n - 1) * 13;
-		}
-		y += spacing;
-	}
+	JournalSheet.clear();
+	JournalTrackButton = JournalBackButton = Rectangle {};
+	DrawJournalList(out, entries);
 	return true;
 }
 
 bool RetroHavenUiQuestlogMove(int step)
 {
 	if (!RetroHavenActive()) return false;
-	const std::vector<JournalEntry> entries = JournalEntries();
-	const int active = static_cast<int>(std::count_if(entries.begin(), entries.end(), [](const JournalEntry &e) { return !e.done; }));
-	if (active == 0) {
-		JournalSelected = -1;
-		return true;
-	}
-	JournalSelected = (std::max(JournalSelected, 0) + step + active) % active;
+	if (!JournalSheet.empty()) return true; // la fiche : rien a parcourir
+	const int count = static_cast<int>(JournalEntries().size());
+	if (count == 0) return true;
+	JournalSelected = (std::max(JournalSelected, 0) + step + count) % count;
 	PlaySFX(SfxID::MenuMove);
 	return true;
 }
@@ -3406,15 +3941,34 @@ bool RetroHavenUiQuestlogMove(int step)
 bool RetroHavenUiQuestlogEnter()
 {
 	if (!RetroHavenActive()) return false;
-	PlaySFX(SfxID::MenuSelect);
-	const std::vector<JournalEntry> entries = JournalEntries();
-	if (JournalSelected >= 0 && JournalSelected < static_cast<int>(entries.size()) && !entries[JournalSelected].done) {
-		const JournalEntry &entry = entries[JournalSelected];
-		if (entry.native >= 0) InitQTextMsg(Quests[entry.native]._qmsg);
-		else InitQTextLine(entry.title + "\n\n" + entry.objective, SfxID::None);
-	}
-	QuestLogIsOpen = false;
+	// A (ou Entree) : la fiche de la quete choisie ; dans la fiche, rien (B revient a la liste). Le journal reste ouvert.
+	if (JournalSheet.empty()) JournalOpenSheet(JournalEntries());
 	return true;
+}
+
+bool RetroHavenUiQuestlogBack()
+{
+	if (!RetroHavenActive() || !QuestLogIsOpen || JournalSheet.empty()) return false;
+	JournalSheet.clear();
+	PlaySFX(SfxID::MenuMove);
+	return true;
+}
+
+bool RetroHavenUiQuestlogClick(Point mouse)
+{
+	if (!RetroHavenActive() || !QuestLogIsOpen) return false;
+	if (!JournalSheet.empty()) {
+		if (JournalTrackButton.contains(mouse)) JournalTrackCurrent();
+		else if (JournalBackButton.contains(mouse)) RetroHavenUiQuestlogBack();
+		return GetLeftPanel().contains(mouse);
+	}
+	for (const auto &[rect, entry] : JournalRowRects) {
+		if (!rect.contains(mouse)) continue;
+		JournalSelected = entry;
+		JournalOpenSheet(JournalEntries());
+		return true;
+	}
+	return GetLeftPanel().contains(mouse);
 }
 
 } // namespace devilution

@@ -9174,6 +9174,9 @@ msgstr ""
 msgid "Enter her house"
 msgstr ""
 
+msgid "Enter the cathedral"
+msgstr ""
+
 msgid "You sit down at the bar."
 msgstr ""
 
