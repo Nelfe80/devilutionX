@@ -4164,11 +4164,13 @@ void ProcessMonsters()
 				monster.activeForTicks--;
 			}
 		}
-#ifdef DEVILUTIONX_LIBRETRO
-		if (leveltype == DTYPE_TOWN)
-			RetroEventsAim(monster); // lot L5: the event leads its monsters (the demon goes for the cows)
-#endif
 		while (true) {
+#ifdef DEVILUTIONX_LIBRETRO
+			// lot L5: the event leads its monsters (the demon goes for the cows), before each decision: M_StartStand
+			// calls UpdateEnemy, which puts the hero back as the target at the end of every step.
+			if (leveltype == DTYPE_TOWN)
+				RetroEventsAim(monster);
+#endif
 			if ((monster.flags & MFLAG_SEARCH) == 0 || !AiPlanPath(monster)) {
 				AiProc[static_cast<int8_t>(monster.ai)](monster);
 			}
