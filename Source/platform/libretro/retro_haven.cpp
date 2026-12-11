@@ -339,6 +339,7 @@ struct HavenState {
 	// Tile where the hero last stood (CheckTriggers): a way is taken only by stepping onto it.
 	Point standLast { -1, -1 };
 	Point aheadLast { -1, -1 }; // the door or exit taken from the tile in front of it (RetroHavenCheckDoorAhead)
+	std::string aheadPlace; // where aheadLast was taken: back in another place it no longer counts (11/12)
 	// Interior seat reserved by the hero (walking to it, then seated).
 	int seatTable = -1;
 	int seatNumber = 0;
@@ -2174,12 +2175,15 @@ bool RetroHavenCheckDoorAhead()
 	// the band under the forge awning) is taken by any step that goes into it, from a tile outside it.
 	if (!player.isWalking() || ahead == player.position.tile) return false;
 	const bool lastStep = player.walkpath[0] == WALK_NONE;
-	if (ahead == H.aheadLast) return true; // the same step, already handled (or held)
 	const char *place = CurrentPlace();
 	if (*place == '\0') return false;
+	// The same step, already handled; only in the same place (11/12, bench: out of the tavern without standing still,
+	// the first step back towards its door was swallowed and the hero walked onto the door).
+	if (ahead == H.aheadLast && H.aheadPlace == place) return true;
 	if (const InteriorLayout *room = Here(); room != nullptr) {
 		if (lastStep && std::find(room->exits.begin(), room->exits.end(), ahead) != room->exits.end()) {
 			RetroCoreLogInfo(std::string("Haven: exit of the ") + place + " from the tile in front of it.");
+			H.aheadPlace = place;
 			RetroHavenLeaveInterior();
 			H.aheadLast = ahead;
 			return true;
@@ -2194,6 +2198,7 @@ bool RetroHavenCheckDoorAhead()
 		if (stextflag != TalkID::None || qtextflag) return false;
 		if (layout.parent == "town" && VillageOwnerAtDoor(InteriorDefs[i].id, layout.door)) return false;
 		RetroCoreLogInfo(std::string("Haven: door of the ") + InteriorDefs[i].id + " from the tile in front of it.");
+		H.aheadPlace = place;
 		EnterInterior(i, std::nullopt);
 		H.aheadLast = ahead;
 		return true;
