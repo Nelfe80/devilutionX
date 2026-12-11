@@ -2059,7 +2059,7 @@ std::vector<JournalEntry> JournalEntries()
 	}
 	// Gillian (HAV-GIL-01), des que son expedition est acceptee : meme etat que son sujet (retro_haven.cpp).
 	for (const RetroFolkQuestLine &topic : RetroHavenTopicsOf("gillian")) {
-		if (topic.state == HavenQuestState::ToTake) continue;
+		if (topic.state == HavenQuestState::ToTake || topic.action >= RetroQuetesActionBase) continue; // L1 : plus bas
 		const int captains = std::clamp(std::atoi(RetroHavenStateValue("gillian.capitaines").c_str()), 0, 10);
 		JournalEntry e { topic.title, Tf("q_gillian_go", captains), false };
 		e.haven = true;
