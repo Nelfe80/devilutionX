@@ -62,6 +62,7 @@
 
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ville_jour.h"
@@ -868,6 +869,9 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
 	if (bItem > 0 && !Items[bItem - 1]._iPostDraw) {
 		DrawItem(out, static_cast<int8_t>(bItem - 1), targetBufferPosition);
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroRecolteDraw(out, tilePosition, targetBufferPosition); // NelfePlay : recolte du havre (L2), vue de CE heros
+#endif
 
 	if (TileContainsDeadPlayer(tilePosition)) {
 		DrawDeadPlayer(out, tilePosition, targetBufferPosition);

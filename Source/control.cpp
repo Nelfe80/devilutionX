@@ -60,6 +60,7 @@
 #include "utils/str_cat.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
 #endif
 #include "utils/string_or_view.hpp"
@@ -1252,6 +1253,10 @@ void DrawInfoBox(const Surface &out)
 				InfoString = std::move(name);
 				if (std::string quest = RetroHavenUiHoverQuest(RetroHavenFolkHoverId()); !quest.empty())
 					AddPanelString(std::move(quest));
+			} else if (std::string harvest = RetroRecolteHoverName(); !harvest.empty()) { // NelfePlay : recolte (L2)
+				InfoColor = UiFlags::ColorWhitegold;
+				InfoString = std::move(harvest);
+				if (std::string hint = RetroRecolteHoverHint(); !hint.empty()) AddPanelString(std::move(hint));
 			}
 		}
 #endif

@@ -33,6 +33,7 @@
 #include "diablo_msg.hpp"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_quetes.h"
 #include "platform/libretro/retro_village.h"
 #endif
 
@@ -2388,6 +2389,9 @@ void SetupTownStores()
 	SpawnHealer(l);
 	SpawnBoy(myPlayer.getCharacterLevel());
 	SpawnPremium(myPlayer);
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroQuetesStoresReady(); // NelfePlay : quetes du havre (L1), marchands qui changent pour ce heros
+#endif
 }
 
 void FreeStoreMem()

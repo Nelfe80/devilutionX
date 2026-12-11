@@ -24,6 +24,7 @@
 #include "utils/utf8.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_recolte.h"
 #endif
 
 #ifdef _DEBUG
@@ -1342,6 +1343,23 @@ void DrawHavenRunes(const Surface &out, const Displacement &myPlayerOffset)
 		DrawMapStar(out, screen + Displacement { 0, 1 }, radius, 0);
 		DrawMapEllipse(out, screen, radius, rune.color);
 		DrawMapStar(out, screen, radius, rune.color);
+	}
+	// NelfePlay (L2) : les points de recolte et d'examen de CE heros, petits losanges dores.
+	for (const Point tile : RetroRecoltePointsIci()) {
+		const int px = tile.x - 2 * AutomapOffset.deltaX - ViewPosition.x;
+		const int py = tile.y - 2 * AutomapOffset.deltaY - ViewPosition.y;
+		Point screen = {
+			(myPlayerOffset.deltaX * scale / 100 / 2) + (px - py) * AmLine(AmLineLength::DoubleTile) + gnScreenWidth / 2,
+			(myPlayerOffset.deltaY * scale / 100 / 2) + (px + py) * AmLine(AmLineLength::FullTile) + (gnScreenHeight - GetMainPanel().size.height) / 2
+		};
+		if (CanPanelsCoverView()) {
+			if (IsRightPanelOpen())
+				screen.x -= 160;
+			if (IsLeftPanelOpen())
+				screen.x += 160;
+		}
+		screen.y -= AmLine(AmLineLength::FullTile);
+		DrawDiamond(out, screen, PAL16_YELLOW + 2);
 	}
 }
 #endif

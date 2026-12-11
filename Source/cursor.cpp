@@ -38,6 +38,7 @@
 #include "utils/utf8.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_recolte.h"
 #endif
 
 namespace devilution {
@@ -781,6 +782,7 @@ void CheckCursMove()
 	pcursmonst = -1;
 #ifdef DEVILUTIONX_LIBRETRO
 	RetroHavenClearFolkHover();
+	RetroRecolteClearHover(); // NelfePlay : recolte du havre (L2)
 #endif
 	ObjectUnderCursor = nullptr;
 	pcursitem = -1;
@@ -833,6 +835,11 @@ void CheckCursMove()
 #ifdef DEVILUTIONX_LIBRETRO
 	// NelfePlay haven: a person of an interior under the cursor, like a townsperson of the game.
 	if (RetroHavenHoverFolkAt(currentTile)) {
+		cursPosition = currentTile;
+		return;
+	}
+	// NelfePlay haven (L2) : un point de recolte ou une stele a examiner sous le curseur.
+	if (RetroRecolteHoverAt(currentTile)) {
 		cursPosition = currentTile;
 		return;
 	}
