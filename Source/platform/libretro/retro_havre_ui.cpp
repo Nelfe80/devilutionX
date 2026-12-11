@@ -2309,7 +2309,8 @@ void UpdateHails(uint32_t now)
 		} else {
 			memoryKey = "state.salut." + folk.id;
 			memory = RetroHavenStateValue(memoryKey);
-			const std::string mark = chosen->quest + kind;
+			// L2 : une journaliere salue a nouveau chaque jour de jeu (la marque porte le jour).
+			const std::string mark = chosen->quest + kind + (chosen->kind == HavenQuestKind::Daily ? VillageGameDay() : std::string());
 			if (ListHas(memory, mark)) continue;
 			memory = memory.empty() ? mark : memory + "," + mark;
 			if (memory.size() > 64) memory = mark;

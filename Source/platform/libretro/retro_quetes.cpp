@@ -504,6 +504,9 @@ void Rendre(const Def &d, Etat s)
 		return;
 	}
 	s.e = 2;
+	// L2 : une quete non journaliere qui ouvre un service garde dans j le jour du dernier service, pas celui de la prise
+	// (sans cela le bouillon de Garda passait pour deja servi le jour du rendu).
+	if (!d.journaliere && !d.hebdomadaire && d.service != Service::Aucun) s.j = 0;
 	Ecrire(d, s);
 	RetroCoreLogInfo(std::string("Quests: ") + d.code + " given back.");
 	AppliquerEtal(d);
