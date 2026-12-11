@@ -115,7 +115,7 @@ bool APortee(const RecolteChamp &c, Point hero, Point tile)
 	return d <= 1 && !(c.surPierre && d == 0);
 }
 
-void Commencer(const Cible &cible)
+void Commencer(const Cible cible) // par valeur : appele avec R.marche, remis a zero plus bas
 {
 	Player &player = *MyPlayer;
 	const RecolteChamp *c = Champ(cible.champ);
