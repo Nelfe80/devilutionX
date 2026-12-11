@@ -1345,6 +1345,43 @@ void ValidateCheckpointStashEntry(const CheckpointEntry &entry)
 
 } // namespace
 
+bool pfile_libretro_convert_stash(const std::string &source, bool sourceMultiplayer, const std::string &target, bool targetMultiplayer, std::string &error)
+{
+	// NelfePlay haven (11/12): the hero's stash travels as a native stash archive of the MULTIPLAYER form (entry
+	// mpstashitems, multiplayer password), like hero.out; the haven plays it in the single player form. The entry is
+	// decoded, checked like a checkpoint stash (pages, cells, item count of the edition), then encoded again.
+	auto password = [](bool multiplayer) {
+		return gbIsSpawn ? (multiplayer ? PASSWORD_SPAWN_MULTI : PASSWORD_SPAWN_SINGLE) : (multiplayer ? PASSWORD_MULTI : PASSWORD_SINGLE);
+	};
+	try {
+		std::unique_ptr<std::byte[]> encoded;
+		std::size_t encodedLength = 0;
+		{
+			auto archive = CreateSaveReader(std::string(source));
+			RequireCheckpointArchive(archive.has_value(), "The stash is not a native archive.");
+			std::size_t length = 0;
+			int32_t readError = 0;
+			auto data = archive->ReadFile(sourceMultiplayer ? "mpstashitems" : "spstashitems", length, readError);
+			RequireCheckpointArchive(readError == 0 && data != nullptr && length > 0 && length <= CheckpointEntryLimit, "The stash archive has no stash.");
+			const std::size_t decoded = codec_decode(data.get(), length, password(sourceMultiplayer));
+			RequireCheckpointArchive(decoded > 0, "The stash cannot be decoded.");
+			const CheckpointEntry entry { std::move(data), decoded };
+			ValidateCheckpointStashEntry(entry);
+			encodedLength = codec_get_encoded_len(decoded);
+			encoded.reset(new std::byte[encodedLength]);
+			std::memcpy(encoded.get(), entry.data.get(), decoded);
+			codec_encode(encoded.get(), decoded, encodedLength, password(targetMultiplayer));
+		}
+		RemoveFile(target.c_str());
+		SaveWriter writer(target);
+		RequireCheckpointArchive(writer.WriteFile(targetMultiplayer ? "mpstashitems" : "spstashitems", encoded.get(), encodedLength), "The stash cannot be written.");
+	} catch (const std::exception &e) {
+		error = e.what();
+		return false;
+	}
+	return true;
+}
+
 void pfile_set_checkpoint_read_path(const std::string &path)
 {
 	// Engine-thread-only routing. The coordinator restores this with an RAII

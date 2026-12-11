@@ -154,6 +154,9 @@ void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTa
 // zero everywhere else. Only where the sprite is drawn moves.
 struct Object;
 Displacement RetroHavenObjectOffset(const Object &object);
+// Le coffre du heros pose dans un interieur (furniture "use": "stash", 11/12) : vise sous le nom « Chest », il ouvre la cachette.
+bool RetroHavenIsStashChest(const Object &object);
+bool RetroHavenOperateStashChest(const Player &player, const Object &object);
 
 // Interfaces du havre (retro_havre_ui.cpp, NelfePlay 10/12) : lecture seule.
 struct RetroHavenGhostView {

@@ -31,6 +31,7 @@
 #include "utils/utf8.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "diablo_msg.hpp"
+#include "platform/libretro/retro_coffre.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_quetes.h"
@@ -2240,9 +2241,9 @@ void BarmaidEnter()
 	case 14:
 		stextflag = TalkID::None;
 #ifdef DEVILUTIONX_LIBRETRO
-		// NelfePlay haven: the stash stays on this machine, the hero travels.
+		// NelfePlay haven: the stash travels with the hero (11/12, retro_coffre.cpp); closed when the launcher does not carry it.
 		if (RetroHavenActive()) {
-			InitDiabloMsg(_("The stash is closed in the haven."));
+			RetroCoffreOpenPanel();
 			break;
 		}
 #endif
