@@ -75,6 +75,12 @@ bool RetroHavenTownLike();    // town or interior: town looks of the heroes
 // CheckTriggers: the hero stands on the door of an interior of the place he
 // is in (town or interior) and is not talking: he enters. True when handled.
 bool RetroHavenCheckDoors();
+// CheckTriggers, the hero WALKING (11/12, retour du user : il traversait le battant de la cathedrale) : son pas mene a
+// la porte d'un interieur, ou a une sortie de l'interieur ou il est, et ce pas est le dernier de son chemin : il entre
+// (ou sort) des le depart du pas, depuis la case devant la porte. True when handled.
+bool RetroHavenCheckDoorAhead();
+// Back in Tristram from an interior: the hero turned towards the street (from the door to its return tile).
+void RetroHavenFaceStreet();
 // An exit of the current interior: back to its parent place, in front of its door.
 void RetroHavenLeaveInterior();
 // Shops of Tristram: the "Enter" line of a store menu (TalkID as an int:

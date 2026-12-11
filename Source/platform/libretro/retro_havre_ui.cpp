@@ -36,6 +36,7 @@
 #include "diablo_msg.hpp"
 #include "engine.h"
 #include "engine/assets.hpp"
+#include "engine/load_cel.hpp"
 #include "engine/load_clx.hpp"
 #include "engine/load_file.hpp"
 #include "engine/palette.h"
@@ -161,6 +162,14 @@ constexpr Text Texts[] = {
 	{ "talk_hint_panel", "ENTER: SEND  ESC: FOLD", "ENTRÉE : ENVOYER  ÉCHAP : REPLIER", "INTRO: ENVIAR  ESC: PLEGAR" },
 	{ "quick_selector", "MESSAGES", "MESSAGES", "MENSAJES" },
 	{ "quick_list", "QUICK MESSAGES", "MESSAGES RAPIDES", "MENSAJES RÁPIDOS" },
+	// Tremain avant la profondeur de ses quetes (11/12, decision du user : comme Gillian) ; voix a venir
+	// nelfeplay\voices\tremain_attente_9.wav et tremain_attente_11.wav (retro_village.cpp, TremainWait).
+	{ "tremain_wait_caves", "Go deeper first, down to the caves. Then come back to me.",
+	    "Descends d'abord plus bas, jusqu'aux cavernes. Reviens me voir ensuite.",
+	    "Baja primero más hondo, hasta las cavernas. Luego vuelve a verme." },
+	{ "tremain_wait_11", "Go deeper still, past the eleventh level. Then come back to me.",
+	    "Descends plus bas encore, au-delà du onzième niveau. Reviens me voir ensuite.",
+	    "Baja más hondo aún, más allá del undécimo nivel. Luego vuelve a verme." },
 	// Gillian tant que le heros n'a pas le niveau de sa galerie (WoW : « ! » gris, la quete s'annonce sans s'ouvrir).
 	{ "gillian_low", "Gillian: Come back when you are level {}. What lurks under the tavern is not for you yet.",
 	    "Gillian : Reviens quand tu auras le niveau {}. Ce qui rôde sous la taverne n'est pas encore pour toi.",
@@ -244,7 +253,7 @@ constexpr Text Texts[] = {
 	// Reponses de l'API (last_result, lignes systeme haven.*.result.*).
 	{ "party_full", "The party is full.", "Le groupe est complet.", "El grupo está completo." },
 	{ "not_leader", "Only the leader can do that.", "Seul le chef peut le faire.", "Solo el líder puede hacerlo." },
-	{ "not_in_party", "You are not in a party.", "Vous n'êtes pas dans un groupe.", "No estás en un grupo." },
+	{ "not_in_party", "No party.", "Pas de groupe.", "Sin grupo." },
 	{ "unknown_hero", "This hero is unknown.", "Ce héros est inconnu.", "Héroe desconocido." },
 	{ "not_nearby", "This hero is too far away.", "Ce héros est trop loin.", "Este héroe está demasiado lejos." },
 	{ "already_in_party", "This hero is already in a party.", "Ce héros est déjà dans un groupe.", "Este héroe ya está en un grupo." },
@@ -683,8 +692,19 @@ void ChatCommand(const std::string &cmd, const std::string &extra)
 }
 
 // ---------------------------------------------------------------- discussion
+// Un message systeme identique a un message systeme des 30 dernieres secondes ne s'empile pas (capture 193 du user,
+// 11/12 : « CHOISIR QUELQU'UN (PROCHES) » trois fois) : l'ancien descend en bas du cadre, sans nouvel avis du jeu.
 void AddSystemLine(const std::string &text)
 {
+	const int64_t now = EpochMs();
+	for (auto it = U.chat.rbegin(); it != U.chat.rend(); ++it) {
+		if (it->ch != "system" || it->text != text || now - it->ts > 30000) continue;
+		ChatLine again = std::move(*it);
+		U.chat.erase(std::next(it).base());
+		again.ts = now;
+		U.chat.push_back(std::move(again));
+		return;
+	}
 	ChatLine line;
 	line.id = "local_" + std::to_string(EpochMs()) + "_" + std::to_string(U.chat.size());
 	line.ch = "system";
@@ -1355,10 +1375,11 @@ void DrawChat(const Surface &out)
 	const int quickAt = U.row;
 	U.quickRects.clear();
 	// 11/12 (decision du user) : plus d'onglets au-dessus des messages ; le selecteur de la zone d'ecriture (TOUS, ZONE,
-	// GROUPE, PRIVE) est a la fois le filtre de ce cadre et le canal d'envoi. Cinq lignes de messages, la ligne VOCAL.
+	// GROUPE, PRIVE) est a la fois le filtre de ce cadre et le canal d'envoi. Cinq lignes de messages ; plus de ligne VOCAL
+	// (capture 193 du user, 11/12) : l'etat du micro est la bouche a cote de la bulle (DrawVoiceMouth).
 	const int lines = 5;
 	const int quickRows = quick ? 7 : 0;
-	const int h = 4 + lines * 12 + 4 + 12 + 4 + quickRows * 12;
+	const int h = 4 + lines * 12 + 4 + (quick ? 4 + quickRows * 12 : 0);
 	// Au-dessus du panneau avec une marge : le haut du panneau (orbes, ornements) ne doit pas mordre la ligne VOCAL (1112e).
 	// Le bouton « Niveau superieur » du jeu (texte gris a 62 pixels au-dessus du panneau, a gauche) passait derriere le
 	// cadre et se melait aux messages (capture 187 du user, 11/12) : le cadre monte au-dessus de lui tant qu'il est la.
@@ -1391,10 +1412,9 @@ void DrawChat(const Surface &out)
 		ly += 12;
 	}
 	const int vy = top + 22 + lines * 12 + 2;
-	DrawHorizontalLine(out, { x + 4, vy }, w - 8, GoldDark);
-	Line(out, VoiceLine(), { x + 5, vy + 3 }, w - 10, UiFlags::ColorWhitegold);
 	if (quick) {
-		int qy = vy + 17;
+		DrawHorizontalLine(out, { x + 4, vy }, w - 8, GoldDark);
+		int qy = vy + 5;
 		Line(out, T("quick"), { x + 5, qy }, w - 10, UiFlags::ColorGold);
 		// 12 messages, 6 visibles : la liste defile avec la ligne choisie (fleches quand il en reste au-dessus ou dessous).
 		const int first = std::clamp(quickAt - (QuickVisible - 1), 0, QuickCount - QuickVisible);
@@ -1447,7 +1467,7 @@ void DrawQuickList(const Surface &out)
 Rectangle ChatBubbleRect()
 {
 	const Point panel = GetMainPanel().position;
-	return Rectangle { panel + Displacement { 427, 99 }, Size { 34, 19 } };
+	return Rectangle { panel + Displacement { 425, 98 }, Size { 38, 20 } }; // loge et plaque du bouton INV, 11/12
 }
 
 std::string CurrentChannel();
@@ -1521,49 +1541,163 @@ void LoadBubbleStone()
 	for (int k = 0; k < 2; k++) {
 		OptionalOwnedClxSpriteList sprites = LoadOptionalClx(files[k]);
 		if (!sprites) continue;
-		const ClxSprite sprite = (*sprites)[0];
+		const ClxSprite sprite = (*sprites)[std::min<uint32_t>(1, ClxSpriteList(*sprites).numSprites() - 1)]; // image 1 : la pierre du bouton INV
 		BubbleStone[k].emplace(sprite.width(), sprite.height());
 		RenderClxSprite(*BubbleStone[k], sprite, { 0, 0 });
 	}
 }
 
+// Etat du micro (capture 193 du user, 11/12) : la BOUCHE du bouton de discussion du panneau multijoueur de Diablo
+// (ctrlpan\p8but2, image 0, 33 x 32 ; les levres et leur fond clair seulement, 22 x 16 a partir de 5, 10), lue des
+// donnees du jeu. Bouche seule = micro ouvert ; croix rouge = micro coupe ou vocal arrete. Simple indicateur : le
+// micro se bascule par HOTKEY + Y (l'API, 1.9.225), le coeur n'a pas de commande pour lui. Survolee a la souris, elle
+// dit l'etat en clair (VoiceLine).
+std::optional<OwnedSurface> MouthStone;
+bool MouthStoneTried = false;
+constexpr SDL_Rect MouthCrop { 5, 10, 22, 16 };
+
+Rectangle VoiceMouthRect()
+{
+	const Point panel = GetMainPanel().position;
+	return Rectangle { panel + Displacement { 399, 100 }, Size { MouthCrop.w + 2, MouthCrop.h + 2 } };
+}
+
+void DrawVoiceMouth(const Surface &out)
+{
+	const Rectangle rect = VoiceMouthRect();
+	if (rect.position.x < 0 || rect.position.y < 0 || rect.position.y + rect.size.height > out.h()) return;
+	if (!MouthStoneTried) {
+		MouthStoneTried = true;
+		try {
+			const OwnedClxSpriteList sprites = LoadCel("ctrlpan\\p8but2", 33);
+			const ClxSprite sprite = sprites[0];
+			MouthStone.emplace(sprite.width(), sprite.height());
+			RenderClxSprite(*MouthStone, sprite, { 0, 0 });
+		} catch (const std::exception &e) {
+			RetroCoreLogInfo(std::string("Haven UI: no mouth button: ") + e.what());
+		}
+	}
+	const int x = rect.position.x, y = rect.position.y;
+	if (MouthStone && MouthStone->w() >= MouthCrop.x + MouthCrop.w && MouthStone->h() >= MouthCrop.y + MouthCrop.h)
+		out.BlitFrom(*MouthStone, MouthCrop, { x + 1, y + 1 });
+	else
+		FillRect(out, x + 1, y + 1, MouthCrop.w, MouthCrop.h, 0);
+	DrawHorizontalLine(out, { x, y }, rect.size.width, GoldDark);
+	DrawHorizontalLine(out, { x, y + rect.size.height - 1 }, rect.size.width, GoldDark);
+	DrawVerticalLine(out, { x, y }, rect.size.height, GoldDark);
+	DrawVerticalLine(out, { x + rect.size.width - 1, y }, rect.size.height, GoldDark);
+	const bool open = U.voiceChannel != "off" && !U.voiceChannel.empty() && U.voiceMic == "on";
+	if (!open) {
+		// Croix rouge de 2 pixels, ombre noire d'un pixel (comme le texte des boutons).
+		const int x0 = x + 4, y0 = y + 2, n = MouthCrop.h - 3;
+		for (int pass = 0; pass < 2; pass++) {
+			const uint8_t color = pass == 0 ? 0 : PAL16_RED + 2;
+			const int d = pass == 0 ? 1 : 0;
+			for (int i = 0; i < n; i++) {
+				const int dx = i * (MouthCrop.w - 8) / (n - 1);
+				FillRect(out, x0 + dx + d, y0 + i + d, 2, 1, color);
+				FillRect(out, x0 + (MouthCrop.w - 8) - dx + d, y0 + i + d, 2, 1, color);
+			}
+		}
+	}
+	if (rect.contains(MousePosition)) {
+		const std::string label = VoiceLine();
+		const int lw = GetLineWidth(label, GameFont12, 1) + 10;
+		const int lx = std::max(2, x + rect.size.width - lw), ly = y - 16;
+		DrawHalfTransparentRectTo(out, lx, ly, lw, 14);
+		Line(out, label, { lx + 5, ly + 1 }, lw - 10, UiFlags::ColorWhitegold);
+	}
+}
+
+// La teinte gravee des lettres des boutons du panneau, rangee par rangee (11/12, capture 197 du user : la bulle doit etre
+// gravee comme INV et SORTS) : la colonne la plus pleine d'un « I » dessine en ColorButtonface (ou ColorButtonpushed)
+// donne la couleur de chaque rangee, du haut au bas de la lettre ; lue une fois par etat.
+struct EngraveRamp {
+	std::vector<uint8_t> rows;
+	bool tried = false;
+};
+EngraveRamp Engrave[2];
+
+const std::vector<uint8_t> &EngraveColors(bool pushed)
+{
+	EngraveRamp &ramp = Engrave[pushed ? 1 : 0];
+	if (ramp.tried) return ramp.rows;
+	ramp.tried = true;
+	OwnedSurface glyph(24, 24);
+	FillRect(glyph, 0, 0, 24, 24, 0);
+	DrawString(glyph, "I", Rectangle { { 2, 2 }, Size { 20, 20 } }, { .flags = pushed ? UiFlags::ColorButtonpushed : UiFlags::ColorButtonface });
+	int best = -1, bestCount = 0;
+	for (int cx = 0; cx < 24; cx++) {
+		int count = 0;
+		for (int cy = 0; cy < 24; cy++) count += glyph[{ cx, cy }] != 0 ? 1 : 0;
+		if (count > bestCount) bestCount = count, best = cx;
+	}
+	if (best >= 0)
+		for (int cy = 0; cy < 24; cy++)
+			if (glyph[{ best, cy }] != 0) ramp.rows.push_back(glyph[{ best, cy }]);
+	return ramp.rows;
+}
+
+// Le bouton de discussion comme les boutons du panneau (11/12, capture 197 : « encore trop different ») : la loge et la
+// plaque de pierre du bouton INV telles que le panneau les a dessinees (pBtmBuff, 71 x 20, ses 19 colonnes de gauche
+// puis ses 19 de droite : les lettres sont au milieu), la crasse sous l'icone (data\dirtybuc.clx, comme sous les
+// lettres), la bulle gravee aux couleurs des lettres avec leur ombre noire ; enfoncee, la plaque enfoncee du jeu
+// (data\panel8bucp.clx) et les couleurs enfoncees, l'icone descend de 2 pixels comme le texte.
+OptionalOwnedClxSpriteList ButtonGrime[2];
+bool ButtonGrimeTried = false;
+
 void DrawChatBubble(const Surface &out)
 {
+	DrawVoiceMouth(out);
 	const Rectangle rect = ChatBubbleRect();
 	if (rect.position.x < 0 || rect.position.y < 0 || rect.position.y + rect.size.height > out.h()) return;
 	const int x = rect.position.x, y = rect.position.y, w = rect.size.width, h = rect.size.height;
 	const bool open = U.chatShown || talkflag;
 	const bool down = SDL_GetTicks() < U.bubbleDownUntil;
-	LoadBubbleStone();
-	const std::optional<OwnedSurface> &stone = BubbleStone[down && BubbleStone[1] ? 1 : 0];
-	if (stone && stone->w() >= w && stone->h() >= h) {
-		const int half = w / 2;
-		out.BlitFrom(*stone, SDL_Rect { 0, 0, half, h }, { x, y });
-		out.BlitFrom(*stone, SDL_Rect { stone->w() - (w - half), 0, w - half, h }, { x + half, y });
+	constexpr int InvX = 560, InvY = 9 + 16, BoxW = 71; // le bouton INV dans pBtmBuff (PanBtnPos[4], DrawCtrlBtns)
+	const int half = w / 2;
+	if (pBtmBuff && pBtmBuff->w() >= InvX + BoxW && pBtmBuff->h() >= InvY + h) {
+		out.BlitFrom(*pBtmBuff, SDL_Rect { InvX, InvY, half, h }, { x, y });
+		out.BlitFrom(*pBtmBuff, SDL_Rect { InvX + BoxW - (w - half), InvY, w - half, h }, { x + half, y });
 	} else {
 		FillRect(out, x, y, w, h, 0);
-		DrawHorizontalLine(out, { x, y }, w, GoldLight);
-		DrawHorizontalLine(out, { x, y + h - 1 }, w, GoldDark);
-		DrawVerticalLine(out, { x, y }, h, GoldLight);
-		DrawVerticalLine(out, { x + w - 1, y }, h, GoldDark);
 	}
-	// L'icone de bulle a la place du texte, avec l'ombre noire du texte des boutons ; enfoncee, elle descend d'un pixel.
-	const uint8_t ink = down ? PAL16_YELLOW + 6 : open ? PAL16_YELLOW + 1 : GoldLight;
-	const int bw = 16, bx = x + (w - bw) / 2 + (down ? 1 : 0), by = y + 3 + (down ? 1 : 0);
-	auto bubble = [&](int dx, int dy, uint8_t color, bool dots) {
-		DrawHorizontalLine(out, { bx + dx + 1, by + dy }, bw - 2, color);
-		for (int r = 1; r < 8; r++)
-			DrawHorizontalLine(out, { bx + dx, by + dy + r }, bw, color);
-		DrawHorizontalLine(out, { bx + dx + 1, by + dy + 8 }, bw - 2, color);
-		DrawHorizontalLine(out, { bx + dx + 3, by + dy + 9 }, 3, color);
-		DrawHorizontalLine(out, { bx + dx + 3, by + dy + 10 }, 2, color);
-		DrawHorizontalLine(out, { bx + dx + 3, by + dy + 11 }, 1, color);
-		if (dots)
-			for (int d = 0; d < 3; d++)
-				FillRect(out, bx + dx + 3 + d * 4, by + dy + 3, 2, 2, 0);
+	LoadBubbleStone();
+	const int plateW = w - 8, plateH = h - 1; // la plaque dans la loge : 4 pixels de loge de chaque cote, 1 en haut
+	if (down && BubbleStone[1] && BubbleStone[1]->w() >= plateW && BubbleStone[1]->h() >= plateH) {
+		const OwnedSurface &stone = *BubbleStone[1];
+		out.BlitFrom(stone, SDL_Rect { 0, 0, plateW / 2, plateH }, { x + 4, y + 1 });
+		out.BlitFrom(stone, SDL_Rect { stone.w() - (plateW - plateW / 2), 0, plateW - plateW / 2, plateH }, { x + 4 + plateW / 2, y + 1 });
+	}
+	const int bw = 16, bh = 12, bx = x + (w - bw) / 2, by = y + 4 + (down ? 2 : 0);
+	if (!ButtonGrimeTried) {
+		ButtonGrimeTried = true;
+		ButtonGrime[0] = LoadOptionalClx("data\\dirtybuc.clx");
+		ButtonGrime[1] = LoadOptionalClx("data\\dirtybucp.clx");
+	}
+	const OptionalOwnedClxSpriteList &grime = ButtonGrime[down ? 1 : 0];
+	if (grime && ClxSpriteList(*grime).numSprites() > 0) // la crasse sous les lettres, coupee a la largeur de l'icone (DrawButtonOnPanel : plaque + 7, enfoncee + 9)
+		RenderClxSprite(out.subregion(bx, y + 1 + (down ? 9 : 7), bw, h - 1 - (down ? 9 : 7)), (*grime)[std::min<uint32_t>(1, ClxSpriteList(*grime).numSprites() - 1)], { 0, 0 });
+	// La bulle : rangee par rangee (r = 0 a 11), ses points creuses ; ombre noire 1 pixel plus bas, puis la gravure.
+	auto inside = [&](int c, int r) {
+		if (r == 0 || r == 8) return c >= 1 && c < bw - 1;
+		if (r >= 1 && r <= 7) return !(r >= 3 && r <= 4 && c >= 3 && c < 15 && (c - 3) % 4 < 2);
+		if (r == 9) return c >= 3 && c < 6;
+		if (r == 10) return c >= 3 && c < 5;
+		if (r == 11) return c == 3;
+		return false;
 	};
-	bubble(1, 1, 0, false);
-	bubble(0, 0, ink, true);
+	const std::vector<uint8_t> &ramp = EngraveColors(down);
+	for (int pass = 0; pass < 2; pass++)
+		for (int r = 0; r < bh; r++)
+			for (int c = 0; c < bw; c++) {
+				if (!inside(c, r)) continue;
+				const int px = bx + c, py = by + r + (pass == 0 ? 1 : 0);
+				if (px < 0 || py < 0 || px >= out.w() || py >= out.h()) continue;
+				uint8_t color = 0;
+				if (pass == 1) color = ramp.empty() ? (open ? PAL16_YELLOW + 1 : PAL16_GRAY + 3) : ramp[std::min<size_t>(ramp.size() - 1, r * ramp.size() / bh)];
+				out[{ px, py }] = color;
+			}
 	// Non lus (discussion repliee) : un petit compteur rouge sur l'angle haut gauche du bouton.
 	if (!open && U.unread > 0) {
 		const std::string count = std::to_string(std::min(U.unread, 99));
@@ -2991,7 +3125,7 @@ bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &
 	const Rectangle field = TalkFieldRect();
 	Frame(out, field, true);
 	// L'aide en entier (sans « .. ») : espacement serre plutot que coupe.
-	DrawString(out, T("talk_hint_panel"), Rectangle { panel + Displacement { 184, 104 }, Size { 238, 12 } },
+	DrawString(out, T("talk_hint_panel"), Rectangle { panel + Displacement { 184, 104 }, Size { 210, 12 } }, // la bouche du micro suit
 	    { .flags = UiFlags::ColorGold | UiFlags::KerningFitSpacing, .spacing = 0 });
 	text = field.position + Displacement { 6, 4 };
 	textWidth = field.size.width - 12;

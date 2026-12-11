@@ -3,6 +3,7 @@
 
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village_core.h"
 #include "platform/libretro/retro_ville_jour.h"
 
@@ -602,6 +603,20 @@ void TremainSay(int k)
 	SfxID sfx = RetroStreamSfx(voice);
 	if (sfx == SfxID::None) sfx = static_cast<SfxID>(static_cast<int>(SfxID::Tremain0) + k);
 	InitQTextLine(_(TremainText[k]), sfx);
+}
+
+// Tremain comme Gillian (decision du user, 11/12) : ses sujets se montrent avant que le heros soit assez profond ; choisis
+// trop tot, il dit une replique d'attente courte (texte de l'interface en fr, en, es ; voix NelfePlay a venir,
+// nelfeplay\voices\tremain_attente_<etage>.wav) SANS marquer sa replique comme dite : le sujet reste a prendre.
+constexpr int LazarusDepth = 9;    // les cavernes
+constexpr int FleshdoomDepth = 11; // plus bas dans les cavernes
+
+void TremainWait(int depth)
+{
+	const std::string key = depth >= FleshdoomDepth ? "tremain_wait_11" : "tremain_wait_caves";
+	SfxID sfx = RetroStreamSfx("nelfeplay\\voices\\tremain_attente_" + std::to_string(depth) + ".wav");
+	RetroCoreLogInfo("Village: tremain waits, depth " + std::to_string(Tremain.depth) + " below " + std::to_string(depth) + (sfx == SfxID::None ? " (no voice)." : "."));
+	InitQTextLine(RetroHavenUiText(key), sfx);
 }
 std::string LastLine; // never the same line twice in a row
 
@@ -1304,17 +1319,19 @@ std::vector<RetroFolkQuestLine> RetroFolkQuestLinesOf(const std::string &id)
 	if (id != "tremain") return lines;
 	ReadTremain();
 	if (Tremain.dead) return lines;
-	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), from the caves on; given, the topic stays in grey (10/12).
-	if (Tremain.depth >= 9 || Tremain.Said(1)) {
+	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), shown from the start (11/12, like Gillian): to take until line
+	// 1 is said, which needs the caves (TremainWait before); given, the topic stays in grey (10/12).
+	{
 		HavenQuestState state = HavenQuestState::Taken;
 		if (!Tremain.Said(1)) state = HavenQuestState::ToTake;
 		else if (Tremain.lightforgeGiven) state = HavenQuestState::Done;
 		else if (Tremain.lazarusDead) state = HavenQuestState::ToReturn;
 		lines.push_back({ std::string(_("Archbishop Lazarus")), 1, HavenQuestKind::Story, state, "tre02" });
 	}
-	// Fleshdoom (lines 5, 6, 7), once Lazarus was spoken of and deeper; to return with Shadowfang, the old key or the
-	// blade dropped in the crypt and carried by the hero (lot 10b, same test as line 7 in RetroFolkQuest).
-	if (Tremain.Said(1) && (Tremain.depth >= 11 || Tremain.Said(5))) {
+	// Fleshdoom (lines 5, 6, 7), once Lazarus was spoken of (11/12: no longer waiting for the depth, line 5 needs level
+	// 11, TremainWait before); to return with Shadowfang, the old key or the blade dropped in the crypt and carried by
+	// the hero (lot 10b, same test as line 7 in RetroFolkQuest).
+	if (Tremain.Said(1)) {
 		HavenQuestState state = HavenQuestState::Taken;
 		if (!Tremain.Said(5)) state = HavenQuestState::ToTake;
 		else if (Tremain.carriesShadowfang || RetroHavenCarriesShadowfang()) state = HavenQuestState::ToReturn;
@@ -1329,7 +1346,8 @@ void RetroFolkQuest(int action)
 	if (Tremain.dead) return;
 	if (action == 1 && Tremain.lightforgeGiven) return; // a grey topic: nothing more to say
 	if (action == 1) {
-		if (!Tremain.Said(1)) TremainSay(1);
+		if (!Tremain.Said(1) && Tremain.depth < LazarusDepth) TremainWait(LazarusDepth);
+		else if (!Tremain.Said(1)) TremainSay(1);
 		else if (!Tremain.lazarusDead) TremainSay(2);
 		else if (!Tremain.Said(4) || Tremain.SaidThisVisit(4)) TremainSay(4); // 4 at the first visit, 3 at the next one
 		else {
@@ -1342,7 +1360,8 @@ void RetroFolkQuest(int action)
 		// session (state.out.json) or before (player.ini).
 		const bool carries = Tremain.carriesShadowfang || RetroHavenCarriesShadowfang();
 		const bool slain = Tremain.fleshdoomDead || RetroHavenStateValue("fleshdoom") == "tue";
-		if (!Tremain.Said(5)) TremainSay(5);
+		if (!Tremain.Said(5) && Tremain.depth < FleshdoomDepth) TremainWait(FleshdoomDepth);
+		else if (!Tremain.Said(5)) TremainSay(5);
 		else if (carries) {
 			TremainSay(7);
 			Tremain.dead = true;
