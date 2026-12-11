@@ -1,6 +1,7 @@
 // NelfePlay libretro adaptation. Modified from upstream DevilutionX.
 // See docs/NELFEPLAY.md and LICENSE.md.
 #include "platform/libretro/retro_party.h"
+#include "platform/libretro/retro_live_group.h"
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_checkpoint_store.h"
 #include "platform/libretro/retro_party_codec.h"
@@ -1285,6 +1286,7 @@ bool WaitLoop(const std::function<bool()> &done, uint32_t timeoutMs, const std::
 	while (!done()) {
 		if (RetroCoreIsUnloading()) RetroCoreExit(0);
 		if (!net::RetroNetIsActive()) return false;
+		if (RetroLiveGroupLobbyTick()) return false; // groupe du havre a chaud : etat, abandon (retro_live_group.cpp)
 		PartyPump();
 		if (every && PartyNow() - lastNote > 3000) {
 			lastNote = PartyNow();

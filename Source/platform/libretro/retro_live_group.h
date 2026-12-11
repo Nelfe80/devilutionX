@@ -11,6 +11,9 @@ namespace devilution {
 void RetroLiveGroupConfigure(const std::string &savePath, const std::vector<std::string> &contentFiles, bool haven);
 // Engine thread, every iteration of the game loop (haven game and group game).
 void RetroLiveGroupUpdate();
+// Engine thread, every turn of the group lobby (retro_party.cpp WaitLoop): keeps live_status.json fresh; true when a
+// "leave" order asks to give up the lobby.
+bool RetroLiveGroupLobbyTick();
 // Engine thread, mainmenu_loop after a haven game: plays the group game the haven was left for, then prepares the
 // haven again. True: the haven must start again (solo, same process).
 bool RetroLiveGroupRunPending();

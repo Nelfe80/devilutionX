@@ -230,10 +230,11 @@ void RetroLiveGroupConfigure(const std::string &savePath, const std::vector<std:
 	npl_set_phase("solo");
 }
 
-void RetroLiveGroupUpdate()
+namespace {
+
+// Events of the session (journal), live_status.json (250 ms at most, 2 s at least) and the order of the launcher.
+void Pump(uint32_t now)
 {
-	if (!L.haven) return;
-	const uint32_t now = SDL_GetTicks();
 	npl_event event;
 	while (npl_next_event(&event)) {
 		static const char *const Names[] = { "none", "started", "stopped", "peer joined", "peer left" };
@@ -245,6 +246,28 @@ void RetroLiveGroupUpdate()
 		npl_write_status((L.havenDir / "live_status.json").string().c_str(), EpochMs(), 2000);
 	}
 	ReadOrder(now);
+}
+
+} // namespace
+
+bool RetroLiveGroupLobbyTick()
+{
+	if (!L.haven || L.stage != Stage::Group) return false;
+	Pump(SDL_GetTicks());
+	// "leave" while the group is still gathering (nobody came, the player gave up): the lobby ends, the haven comes back.
+	if (L.order.rev > L.handledRev && L.order.action == "leave") {
+		L.handledRev = L.order.rev;
+		SetStage(Stage::Returning, "order_lobby");
+		return true;
+	}
+	return false;
+}
+
+void RetroLiveGroupUpdate()
+{
+	if (!L.haven) return;
+	const uint32_t now = SDL_GetTicks();
+	Pump(now);
 	if (!gbRunGame || MyPlayer == nullptr) return;
 	try {
 		if (!gbIsMultiplayer && RetroHavenActive()) {
