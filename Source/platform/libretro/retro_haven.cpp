@@ -8,6 +8,7 @@
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_party.h"
 #include "platform/libretro/retro_party_codec.h"
+#include "platform/libretro/retro_musique.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ambiance.h"
 #include "platform/libretro/retro_evenements.h"
@@ -1806,6 +1807,7 @@ void RetroHavenUpdate()
 	// Expedition sans relance (10/12) : dans le donjon de la partie du havre, le heros reste celui du havre (hero.out, me.json
 	// au lieu "expedition") ; il se releve a la taverne apres une chute.
 	if (*CurrentPlace() == '\0') {
+		RetroMusiqueUpdate("", MyPlayer->position.tile); // a dungeon: the haven's music fades out, the native track plays
 		if (!H.inGame || !RetroHavenInDungeon()) return;
 		const uint32_t now = SDL_GetTicks();
 		RetroExpeditionInDungeon();
@@ -1834,6 +1836,7 @@ void RetroHavenUpdate()
 	}
 	// Ambience of the place (user, 10/12): the crackle of the nearest flame of a room (retro_ambiance.cpp).
 	RetroAmbianceFire(NearestFlame());
+	RetroMusiqueUpdate(H.place.c_str(), MyPlayer->position.tile); // music of the place (retro_musique.cpp, 11/12)
 	VillageUpdate(H.place.c_str());
 	UpdateGallery();
 	UpdateCrypt();
@@ -1863,6 +1866,7 @@ void RetroHavenUpdate()
 void RetroHavenGameEnded()
 {
 	RetroPartySoloHeroExit(); // expedition solo relancee : hero.out a la fin de la partie
+	RetroMusiqueGameEnded();
 	if (!H.active) return;
 	RetroExpeditionGameEnded();
 	RetroEventsGameEnded();
@@ -3324,6 +3328,7 @@ void RetroHavenTopicChosen(const std::string &id, int action)
 		stextflag = TalkID::None;
 		InitDiabloMsg(RetroHavenUiText("gillian_thanks"));
 		RetroHavenSetState("state.gillian.rendue", "1");
+		RetroMusiqueMoment(); // the end of Gillian's story: the introduction
 		RetroCoreLogInfo("Haven: Gillian's quest given back (state.gillian.rendue).");
 		return;
 	case HavenQuestState::Done:
