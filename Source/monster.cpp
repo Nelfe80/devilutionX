@@ -52,6 +52,7 @@
 #include "debug.h"
 #endif
 #ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_quetes.h"
 #endif
@@ -860,6 +861,10 @@ void DiabloDeath(Monster &diablo, bool sendmsg)
 
 void SpawnLoot(Monster &monster, bool sendmsg)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroEventsNoLoot(monster))
+		return; // lot L5: the reward of an event of the village is the event's
+#endif
 	if (monster.type().type == MT_HORKSPWN) {
 		return;
 	}
@@ -4164,6 +4169,12 @@ void ProcessMonsters()
 			}
 		}
 		while (true) {
+#ifdef DEVILUTIONX_LIBRETRO
+			// lot L5: the event leads its monsters (the demon goes for the cows), before each decision: M_StartStand
+			// calls UpdateEnemy, which puts the hero back as the target at the end of every step.
+			if (leveltype == DTYPE_TOWN)
+				RetroEventsAim(monster);
+#endif
 			if ((monster.flags & MFLAG_SEARCH) == 0 || !AiPlanPath(monster)) {
 				AiProc[static_cast<int8_t>(monster.ai)](monster);
 			}
@@ -4204,6 +4215,10 @@ bool DirOK(const Monster &monster, Direction mdir)
 	Point futurePosition = position + mdir;
 	if (!IsRelativeMoveOK(monster, position, mdir))
 		return false;
+#ifdef DEVILUTIONX_LIBRETRO
+	if (leveltype == DTYPE_TOWN && !RetroEventsMayStep(monster, futurePosition))
+		return false; // lot L5: never out of the zone of the event
+#endif
 	if (monster.leaderRelation == LeaderRelation::Leashed) {
 		return futurePosition.WalkingDistance(monster.getLeader()->position.future) < 4;
 	}
@@ -4570,6 +4585,11 @@ Monster *FindMonsterAtPosition(Point position, bool ignoreMovingMonsters)
 		// nothing at this position, return a nullptr
 		return nullptr;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// In the town dMonster holds the townspeople: only the monsters of an event (lot L5) are monsters.
+	if (leveltype == DTYPE_TOWN && !RetroEventsIsMonster(std::abs(monsterId) - 1))
+		return nullptr;
+#endif
 
 	return &Monsters[std::abs(monsterId) - 1];
 }

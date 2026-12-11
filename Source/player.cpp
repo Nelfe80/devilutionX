@@ -48,6 +48,7 @@
 #include "utils/str_cat.hpp"
 #include "utils/utf8.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
 #endif
 
@@ -198,6 +199,8 @@ void StartWalk(Player &player, Direction dir, bool pmWillBeCalled)
 bool UsesTownLooks()
 {
 #ifdef DEVILUTIONX_LIBRETRO
+	if (RetroEventsArmed())
+		return false; // lot L5: an event of the village, the hero draws his weapon
 	if (RetroHavenTownLike())
 		return true;
 #endif
@@ -2929,7 +2932,12 @@ void ApplyPlrDamage(DamageType damageType, Player &player, int dam, int minHP /*
 
 void SyncPlrKill(Player &player, DeathReason deathReason)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// lot L5: during an event of the village the hero may fall (he wakes in the tavern, nothing lost).
+	if (player._pHitPoints <= 0 && leveltype == DTYPE_TOWN && !(&player == MyPlayer && RetroEventsAllowsDeath())) {
+#else
 	if (player._pHitPoints <= 0 && leveltype == DTYPE_TOWN) {
+#endif
 		SetPlayerHitPoints(player, 64);
 		return;
 	}
@@ -3249,7 +3257,7 @@ void CheckPlrSpell(bool isShiftHeld, SpellID spellID, SpellType spellType)
 		return;
 	}
 #ifdef DEVILUTIONX_LIBRETRO
-	if (RetroHavenRefusesSpell(static_cast<int>(spellID))) {
+	if (RetroHavenRefusesSpell(static_cast<int>(spellID)) || RetroEventsRefusesSpell(static_cast<int>(spellID))) {
 		myPlayer.Say(HeroSpeech::ICantCastThatHere);
 		return;
 	}

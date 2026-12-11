@@ -17,6 +17,9 @@
 #include "options.h"
 #include "utils/language.h"
 #include "utils/str_cat.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
+#endif
 
 namespace devilution {
 namespace {
@@ -61,7 +64,12 @@ void DrawMonsterHealthBar(const Surface &out)
 	if (!*sgOptions.Gameplay.enemyHealthBar)
 		return;
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// lot L5: the bar of a monster of an event of the village.
+	if (leveltype == DTYPE_TOWN && (pcursmonst == -1 || !RetroEventsIsMonster(pcursmonst)))
+#else
 	if (leveltype == DTYPE_TOWN)
+#endif
 		return;
 	if (pcursmonst == -1)
 		return;
@@ -130,7 +138,11 @@ void DrawMonsterHealthBar(const Surface &out)
 	}
 
 	UiFlags style = UiFlags::AlignCenter | UiFlags::VerticalCenter;
-	DrawString(out, monster.name(), { position + Displacement { -1, 1 }, { width, height } },
+	std::string monsterName { monster.name() };
+#ifdef DEVILUTIONX_LIBRETRO
+	if (std::string name = RetroEventsMonsterName(pcursmonst); !name.empty()) monsterName = std::move(name); // lot L5
+#endif
+	DrawString(out, monsterName, { position + Displacement { -1, 1 }, { width, height } },
 	    { .flags = style | UiFlags::ColorBlack });
 	if (monster.isUnique())
 		style |= UiFlags::ColorWhitegold;
@@ -138,7 +150,7 @@ void DrawMonsterHealthBar(const Surface &out)
 		style |= UiFlags::ColorBlue;
 	else
 		style |= UiFlags::ColorWhite;
-	DrawString(out, monster.name(), { position, { width, height } },
+	DrawString(out, monsterName, { position, { width, height } },
 	    { .flags = style });
 
 	if (multiplier > 0)

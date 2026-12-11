@@ -61,6 +61,7 @@
 #endif
 
 #ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
@@ -319,6 +320,11 @@ void DrawMonster(const Surface &out, Point tilePosition, Point targetBufferPosit
 
 	const ClxSprite sprite = monster.animInfo.currentSprite();
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven (lot L5): a monster of an event of the village, in the light of the hour.
+	if (RetroEventsDrawMonster(out, targetBufferPosition, monster))
+		return;
+#endif
 	if (!IsTileLit(tilePosition)) {
 		ClxDrawTRN(out, targetBufferPosition, sprite, GetInfravisionTRN());
 		return;
@@ -725,7 +731,13 @@ void DrawMonsterHelper(const Surface &out, Point tilePosition, Point targetBuffe
 	bool isNegativeMonster = mi < 0;
 	mi = std::abs(mi) - 1;
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven (lot L5): the monsters of an event live in the town, above the townspeople.
+	const bool eventMonster = leveltype == DTYPE_TOWN && RetroEventsIsMonster(mi);
+	if (leveltype == DTYPE_TOWN && !eventMonster) {
+#else
 	if (leveltype == DTYPE_TOWN) {
+#endif
 		if (isNegativeMonster)
 			return;
 		auto &towner = Towners[mi];
@@ -754,7 +766,11 @@ void DrawMonsterHelper(const Surface &out, Point tilePosition, Point targetBuffe
 		return;
 	}
 
+#ifdef DEVILUTIONX_LIBRETRO
+	if (!eventMonster && !IsTileLit(tilePosition) && !MyPlayer->_pInfraFlag)
+#else
 	if (!IsTileLit(tilePosition) && !MyPlayer->_pInfraFlag)
+#endif
 		return;
 
 	if (static_cast<size_t>(mi) >= MaxMonsters) {
@@ -1399,6 +1415,7 @@ void DrawView(const Surface &out, Point startPosition)
 		DrawPlrMsg(out);
 #ifdef DEVILUTIONX_LIBRETRO
 	RetroHavenUiDraw(out); // NelfePlay : interfaces du havre (groupe, proches, invitation, discussion, dialogue)
+	RetroEventsDraw(out); // NelfePlay lot L5 : bandeau de l'evenement du village
 #endif
 	gmenu_draw(out);
 	doom_draw(out);

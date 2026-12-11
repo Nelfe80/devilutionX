@@ -27,6 +27,9 @@
 #include "monster.h"
 #include "spells.h"
 #include "utils/str_cat.hpp"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
+#endif
 
 namespace devilution {
 
@@ -410,6 +413,11 @@ void CheckMissileCol(Missile &missile, DamageType damageType, int minDamage, int
 
 	bool isMonsterHit = false;
 	int mid = dMonster[mx][my];
+#ifdef DEVILUTIONX_LIBRETRO
+	// In the town dMonster holds the townspeople: only the monsters of an event (lot L5) are struck.
+	if (mid != 0 && leveltype == DTYPE_TOWN && !RetroEventsIsMonster(std::abs(mid) - 1))
+		mid = 0;
+#endif
 	if (mid > 0 || (mid != 0 && Monsters[std::abs(mid) - 1].mode == MonsterMode::Petrified)) {
 		mid = std::abs(mid) - 1;
 		if (missile.IsTrap()

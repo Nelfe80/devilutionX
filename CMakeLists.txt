@@ -349,6 +349,8 @@ if(DEVILUTIONX_LIBRETRO)
     Source/platform/libretro/retro_village.cpp
     Source/platform/libretro/retro_ville_jour.cpp
     Source/platform/libretro/retro_ambiance.cpp
+    Source/platform/libretro/retro_evenements_core.cpp
+    Source/platform/libretro/retro_evenements.cpp
     Source/platform/libretro/retro_havre_ui.cpp
     Source/platform/libretro/retro_expedition.cpp
     Source/platform/libretro/retro_keytext.cpp

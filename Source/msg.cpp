@@ -51,6 +51,7 @@
 #include "utils/language.h"
 #include "utils/log.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
 #endif
 #include "utils/str_cat.hpp"
@@ -1478,7 +1479,12 @@ bool InitNewSpell(Player &player, uint16_t wParamSpellID, uint16_t wParamSpellTy
 		LogError(_("{:s} has cast an invalid spell."), player._pName);
 		return false;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven (lot L5): the combat spells of an event of the village.
+	if (leveltype == DTYPE_TOWN && !GetSpellData(spellID).isAllowedInTown() && !RetroEventsAllowsSpell(static_cast<int>(spellID))) {
+#else
 	if (leveltype == DTYPE_TOWN && !GetSpellData(spellID).isAllowedInTown()) {
+#endif
 		LogError(_("{:s} has cast an illegal spell."), player._pName);
 		return false;
 	}

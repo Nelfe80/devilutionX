@@ -36,6 +36,7 @@
 #include "utils/str_cat.hpp"
 #include "utils/utf8.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
 #endif
 
@@ -1928,10 +1929,14 @@ void ConsumeScroll(Player &player)
 
 bool CanUseScroll(Player &player, SpellID spell)
 {
-	if (leveltype == DTYPE_TOWN && !GetSpellData(spell).isAllowedInTown())
-		return false;
 #ifdef DEVILUTIONX_LIBRETRO
-	if (RetroHavenRefusesSpell(static_cast<int>(spell)))
+	// lot L5: the combat scrolls of an event of the village.
+	if (leveltype == DTYPE_TOWN && !GetSpellData(spell).isAllowedInTown() && !RetroEventsAllowsSpell(static_cast<int>(spell)))
+		return false;
+	if (RetroHavenRefusesSpell(static_cast<int>(spell)) || RetroEventsRefusesSpell(static_cast<int>(spell)))
+		return false;
+#else
+	if (leveltype == DTYPE_TOWN && !GetSpellData(spell).isAllowedInTown())
 		return false;
 #endif
 
@@ -2065,7 +2070,11 @@ bool UseInvItem(int cii)
 #ifdef DEVILUTIONX_LIBRETRO
 	townRules = townRules || RetroHavenPeaceful();
 #endif
+#ifdef DEVILUTIONX_LIBRETRO
+	if (item->isScroll() && townRules && !GetSpellData(item->_iSpell).isAllowedInTown() && !RetroEventsAllowsSpell(static_cast<int>(item->_iSpell))) {
+#else
 	if (item->isScroll() && townRules && !GetSpellData(item->_iSpell).isAllowedInTown()) {
+#endif
 		return true;
 	}
 

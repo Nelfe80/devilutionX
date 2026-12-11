@@ -9,6 +9,7 @@
 #include "platform/libretro/retro_party_codec.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ambiance.h"
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_json.hpp"
 
 #include <algorithm>
@@ -1811,6 +1812,7 @@ void RetroHavenUpdate()
 	VillageUpdate(H.place.c_str());
 	UpdateGallery();
 	UpdateCrypt();
+	RetroEventsUpdate(H.place.c_str()); // lot L5 : evenements du village (zone de combat temporaire)
 	ReviveInTavern(now);
 	// A door held by a talk opens again once the hero has stepped off it.
 	if (H.doorHold.x >= 0 && MyPlayer->position.tile != H.doorHold) H.doorHold = { -1, -1 };
@@ -1838,6 +1840,7 @@ void RetroHavenGameEnded()
 	RetroPartySoloHeroExit(); // expedition solo relancee : hero.out a la fin de la partie
 	if (!H.active) return;
 	RetroExpeditionGameEnded();
+	RetroEventsGameEnded();
 	ExitExport();
 	H.inGame = false;
 	H.ghosts.clear();
