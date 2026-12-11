@@ -1041,6 +1041,12 @@ void ReadVote()
 std::vector<RetroHavenGhostView> NearList()
 {
 	std::vector<RetroHavenGhostView> here = RetroHavenGhostsHere();
+	// (12/12, agent maitre, cible 204) les membres du groupe ne figurent pas dans PROCHES : ils sont dans le cadre GROUPE.
+	here.erase(std::remove_if(here.begin(), here.end(), [](const RetroHavenGhostView &g) {
+		if (g.inGroup) return true;
+		if (!U.party.present) return false;
+		return std::any_of(U.party.members.begin(), U.party.members.end(), [&](const Member &m) { return m.heroId == g.id; });
+	}), here.end());
 	const bool outside = RetroHavenPlaceId() == "town";
 	const Point hero = MyPlayer != nullptr ? Point { MyPlayer->position.tile.x, MyPlayer->position.tile.y } : Point { 0, 0 };
 	std::vector<RetroHavenGhostView> kept;
@@ -1284,9 +1290,8 @@ void CrossCursor(const Surface &out, Point at)
 std::string PlaceName()
 {
 	if (!setlevel) return leveltype == DTYPE_TOWN ? T("place_town") : std::string();
-	if (setlvlnum == SL_NELFE_GALERIE) return T("place_gallery");
-	if (setlvlnum == SL_NELFE_CRYPTE) return T("place_crypt");
-	if (setlvlnum >= SL_NELFE_FIRST_INTERIOR && setlvlnum <= SL_NELFE_ADRIA_CELLAR) return std::string(_(QuestLevelNames[setlvlnum]));
+	// Galerie et crypte comprises depuis le 12/12 (« Galerie sous le Havre », « Crypte de Fleshdoom », setmaps.cpp).
+	if (IsNelfeInterior(setlvlnum)) return std::string(_(QuestLevelNames[setlvlnum]));
 	return {};
 }
 
@@ -2969,7 +2974,7 @@ void DrawJournalList(const Surface &out, const std::vector<JournalEntry> &entrie
 {
 	const int count = static_cast<int>(entries.size());
 	const int active = static_cast<int>(std::count_if(entries.begin(), entries.end(), [](const JournalEntry &e) { return e.haven && !e.done; }));
-	DrawString(out, Tf("jl_title", active, 12), Rectangle { JP(JX, JTop), Size { JWidth, 14 } }, { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 1 });
+	DrawString(out, Tf("jl_title", active, RetroQuetesActivesMax()), Rectangle { JP(JX, JTop), Size { JWidth, 14 } }, { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 1 });
 	JournalRowRects.clear();
 	if (count == 0) {
 		DrawString(out, T("q_none"), Rectangle { JP(JX, JTop + JHeight / 2 - 6), Size { JWidth, 14 } }, { .flags = UiFlags::ColorWhitegold | UiFlags::AlignCenter });

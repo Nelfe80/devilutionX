@@ -44,7 +44,11 @@ const char *const QuestLevelNames[] = {
 	N_("Rising Sun Tavern, cellar"),
 	N_("Tristram Cathedral"),
 	N_("Adria's cellar"),
+	N_("Gallery beneath the Haven"),
+	N_("Fleshdoom's crypt"),
 };
+// NelfePlay (12/12) : un nom par niveau fixe, galerie et crypte comprises (la carte et Discord lisent ce tableau).
+static_assert(sizeof(QuestLevelNames) / sizeof(QuestLevelNames[0]) == SL_NELFE_LAST_INTERIOR + 1);
 
 namespace {
 

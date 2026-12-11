@@ -9246,6 +9246,12 @@ msgstr ""
 msgid "Adria's cellar"
 msgstr ""
 
+msgid "Gallery beneath the Haven"
+msgstr ""
+
+msgid "Fleshdoom's crypt"
+msgstr ""
+
 msgid "The steps vanish into shadow."
 msgstr ""
 

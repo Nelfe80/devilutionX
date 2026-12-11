@@ -12025,6 +12025,12 @@ msgstr "{:s}: \"{:s}\""
 msgid "Adria's cellar"
 msgstr "Cantina di Adria"
 
+msgid "Gallery beneath the Haven"
+msgstr "Galleria sotto il Rifugio"
+
+msgid "Fleshdoom's crypt"
+msgstr "Cripta di Fleshdoom"
+
 msgid "The steps vanish into shadow."
 msgstr "I gradini si perdono nell'ombra."
 

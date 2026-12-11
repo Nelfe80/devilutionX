@@ -11816,6 +11816,12 @@ msgstr "{:s} : \"{:s}\""
 msgid "Adria's cellar"
 msgstr "Cellier d'Adria"
 
+msgid "Gallery beneath the Haven"
+msgstr "Galerie sous le Havre"
+
+msgid "Fleshdoom's crypt"
+msgstr "Crypte de Fleshdoom"
+
 msgid "The steps vanish into shadow."
 msgstr "Les marches se perdent dans l’ombre."
 

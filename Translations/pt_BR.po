@@ -12553,6 +12553,12 @@ msgstr "{:s}: \"{:s}\""
 msgid "Adria's cellar"
 msgstr "Porão de Adria"
 
+msgid "Gallery beneath the Haven"
+msgstr "Galeria sob o Refúgio"
+
+msgid "Fleshdoom's crypt"
+msgstr "Cripta de Fleshdoom"
+
 msgid "The steps vanish into shadow."
 msgstr "Os degraus se perdem na sombra."
 

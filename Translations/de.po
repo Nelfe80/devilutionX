@@ -12223,6 +12223,12 @@ msgstr "{:s}: \"{:s}\""
 msgid "Adria's cellar"
 msgstr "Adrias Keller"
 
+msgid "Gallery beneath the Haven"
+msgstr "Galerie unter der Zuflucht"
+
+msgid "Fleshdoom's crypt"
+msgstr "Fleshdooms Krypta"
+
 msgid "The steps vanish into shadow."
 msgstr "Die Stufen verlieren sich im Schatten."
 

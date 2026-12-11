@@ -65,4 +65,7 @@ std::vector<RetroQuetesJournalLine> RetroQuetesJournal();
 // Les boutiques de la ville viennent d'etre garnies (SetupTownStores) : offres gagnees par les quetes de CE heros.
 void RetroQuetesStoresReady();
 
+// Nombre de quetes du havre prises en meme temps (titre du journal « n/20 »).
+int RetroQuetesActivesMax();
+
 } // namespace devilution

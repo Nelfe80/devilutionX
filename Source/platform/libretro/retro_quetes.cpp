@@ -40,7 +40,7 @@ using quetes::Etal;
 using quetes::Service;
 using quetes::Type;
 
-constexpr int ActivesMax = 12; // quetes du havre prises en meme temps (catalogue §11.3, comme WoW)
+constexpr int ActivesMax = 20; // quetes du havre prises en meme temps (12/12, agent maitre : 20, comme la maquette validee)
 
 std::string T(std::string_view key)
 {
@@ -903,6 +903,11 @@ std::vector<RetroQuetesJournalLine> RetroQuetesJournal()
 		out.push_back(std::move(line));
 	}
 	return out;
+}
+
+int RetroQuetesActivesMax()
+{
+	return ActivesMax;
 }
 
 } // namespace devilution
