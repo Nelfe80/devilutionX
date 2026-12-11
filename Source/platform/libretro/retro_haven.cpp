@@ -3537,34 +3537,67 @@ bool RetroHavenInteriorAction()
 			bestDistance = distance;
 		}
 	}
-	// Taverne v2 (11/12) : la table la plus proche decide de la place (1, 2, 3 dans l'ordre d'arrivee ; table des amis :
-	// ses convives et leurs amis, pleine = rejointe en virtuel).
+	// Taverne v2 (11/12) : chaque table a portee (2 cases) propose sa place (1, 2, 3 dans l'ordre d'arrivee pour une
+	// table "fill": "order" ; table des amis : ses convives et leurs amis, pleine = rejointe en virtuel ; sinon la place
+	// libre la plus proche) ; on garde la table la plus proche (sa place la plus proche, a egalite la plus droite), une
+	// place passant avant un refus a la meme distance, puis la place proposee la plus proche (12/12 : avant, la premiere
+	// table de la liste gagnait les egalites).
 	enum class TableRefusal { None, Full, FriendsOnly, Virtual } refusal = TableRefusal::None;
-	int v2Table = -1, v2Distance = 99;
+	int v2Table = -1, v2Distance = 99, v2Seat = 0;
+	long long v2Key = 1LL << 60;
+	RetroTaverneSeatChoice::Kind v2Kind = RetroTaverneSeatChoice::Nearest;
 	for (size_t t = 0; t < room->tables.size(); t++) {
-		if (RetroTaverneChannel(room->tables[t].id).empty()) continue;
-		for (const Point seat : room->tables[t].seats) {
-			const int distance = TileDistance(hero, seat);
-			if (distance <= 2 && distance < v2Distance) {
-				v2Table = static_cast<int>(t);
-				v2Distance = distance;
+		const InteriorTable &table = room->tables[t];
+		if (RetroTaverneChannel(table.id).empty()) continue;
+		const auto square = [&](Point seat) {
+			const int dx = seat.x - hero.x, dy = seat.y - hero.y;
+			return dx * dx + dy * dy;
+		};
+		int reach = 99, straight = 99;
+		for (const Point seat : table.seats) {
+			const int d = TileDistance(hero, seat);
+			if (d < reach || (d == reach && square(seat) < straight)) {
+				reach = d;
+				straight = square(seat);
 			}
 		}
-	}
-	if (v2Table >= 0) {
-		const InteriorTable &table = room->tables[v2Table];
+		if (reach > 2) continue;
 		bool friendSeated = false, anyoneSeated = false;
 		for (const Ghost &ghost : H.ghosts) {
 			if (ghost.place != CurrentPlace() || ghost.table != table.id || ghost.isVirtual || ghost.seat <= 0) continue;
 			anyoneSeated = true;
 			if (ghost.isFriend) friendSeated = true;
 		}
-		const RetroTaverneSeatChoice choice = RetroTaverneChooseSeat(table.id, static_cast<int>(table.seats.size()),
-		    [&](int seat) { return SeatTaken(*room, v2Table, seat); }, friendSeated, anyoneSeated);
-		switch (choice.kind) {
+		const int index = static_cast<int>(t);
+		RetroTaverneSeatChoice choice = RetroTaverneChooseSeat(table.id, static_cast<int>(table.seats.size()),
+		    [&](int seat) { return SeatTaken(*room, index, seat); }, friendSeated, anyoneSeated);
+		const auto keyOf = [&](Point seat, int extra) { return TileDistance(hero, seat) * 1000 + square(seat) + extra; };
+		int distance = reach;
+		if (choice.kind == RetroTaverneSeatChoice::Nearest) {
+			// Table sans ordre (le bar) : la place libre la plus proche.
+			int best = 0;
+			for (size_t s = 0; s < table.seats.size(); s++) {
+				if (SeatTaken(*room, index, static_cast<int>(s) + 1)) continue;
+				if (best == 0 || keyOf(table.seats[s], 0) < keyOf(table.seats[best - 1], 0)) best = static_cast<int>(s) + 1;
+			}
+			if (best == 0) continue; // pleine : la boucle ordinaire le dit (place prise)
+			choice = { RetroTaverneSeatChoice::Seat, best };
+		}
+		if (choice.kind == RetroTaverneSeatChoice::Seat) distance = TileDistance(hero, table.seats[choice.seat - 1]);
+		const long long key = reach * 1000000LL + (choice.kind == RetroTaverneSeatChoice::Seat ? 0 : 100000LL) + straight * 100LL + distance;
+		if (key < v2Key) {
+			v2Key = key;
+			v2Table = index;
+			v2Distance = distance;
+			v2Seat = choice.seat;
+			v2Kind = choice.kind;
+		}
+	}
+	if (v2Table >= 0) {
+		switch (v2Kind) {
 		case RetroTaverneSeatChoice::Seat:
 			bestTable = v2Table;
-			bestSeat = choice.seat;
+			bestSeat = v2Seat;
 			bestDistance = v2Distance;
 			break;
 		case RetroTaverneSeatChoice::Virtual: refusal = TableRefusal::Virtual; break;
