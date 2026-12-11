@@ -173,6 +173,7 @@ struct EventState {
 	int lastDemonHp = -1;
 	uint32_t lastTick = 0;
 	uint32_t fadeTick = 0;
+	uint32_t traceTick = 0;
 	std::vector<Pending> pending;
 	bool armed = false;
 	bool inTown = false;
@@ -899,6 +900,19 @@ void RetroEventsUpdate(const char *place)
 
 	switch (E.phase) {
 	case Phase::Active: {
+		if (E.spawned && now - E.traceTick >= 5000) {
+			// Trace of the fight every 5 s (benches): where the demon is, what it does, what it aims at.
+			E.traceTick = now;
+			std::string line = fmt::format("trace: hero {},{}", MyPlayer->position.tile.x, MyPlayer->position.tile.y);
+			for (const EventMonster &m : E.monsters) {
+				if (m.id < 0) continue;
+				const Monster &monster = Monsters[m.id];
+				line += fmt::format(" | {} {},{} mode {} hp {} aim {},{} active {}", m.role == Role::Demon ? "demon" : "servant", monster.position.tile.x, monster.position.tile.y,
+				    static_cast<int>(monster.mode), monster.hitPoints >> 6, monster.enemyPosition.x, monster.enemyPosition.y, monster.activeForTicks);
+			}
+			line += fmt::format(" | cow {} engaged {}", E.targetCow, DemonEngaged(now) ? 1 : 0);
+			Log(line);
+		}
 		if (E.inTown && !E.spawned) Spawn();
 		if (E.spawned) TrackMonsters(now);
 		if (E.inTown && MyPlayer->_pHitPoints > 0 && InZone(MyPlayer->position.tile)) E.presenceMs += dt;
