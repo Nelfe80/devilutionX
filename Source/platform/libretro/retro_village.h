@@ -63,11 +63,15 @@ const char *VillageFolkName(const std::string &id);
 // The town palette was just loaded (LoadRndLvlPal): the light of the hour of
 // Paris is laid on it before the town fades in (the native town = the night).
 void VillageTownPalette();
-// The warm pools of light of the town (user, 10/12: "a lit window always has
-// its halo"): one at the foot of each window drawn lit, as lit as the window
-// (it follows the fade of the day tiles), drawn over the floor and under
-// everything else.
+// The light of the windows of the town (user, 10/12: "a lit window always has
+// its halo"; v2 11/12: a trapezoid from the visible foot of the wall, fading
+// away): one for each window drawn lit, as lit as the window (it follows the
+// fade of the day tiles), drawn over the floor and under everything else...
 void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget);
+// ... and on the strip of ground at the foot of a house, which the house's
+// tiles draw (DrawDungeon, around DrawCell): only the pixels the cell drew.
+void VillageTownGlowBeforeCell(const Surface &out, Point tile, Point target);
+void VillageTownGlowAfterCell(const Surface &out, Point tile);
 // Light of the hour of the game, 0 (night) to 64 (full day), wherever the hero
 // is (the interiors of the town follow it); 64 without the village.
 int VillageHourLevel();

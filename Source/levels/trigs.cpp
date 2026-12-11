@@ -872,6 +872,11 @@ void CheckTriggers()
 {
 	Player &myPlayer = *MyPlayer;
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a door is taken from the tile in front of it, as the last step towards it starts (11/12).
+	if (myPlayer.isWalking() && RetroHavenActive() && !RetroHavenInDungeon() && RetroHavenCheckDoorAhead())
+		return;
+#endif
 	if (myPlayer._pmode != PM_STAND)
 		return;
 

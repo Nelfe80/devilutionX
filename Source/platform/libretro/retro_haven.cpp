@@ -151,6 +151,10 @@ struct InteriorLayout {
 	std::string parent = "town";
 	Point door;
 	Point back;
+	// A WIDE entry (11/12, user: the forge of Griswold is entered by going under its awning): "door_tiles" lists the
+	// tiles that open the door besides "door" itself (the band under the awning); each one is taken on the step that
+	// goes onto it, even in the middle of a walk. A narrow door (cathedral, tavern, houses) has none.
+	std::vector<Point> doorTiles;
 	std::vector<Point> exits;
 	int ambientLight = 3;
 	// "combat": true : dungeon rules in this interior (attacks, spells, barrels broken by a blow); the other
@@ -334,6 +338,8 @@ struct HavenState {
 	Point doorHold { -1, -1 };
 	// Tile where the hero last stood (CheckTriggers): a way is taken only by stepping onto it.
 	Point standLast { -1, -1 };
+	Point aheadLast { -1, -1 }; // the door or exit taken from the tile in front of it (RetroHavenCheckDoorAhead)
+	std::string aheadPlace; // where aheadLast was taken: back in another place it no longer counts (11/12)
 	// Interior seat reserved by the hero (walking to it, then seated).
 	int seatTable = -1;
 	int seatNumber = 0;
@@ -819,6 +825,9 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 		const bool back = PointFrom(root.Get("return"), layout.back) || PointFrom(root.Get("town_return"), layout.back);
 		if (!PointFrom(root.Get("spawn"), layout.spawn) || !door || !back)
 			throw std::runtime_error("spawn or door missing");
+		if (const JsonValue *band = root.Get("door_tiles"); band != nullptr && band->kind == JsonValue::Array)
+			for (const auto &item : band->items)
+				if (Point at; PointFrom(&item, at) && at != layout.door) layout.doorTiles.push_back(at);
 		layout.ambientLight = std::clamp(NumberOr(root, "ambient_light", 3), 0, 15);
 		if (const JsonValue *c = root.Get("combat"); c != nullptr && c->kind == JsonValue::Bool) layout.combat = c->boolean;
 		if (const JsonValue *rooms = root.Get("rooms"); rooms != nullptr && rooms->kind == JsonValue::Array) {
@@ -2084,6 +2093,21 @@ void EnterInterior(size_t index, std::optional<Point> spawn)
 
 } // namespace
 
+namespace {
+
+// The door of an interior, or one of the tiles of its wide entry (door_tiles).
+bool IsDoorOf(const InteriorLayout &layout, Point tile)
+{
+	return layout.door == tile || std::find(layout.doorTiles.begin(), layout.doorTiles.end(), tile) != layout.doorTiles.end();
+}
+
+bool InDoorBand(const InteriorLayout &layout, Point tile)
+{
+	return std::find(layout.doorTiles.begin(), layout.doorTiles.end(), tile) != layout.doorTiles.end();
+}
+
+} // namespace
+
 bool RetroHavenCheckDoors()
 {
 	if (!H.active || gbIsMultiplayer || MyPlayer == nullptr) return false;
@@ -2094,6 +2118,7 @@ bool RetroHavenCheckDoors()
 	// on it (user, 10/12: the tavern stairs looped): standing still, nothing.
 	const bool entered = tile != H.standLast;
 	H.standLast = tile;
+	H.aheadLast = { -1, -1 }; // standing: the next step towards a door counts again
 	if (!entered) return true;
 	// The ways down of an interior (the stairs of the cathedral): the request for
 	// the dungeon of the former church door, and the hero walks back (08/12).
@@ -2119,7 +2144,7 @@ bool RetroHavenCheckDoors()
 	for (size_t i = 0; i < InteriorCount; i++) {
 		if (!InteriorAvailable(i)) continue;
 		const InteriorLayout &layout = Interiors[i];
-		if (layout.parent != place || layout.door != tile) continue;
+		if (layout.parent != place || !IsDoorOf(layout, tile)) continue;
 		// The hero came to talk to the owner (store or quest text open while he
 		// stands on the door): the door waits until he steps off it.
 		if (stextflag != TalkID::None || qtextflag) {
@@ -2129,12 +2154,53 @@ bool RetroHavenCheckDoors()
 		}
 		if (H.doorHold == tile) return true;
 		// The owner stands in front of the house: the hero talks to him, he does not enter (user, 09/12).
-		if (layout.parent == "town" && VillageOwnerAtDoor(InteriorDefs[i].id, tile)) {
+		if (layout.parent == "town" && VillageOwnerAtDoor(InteriorDefs[i].id, layout.door)) {
 			if (H.doorHold != tile) RetroCoreLogInfo(std::string("Haven: door of the ") + InteriorDefs[i].id + " held (its owner is in front of it).");
 			H.doorHold = tile;
 			return true;
 		}
 		EnterInterior(i, std::nullopt);
+		return true;
+	}
+	return false;
+}
+
+bool RetroHavenCheckDoorAhead()
+{
+	if (!H.active || gbIsMultiplayer || MyPlayer == nullptr) return false;
+	const Player &player = *MyPlayer;
+	const Point ahead = player.position.future;
+	// Only the last step of the walk (a click on the door, or the pad pushed towards it): a path that goes on beyond
+	// the door does not go in, as before (the door was taken when the hero stood on it). A wide entry (door_tiles,
+	// the band under the forge awning) is taken by any step that goes into it, from a tile outside it.
+	if (!player.isWalking() || ahead == player.position.tile) return false;
+	const bool lastStep = player.walkpath[0] == WALK_NONE;
+	const char *place = CurrentPlace();
+	if (*place == '\0') return false;
+	// The same step, already handled; only in the same place (11/12, bench: out of the tavern without standing still,
+	// the first step back towards its door was swallowed and the hero walked onto the door).
+	if (ahead == H.aheadLast && H.aheadPlace == place) return true;
+	if (const InteriorLayout *room = Here(); room != nullptr) {
+		if (lastStep && std::find(room->exits.begin(), room->exits.end(), ahead) != room->exits.end()) {
+			RetroCoreLogInfo(std::string("Haven: exit of the ") + place + " from the tile in front of it.");
+			H.aheadPlace = place;
+			RetroHavenLeaveInterior();
+			H.aheadLast = ahead;
+			return true;
+		}
+	}
+	for (size_t i = 0; i < InteriorCount; i++) {
+		if (!InteriorAvailable(i)) continue;
+		const InteriorLayout &layout = Interiors[i];
+		if (layout.parent != place || !IsDoorOf(layout, ahead)) continue;
+		if (!lastStep && !(InDoorBand(layout, ahead) && !IsDoorOf(layout, player.position.tile))) continue;
+		// Talking, or the owner in front of his house: as RetroHavenCheckDoors, the door waits (the hero steps on it).
+		if (stextflag != TalkID::None || qtextflag) return false;
+		if (layout.parent == "town" && VillageOwnerAtDoor(InteriorDefs[i].id, layout.door)) return false;
+		RetroCoreLogInfo(std::string("Haven: door of the ") + InteriorDefs[i].id + " from the tile in front of it.");
+		H.aheadPlace = place;
+		EnterInterior(i, std::nullopt);
+		H.aheadLast = ahead;
 		return true;
 	}
 	return false;
@@ -2173,6 +2239,27 @@ void RetroHavenEnterFromStore(int talk)
 		RetroCoreLogInfo(std::string("Haven: store door of the ") + InteriorDefs[i].id + ".");
 		EnterInterior(i, std::nullopt);
 		return;
+	}
+}
+
+// Back in Tristram from an interior (11/12, user): the hero stands on the tile in front of its door, turned
+// towards the street (from the door to that tile), no longer facing south whatever the house.
+void RetroHavenFaceStreet()
+{
+	if (!H.active || gbIsMultiplayer || MyPlayer == nullptr || leveltype != DTYPE_TOWN) return;
+	int index = InteriorIndex(setlvlnum);
+	for (int depth = 0; index >= 0 && depth < static_cast<int>(InteriorCount); depth++) {
+		const InteriorLayout &layout = ReadInterior(static_cast<size_t>(index));
+		if (!layout.ok) return;
+		if (layout.parent == "town") {
+			if (MyPlayer->position.tile != layout.back || layout.door == layout.back) return;
+			const Direction dir = GetDirection(layout.door, layout.back);
+			MyPlayer->_pdir = dir;
+			NewPlrAnim(*MyPlayer, player_graphic::Stand, dir);
+			RetroCoreLogInfo(std::string("Haven: back from the ") + InteriorDefs[index].id + ", facing the street.");
+			return;
+		}
+		index = InteriorIndex(layout.parent);
 	}
 }
 

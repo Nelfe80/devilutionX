@@ -3152,6 +3152,9 @@ void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 					InitPlayer(player, firstflag);
 			}
 		}
+#ifdef DEVILUTIONX_LIBRETRO
+		if (lvldir == ENTRY_RTNLVL) RetroHavenFaceStreet(); // NelfePlay : de retour d un interieur, tourne vers la rue
+#endif
 
 		PlayDungMsgs();
 		InitMultiView();

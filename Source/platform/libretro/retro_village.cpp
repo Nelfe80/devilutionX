@@ -3,12 +3,14 @@
 
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village_core.h"
 #include "platform/libretro/retro_ville_jour.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
@@ -93,7 +95,8 @@ struct VillageState {
 	bool townNightRead = false;
 	int dayLevel = -1;  // 0 night .. 64 day
 	int lastSecondsOfDay = 0;
-	std::array<uint8_t, 256> warm {}; // each colour of the town a step warmer and brighter (0: none)
+	// warm[k][i]: the colour i of the town lit by k steps (1-3) of the light of a window (warm[0] = itself).
+	std::array<std::array<uint8_t, 256>, 4> warm {};
 	std::array<uint8_t, 256> dayTrn {}; // the people (128-255) toward the lit colours of the town
 };
 VillageState V;
@@ -601,6 +604,20 @@ void TremainSay(int k)
 	if (sfx == SfxID::None) sfx = static_cast<SfxID>(static_cast<int>(SfxID::Tremain0) + k);
 	InitQTextLine(_(TremainText[k]), sfx);
 }
+
+// Tremain comme Gillian (decision du user, 11/12) : ses sujets se montrent avant que le heros soit assez profond ; choisis
+// trop tot, il dit une replique d'attente courte (texte de l'interface en fr, en, es ; voix NelfePlay a venir,
+// nelfeplay\voices\tremain_attente_<etage>.wav) SANS marquer sa replique comme dite : le sujet reste a prendre.
+constexpr int LazarusDepth = 9;    // les cavernes
+constexpr int FleshdoomDepth = 11; // plus bas dans les cavernes
+
+void TremainWait(int depth)
+{
+	const std::string key = depth >= FleshdoomDepth ? "tremain_wait_11" : "tremain_wait_caves";
+	SfxID sfx = RetroStreamSfx("nelfeplay\\voices\\tremain_attente_" + std::to_string(depth) + ".wav");
+	RetroCoreLogInfo("Village: tremain waits, depth " + std::to_string(Tremain.depth) + " below " + std::to_string(depth) + (sfx == SfxID::None ? " (no voice)." : "."));
+	InitQTextLine(RetroHavenUiText(key), sfx);
+}
 std::string LastLine; // never the same line twice in a row
 
 // A pick of the haven, never from the game's random numbers (the game stays the same on every borne).
@@ -719,18 +736,36 @@ void VillageTownPalette()
 	if (!V.ok) return;
 	V.townNight = orig_palette;
 	V.townNightRead = true;
-	// The warm light: each colour of the town tiles toward a lantern's, among the colours of the town.
-	V.warm.fill(0);
-	for (int i = 1; i < 128; ++i) {
-		const SDL_Color &c = V.townNight[i];
-		const int r = std::min(255, c.r * 125 / 100 + 26), g = std::min(255, c.g * 110 / 100 + 10), b = c.b * 85 / 100;
-		int best = 1 << 30;
-		for (int j = 1; j < 128; ++j) {
-			const SDL_Color &d = V.townNight[j];
-			const int e = 3 * (d.r - r) * (d.r - r) + 4 * (d.g - g) * (d.g - g) + 2 * (d.b - b) * (d.b - b);
-			if (e < best) {
-				best = e;
-				V.warm[i] = static_cast<uint8_t>(j);
+	// The light of a window (11/12, user on the 1249 package: the pools were more orange and saturated than the yellow of
+	// the painted windows; then the master on the 1249c bench: with only the window colours as candidates, the dark grass
+	// of the night kept its own colour and most pools vanished). k steps blend each colour of the town tiles towards the
+	// hue of the painted windows, brighter on a bright ground (alpha 0.30, 0.55, 0.78 towards 110, 78, 40: on the night
+	// grass 24, 33, 33 the three steps give 47, 49, 33 then 99, 66, 24 then 120, 66, 41; lab dessin_v2.py chaudes),
+	// then the nearest colour of the town palette, the hot oranges 21, 33, 53 and the pinks 15, 29, 47 left out (too
+	// saturated). A colour of another palette keeps itself.
+	static constexpr float Alpha[4] = { 0.0f, 0.30f, 0.55f, 0.78f };
+	static constexpr uint8_t TooHot[] = { 15, 21, 29, 33, 47, 53 };
+	for (int k = 0; k < 4; k++)
+		for (int i = 0; i < 256; i++) V.warm[k][i] = static_cast<uint8_t>(i);
+	const SDL_Color &probe = V.townNight[24];
+	const bool townPalette = probe.r > probe.g && probe.g > probe.b;
+	for (int k = 1; k <= 3 && townPalette; k++) {
+		for (int i = 1; i < 128; i++) {
+			const SDL_Color &c = V.townNight[i];
+			const float lum = (3.0f * c.r + 4.0f * c.g + c.b) / 8.0f;
+			const float gain = 0.6f + 1.4f * lum / 64.0f;
+			const float tr = c.r * (1 - Alpha[k]) + 110.0f * gain * Alpha[k];
+			const float tg = c.g * (1 - Alpha[k]) + 78.0f * gain * Alpha[k];
+			const float tb = c.b * (1 - Alpha[k]) + 40.0f * gain * Alpha[k];
+			float best = 1e30f;
+			for (int j = 1; j < 128; j++) {
+				if (std::find(std::begin(TooHot), std::end(TooHot), j) != std::end(TooHot)) continue;
+				const SDL_Color &d = V.townNight[j];
+				const float e = 3.0f * (d.r - tr) * (d.r - tr) + 4.0f * (d.g - tg) * (d.g - tg) + 3.0f * (d.b - tb) * (d.b - tb);
+				if (e < best) {
+					best = e;
+					V.warm[k][i] = static_cast<uint8_t>(j);
+				}
 			}
 		}
 	}
@@ -738,64 +773,263 @@ void VillageTownPalette()
 	RetroCoreLogInfo("Village: town light " + std::to_string(V.dayLevel) + "/64.");
 }
 
-void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget)
+namespace {
+
+// The light of the windows of the town (v2, 11/12, user on the 1249 package, captures 186 to 191: the pools were
+// detached from the walls, flat ovals, more orange than the windows, as strong under a door as under a big window).
+// Each lit window throws a trapezoid of light on the ground, from the VISIBLE foot of its wall (the strip of grass at
+// the foot of a house belongs to the house's tiles, drawn with it: the pools started a tile too far) straight out
+// along the normal of the wall, widening, fading with the distance, in three dithered steps (Bayer 4 x 4 fixed to the
+// world), as wide as the opening at the wall; a door with a lit transom gives a short faint glow, a dormer a faint one.
+// No light on a solid tile out of the wall's own foot, nor behind one (line of sight from the foot of the window, tile
+// by tile): never on the other side of a wall, never through a barrel. Places (lab temp\interieurs\fix_1249\labo:
+// pieds.py, table_v2.py, the visible feet measured on the town render): floor coordinates, the centre of the tile X,Y
+// at (X, Y); face of the wall: normal +X (false) or +Y (true), the wall at that coordinate (c), the visible foot (pied,
+// < 0: inside the solid edge tile), the opening centred on lat along the wall, half width hw.
+enum class Kind : uint8_t { Window, Upper, Door, Gable };
+struct WindowLight {
+	bool faceY;
+	float c, foot, lat, hw;
+	Kind kind;
+	int16_t pixels; // lit pixels of the painted window (its size)
+	bool alwaysLit; // lit by day as well (the night only dims it)
+};
+constexpr WindowLight WindowLights[] = {
+		{ true, 52.5f, -0.40f, 27.647f, 0.406f, Kind::Window, 159, false }, // window 27,52
+		{ false, 30.5f, -0.55f, 50.153f, 0.156f, Kind::Door, 52, false }, // window 30,50
+		{ true, 68.5f, -0.70f, 39.581f, 0.391f, Kind::Gable, 59, false }, // window 38,65
+		{ false, 42.5f, -0.20f, 65.816f, 0.438f, Kind::Door, 312, false }, // window 42,65
+		{ true, 46.5f, -0.70f, 47.581f, 0.391f, Kind::Gable, 70, false }, // window 46,43
+		{ true, 64.5f, -0.85f, 51.275f, 0.391f, Kind::Upper, 139, false }, // window 47,59
+		{ true, 46.5f, -0.70f, 51.581f, 0.391f, Kind::Gable, 72, false }, // window 50,43
+		{ true, 64.5f, -0.80f, 50.122f, 0.438f, Kind::Upper, 70, false }, // window 50,64
+		{ true, 80.5f, -0.30f, 52.231f, 0.453f, Kind::Window, 301, false }, // window 52,80
+		{ false, 54.5f, -0.30f, 78.638f, 0.359f, Kind::Window, 106, false }, // window 53,78
+		{ false, 54.5f, -0.20f, 43.816f, 0.438f, Kind::Door, 306, false }, // window 54,43
+		{ false, 54.5f, -0.35f, 76.072f, 0.469f, Kind::Window, 454, false }, // window 54,75
+		{ false, 56.5f, -0.70f, 58.691f, 0.438f, Kind::Window, 248, false }, // window 56,58
+		{ false, 56.5f, -0.70f, 58.769f, 0.359f, Kind::Upper, 348, false }, // window 56,59
+		{ false, 56.5f, -0.70f, 59.878f, 0.406f, Kind::Window, 257, false }, // window 56,60
+		{ true, 82.5f, -0.70f, 69.581f, 0.391f, Kind::Gable, 92, false }, // window 69,82
+		{ true, 72.5f, -0.20f, 71.941f, 0.312f, Kind::Window, 155, false }, // window 71,72
+		{ false, 72.5f, -0.20f, 79.816f, 0.438f, Kind::Door, 310, false }, // window 72,79
+		{ false, 74.5f, -0.55f, 68.153f, 0.156f, Kind::Door, 40, false }, // window 74,68
+		{ false, 71.5f, -0.45f, 58.644f, 0.359f, Kind::Window, 155, true }, // window 70,57
+};
+constexpr int WindowLightCount = static_cast<int>(sizeof(WindowLights) / sizeof(WindowLights[0]));
+static_assert(WindowLightCount <= 32, "a bit per window in GlowState::footOf");
+
+struct LightShape {
+	float depth, peak, spread; // reach from the foot (tiles), steps at the foot, widening (tiles per tile)
+};
+
+LightShape ShapeOf(const WindowLight &w)
 {
-	if (!V.ok || leveltype != DTYPE_TOWN || setlevel || !V.townNightRead) return;
-	// User, 10/12: a window drawn lit had no halo when nobody was at home ("it is lit and there is no halo in front of
-	// it, so it is odd"). Now every window painted lit in the town has its warm pool at the foot of its wall, as lit as
-	// the window itself: the windows the day tiles put out fade with their dither (VilleJourWindowsLit), the ones that
-	// stay lit by day (Griswold's house by the forge) and the native town (no day tiles) follow the night. Doorways
-	// whose light is painted on the ground (tavern, Pepin's doormat, the cathedral) and the stained glass of the
-	// cathedral get none. Places: the lab (temp\interieurs\halos\outils\fenetres_allumees.py, table_halos.py), from
-	// the pixels the day patch darkens; the foot of the wall = the first free tile under the window on the screen.
-	// World coordinates: the centre of the floor of the tile X,Y is ((X - Y) * 32 + 32, (X + Y) * 16 + 16).
-	struct Pool {
-		int16_t x, y;
-		bool alwaysLit; // lit by day as well (the night only dims it)
-	};
-	static constexpr Pool Windows[] = {
-		{ -748, 1314, false }, // house north-west: window 27,52
-		{ -615, 1324, false }, //   door 30,50
-		{ -866, 1671, false }, // house west: gable window 38,65
-		{ -726, 1763, false }, //   door 42,65
-		{ 94, 1543, false },   // long house north: gable windows 46,43 and 50,43
-		{ 222, 1607, false },
-		{ 362, 1603, false },  //   door 54,43
-		{ -361, 1741, false }, // tavern: west windows 47,59 and 50,64
-		{ -399, 1760, false },
-		{ -63, 1880, false },  //   east windows 56,58-59 and 56,60
-		{ -101, 1899, false },
-		{ -862, 2153, false }, // Pepin's house: windows 52,80, 53,78 and 54,75
-		{ -748, 2158, false },
-		{ -669, 2119, false },
-		{ -354, 2471, false }, // house south: window 69,82 and door 72,79
-		{ -214, 2467, false },
-		{ 21, 2339, false },   // house south-east: window 71,72 and door 74,68
-		{ 216, 2316, false },
-		{ 428, 2114, true },   // Griswold's house by the forge: window 70,57 (lit by day)
-	};
+	switch (w.kind) {
+	// (11/12, 1249c) stronger than the first v2 (the pools hardly showed through the dither at 23:00): a window gives a
+	// full step pool at its foot; a door gives a short glow sized by its lit pixels (a small fanlight: faint, an open
+	// lit door: a short pool).
+	case Kind::Upper: return { 2.6f, 2.8f, 0.55f };
+	case Kind::Door: {
+		const float d = std::clamp((w.pixels - 40) / 270.0f, 0.0f, 1.0f);
+		return { 0.9f + 0.8f * d, 1.6f + 1.4f * d, 0.35f };
+	}
+	case Kind::Gable: return { 2.0f, 2.2f, 0.55f };
+	case Kind::Window: break;
+	}
+	const float s = std::clamp((w.pixels - 60) / 240.0f, 0.0f, 1.0f);
+	return { 2.6f * (0.8f + 0.2f * s), 3.4f * (0.8f + 0.2f * s), 0.5f };
+}
+
+struct GlowState {
+	bool built = false;
+	// Tiles lit by each window (free and in sight of its foot), and the solid tiles of its foot (drawn with the house).
+	std::vector<std::vector<uint16_t>> seen;
+	std::array<uint32_t, MAXDUNX * MAXDUNY> footOf {}; // bit n: the strip of grass of window n is drawn by this tile
+	// The pass of the frame: where the floor was, the strength, the snapshot of a foot tile before its cell.
+	int strength = 0;
+	Displacement worldToScreen {};
+	std::vector<uint8_t> before;
+	Rectangle beforeRect {};
+};
+GlowState Glow;
+
+bool Solid(int x, int y)
+{
+	return x < 0 || y < 0 || x >= MAXDUNX || y >= MAXDUNY || TileHasAny(dPiece[x][y], TileProperties::Solid);
+}
+
+uint16_t TileKey(int x, int y) { return static_cast<uint16_t>(x * MAXDUNY + y); }
+
+void BuildGlow()
+{
+	Glow.built = true;
+	Glow.seen.assign(WindowLightCount, {});
+	Glow.footOf.fill(0);
+	for (int n = 0; n < WindowLightCount; n++) {
+		const WindowLight &w = WindowLights[n];
+		const LightShape shape = ShapeOf(w);
+		const int edge = static_cast<int>(std::floor(w.c - 0.5f + 0.5f)); // the solid row (or column) of the wall's foot
+		const float reach = w.foot + shape.depth;
+		const float side = w.hw + shape.spread * shape.depth + 0.6f;
+		for (int l = static_cast<int>(std::floor(w.lat - side)); l <= static_cast<int>(std::ceil(w.lat + side)); l++) {
+			const int fx = w.faceY ? l : edge, fy = w.faceY ? edge : l;
+			if (fx >= 0 && fy >= 0 && fx < MAXDUNX && fy < MAXDUNY && Solid(fx, fy)) Glow.footOf[fx * MAXDUNY + fy] |= 1u << n;
+			for (int d = 1; d <= static_cast<int>(std::ceil(reach)) + 1; d++) {
+				const int tx = w.faceY ? l : edge + d, ty = w.faceY ? edge + d : l;
+				if (Solid(tx, ty)) continue;
+				// Line of sight from the foot of the window (just out of the wall) to the centre of the tile.
+				const float sx = w.faceY ? w.lat : w.c + 0.05f, sy = w.faceY ? w.c + 0.05f : w.lat;
+				bool open = true;
+				for (int i = 1; i < 8 && open; i++) {
+					const float u = i / 8.0f;
+					const int qx = static_cast<int>(std::floor(sx + (tx - sx) * u + 0.5f));
+					const int qy = static_cast<int>(std::floor(sy + (ty - sy) * u + 0.5f));
+					if (qx == tx && qy == ty) continue;
+					const bool behindWall = w.faceY ? qy <= w.c : qx <= w.c;
+					if (!behindWall && Solid(qx, qy)) open = false;
+				}
+				if (open) Glow.seen[n].push_back(TileKey(tx, ty));
+			}
+		}
+	}
+}
+
+// Steps of light of one window at this point of the world (pixel centre): floor = a pixel of the floor pass (a tile
+// in sight of the window, out of the wall), else a pixel of the foot strip of its house (drawn with the house).
+float LightOf(int n, float wx, float wy, bool floor)
+{
+	const WindowLight &w = WindowLights[n];
+	const float fx = (wx - 32.0f) / 64.0f + (wy - 16.0f) / 32.0f;
+	const float fy = (wy - 16.0f) / 32.0f - (wx - 32.0f) / 64.0f;
+	const float d = (w.faceY ? fy : fx) - w.c;
+	const float r = d - w.foot;
+	if (r < 0) return 0;
+	const LightShape shape = ShapeOf(w);
+	if (r >= shape.depth) return 0;
+	const float across = std::abs((w.faceY ? fx : fy) - w.lat);
+	const float side = std::clamp((w.hw + shape.spread * r + 0.05f - across) / (0.15f + 0.35f * r), 0.0f, 1.0f);
+	if (side <= 0) return 0;
+	if (floor) {
+		if (d < 0) return 0;
+		const int tx = static_cast<int>(std::floor(fx + 0.5f)), ty = static_cast<int>(std::floor(fy + 0.5f));
+		const std::vector<uint16_t> &seen = Glow.seen[n];
+		if (std::find(seen.begin(), seen.end(), TileKey(tx, ty)) == seen.end()) return 0;
+	}
+	return shape.peak * std::pow(1.0f - r / shape.depth, 1.6f) * side;
+}
+
+// Strength of a window now (0 to 64): the windows the day tiles put out fade with their dither (VilleJourWindowsLit),
+// the one lit by day (Griswold's house by the forge) and the native town (no day tiles) follow the night (10/12).
+int StrengthOf(int n)
+{
 	const int night = 64 - std::clamp(V.dayLevel, 0, 64);
 	const int windowsLit = VilleJourWindowsLit(V.dayLevel);
-	static constexpr uint8_t Bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
-	constexpr int Rx = 40, Ry = 20; // a small pool: about a tile and a quarter wide
-	for (const Pool &pool : Windows) {
-		const int strength = pool.alwaysLit || windowsLit < 0 ? night : windowsLit;
-		if (strength <= 0) continue;
-		const Point center = firstTarget
-		    + Displacement { pool.x - (firstTile.x - firstTile.y) * 32, pool.y - (firstTile.x + firstTile.y) * 16 - 32 };
-		if (center.x + Rx < 0 || center.x - Rx >= out.w() || center.y + Ry < 0 || center.y - Ry >= out.h()) continue;
-		for (int y = std::max(0, center.y - Ry); y < std::min(out.h(), center.y + Ry); ++y) {
-			for (int x = std::max(0, center.x - Rx); x < std::min(out.w(), center.x + Rx); ++x) {
-				const int ex = (x - center.x) * 64 / Rx, ey = (y - center.y) * 64 / Ry;
-				const int q = ex * ex + ey * ey; // 0 .. 4096 inside
-				if (q >= 4096) continue;
-				// One warm step over the whole pool (thinning out at its edge), a second one near its centre. The dither
-				// is fixed to the pool (to the town), never to the screen: no crawl while the view scrolls.
-				const int bayer = Bayer[(y - center.y) & 3][(x - center.x) & 3];
-				uint8_t *p = out.at(x, y);
-				if ((4096 - q) * strength * 28 / (4096 * 64) > bayer && *p < 128 && V.warm[*p] != 0) *p = V.warm[*p];
-				if ((4096 - 2 * q) * strength * 20 / (4096 * 64) > bayer && *p < 128 && V.warm[*p] != 0) *p = V.warm[*p];
+	return WindowLights[n].alwaysLit || windowsLit < 0 ? night : windowsLit;
+}
+
+constexpr uint8_t GlowBayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+
+// Sum of the lights (steps) -> 0 to 3 warm steps, dithered by a Bayer 4 x 4 fixed to the world (no crawl when the view
+// scrolls).
+void LightPixel(uint8_t *p, float steps, int wx, int wy)
+{
+	if (*p >= 128 || steps <= 0) return;
+	const int step = std::min(3, static_cast<int>(steps * 16.0f + GlowBayer[wy & 3][wx & 3]) / 16);
+	if (step > 0) *p = V.warm[step][*p];
+}
+
+bool GlowActive()
+{
+	return V.ok && leveltype == DTYPE_TOWN && !setlevel && V.townNightRead && Glow.strength > 0;
+}
+
+} // namespace
+
+void VillageDrawTownGlow(const Surface &out, Point firstTile, Point firstTarget)
+{
+	Glow.strength = 0;
+	if (!V.ok || leveltype != DTYPE_TOWN || setlevel || !V.townNightRead) return;
+	if (!Glow.built) BuildGlow();
+	// World (centre of the floor of the tile X,Y at ((X - Y) * 32 + 32, (X + Y) * 16 + 16)) to the screen.
+	Glow.worldToScreen = Displacement { firstTarget.x - (firstTile.x - firstTile.y) * 32, firstTarget.y - (firstTile.x + firstTile.y) * 16 - 32 };
+	std::array<int, WindowLightCount> strength {};
+	std::array<Rectangle, WindowLightCount> box {};
+	for (int n = 0; n < WindowLightCount; n++) {
+		strength[n] = StrengthOf(n);
+		Glow.strength = std::max(Glow.strength, strength[n]);
+		if (strength[n] <= 0) continue;
+		const WindowLight &w = WindowLights[n];
+		const LightShape shape = ShapeOf(w);
+		// Box of the trapezoid on the screen.
+		float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+		for (const float r : { 0.0f, shape.depth }) {
+			for (const float s : { -1.0f, 1.0f }) {
+				const float l = w.lat + s * (w.hw + shape.spread * r + 0.5f);
+				const float d = w.c + w.foot + r;
+				const float fx = w.faceY ? l : d, fy = w.faceY ? d : l;
+				const float x = (fx - fy) * 32 + 32, y = (fx + fy) * 16 + 16;
+				minX = std::min(minX, x), maxX = std::max(maxX, x), minY = std::min(minY, y), maxY = std::max(maxY, y);
 			}
+		}
+		const int x0 = std::max(0, static_cast<int>(minX) - 2 + Glow.worldToScreen.deltaX);
+		const int x1 = std::min(out.w(), static_cast<int>(maxX) + 3 + Glow.worldToScreen.deltaX);
+		const int y0 = std::max(0, static_cast<int>(minY) - 2 + Glow.worldToScreen.deltaY);
+		const int y1 = std::min(out.h(), static_cast<int>(maxY) + 3 + Glow.worldToScreen.deltaY);
+		if (x0 < x1 && y0 < y1) box[n] = Rectangle { { x0, y0 }, Size { x1 - x0, y1 - y0 } };
+	}
+	if (Glow.strength <= 0) return;
+	// The floor of the free tiles. A pixel in two boxes is lit once (by the first box that holds it), with the light of
+	// every window that reaches it: overlapping pools add up, never a warm step laid on a warm step.
+	for (int n = 0; n < WindowLightCount; n++) {
+		if (box[n].size.width <= 0) continue;
+		for (int y = box[n].position.y; y < box[n].position.y + box[n].size.height; y++) {
+			for (int x = box[n].position.x; x < box[n].position.x + box[n].size.width; x++) {
+				bool done = false;
+				for (int m = 0; m < n && !done; m++) done = box[m].size.width > 0 && box[m].contains(Point { x, y });
+				if (done) continue;
+				const int wx = x - Glow.worldToScreen.deltaX, wy = y - Glow.worldToScreen.deltaY;
+				float steps = 0;
+				for (int m = n; m < WindowLightCount; m++) {
+					if (box[m].size.width <= 0 || !box[m].contains(Point { x, y })) continue;
+					steps += LightOf(m, wx + 0.5f, wy + 0.5f, true) * strength[m] / 64.0f;
+				}
+				LightPixel(out.at(x, y), steps, wx, wy);
+			}
+		}
+	}
+}
+
+void VillageTownGlowBeforeCell(const Surface &out, Point tile, Point target)
+{
+	Glow.beforeRect = {};
+	if (!GlowActive() || tile.x < 0 || tile.y < 0 || tile.x >= MAXDUNX || tile.y >= MAXDUNY) return;
+	if (Glow.footOf[tile.x * MAXDUNY + tile.y] == 0) return;
+	// The foot strip of a house: the cell draws it; what it draws there (and only that) gets the light afterwards.
+	const int x0 = std::max(0, target.x), x1 = std::min(out.w(), target.x + 64);
+	const int y0 = std::max(0, target.y - 48), y1 = std::min(out.h(), target.y + 2);
+	if (x0 >= x1 || y0 >= y1) return;
+	Glow.beforeRect = Rectangle { { x0, y0 }, Size { x1 - x0, y1 - y0 } };
+	Glow.before.resize(static_cast<size_t>((x1 - x0) * (y1 - y0)));
+	for (int y = y0; y < y1; y++) std::memcpy(&Glow.before[static_cast<size_t>((y - y0) * (x1 - x0))], out.at(x0, y), static_cast<size_t>(x1 - x0));
+}
+
+void VillageTownGlowAfterCell(const Surface &out, Point tile)
+{
+	const Rectangle rect = Glow.beforeRect;
+	if (rect.size.width <= 0 || !GlowActive()) return;
+	Glow.beforeRect = {};
+	const uint32_t feet = Glow.footOf[tile.x * MAXDUNY + tile.y];
+	for (int y = rect.position.y; y < rect.position.y + rect.size.height; y++) {
+		const uint8_t *was = &Glow.before[static_cast<size_t>((y - rect.position.y) * rect.size.width)];
+		for (int x = rect.position.x; x < rect.position.x + rect.size.width; x++) {
+			uint8_t *p = out.at(x, y);
+			if (*p == was[x - rect.position.x]) continue; // not drawn by this cell (or the same colour: nothing to do)
+			const int wx = x - Glow.worldToScreen.deltaX, wy = y - Glow.worldToScreen.deltaY;
+			float steps = 0;
+			for (int n = 0; n < WindowLightCount; n++)
+				if ((feet & (1u << n)) != 0) steps += LightOf(n, wx + 0.5f, wy + 0.5f, false) * StrengthOf(n) / 64.0f;
+			LightPixel(p, steps, wx, wy);
 		}
 	}
 }
@@ -1094,17 +1328,19 @@ std::vector<RetroFolkQuestLine> RetroFolkQuestLinesOf(const std::string &id)
 	if (id != "tremain") return lines;
 	ReadTremain();
 	if (Tremain.dead) return lines;
-	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), from the caves on; given, the topic stays in grey (10/12).
-	if (Tremain.depth >= 9 || Tremain.Said(1)) {
+	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), shown from the start (11/12, like Gillian): to take until line
+	// 1 is said, which needs the caves (TremainWait before); given, the topic stays in grey (10/12).
+	{
 		HavenQuestState state = HavenQuestState::Taken;
 		if (!Tremain.Said(1)) state = HavenQuestState::ToTake;
 		else if (Tremain.lightforgeGiven) state = HavenQuestState::Done;
 		else if (Tremain.lazarusDead) state = HavenQuestState::ToReturn;
 		lines.push_back({ std::string(_("Archbishop Lazarus")), 1, HavenQuestKind::Story, state, "tre02" });
 	}
-	// Fleshdoom (lines 5, 6, 7), once Lazarus was spoken of and deeper; to return with Shadowfang, the old key or the
-	// blade dropped in the crypt and carried by the hero (lot 10b, same test as line 7 in RetroFolkQuest).
-	if (Tremain.Said(1) && (Tremain.depth >= 11 || Tremain.Said(5))) {
+	// Fleshdoom (lines 5, 6, 7), once Lazarus was spoken of (11/12: no longer waiting for the depth, line 5 needs level
+	// 11, TremainWait before); to return with Shadowfang, the old key or the blade dropped in the crypt and carried by
+	// the hero (lot 10b, same test as line 7 in RetroFolkQuest).
+	if (Tremain.Said(1)) {
 		HavenQuestState state = HavenQuestState::Taken;
 		if (!Tremain.Said(5)) state = HavenQuestState::ToTake;
 		else if (Tremain.carriesShadowfang || RetroHavenCarriesShadowfang()) state = HavenQuestState::ToReturn;
@@ -1119,7 +1355,8 @@ void RetroFolkQuest(int action)
 	if (Tremain.dead) return;
 	if (action == 1 && Tremain.lightforgeGiven) return; // a grey topic: nothing more to say
 	if (action == 1) {
-		if (!Tremain.Said(1)) TremainSay(1);
+		if (!Tremain.Said(1) && Tremain.depth < LazarusDepth) TremainWait(LazarusDepth);
+		else if (!Tremain.Said(1)) TremainSay(1);
 		else if (!Tremain.lazarusDead) TremainSay(2);
 		else if (!Tremain.Said(4) || Tremain.SaidThisVisit(4)) TremainSay(4); // 4 at the first visit, 3 at the next one
 		else {
@@ -1132,7 +1369,8 @@ void RetroFolkQuest(int action)
 		// session (state.out.json) or before (player.ini).
 		const bool carries = Tremain.carriesShadowfang || RetroHavenCarriesShadowfang();
 		const bool slain = Tremain.fleshdoomDead || RetroHavenStateValue("fleshdoom") == "tue";
-		if (!Tremain.Said(5)) TremainSay(5);
+		if (!Tremain.Said(5) && Tremain.depth < FleshdoomDepth) TremainWait(FleshdoomDepth);
+		else if (!Tremain.Said(5)) TremainSay(5);
 		else if (carries) {
 			TremainSay(7);
 			Tremain.dead = true;
