@@ -37,6 +37,7 @@
 #include "utils/surface_to_clx.hpp"
 #include "utils/utf8.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
 #endif
 
@@ -167,6 +168,11 @@ bool TrySelectTowner(bool flipflag, Point tile)
 		if (!InDungeonBounds(posToCheck) || dMonster[posToCheck.x][posToCheck.y] == 0)
 			return;
 		const uint16_t monsterId = std::abs(dMonster[posToCheck.x][posToCheck.y]) - 1;
+#ifdef DEVILUTIONX_LIBRETRO
+		// lot L5: a monster of an event of the village that is falling or fading is nobody to talk to.
+		if (RetroEventsIsMonster(monsterId) && !RetroEventsTarget(monsterId))
+			return;
+#endif
 		cursPosition = posToCheck;
 		pcursmonst = monsterId;
 	};
@@ -354,7 +360,12 @@ bool TrySelectPixelBased(Point tile)
 		// Never select a monster if a target-player-only spell is selected
 		if (monsterId != 0 && IsNoneOf(pcurs, CURSOR_HEALOTHER, CURSOR_RESURRECT)) {
 			monsterId = std::abs(monsterId) - 1;
+#ifdef DEVILUTIONX_LIBRETRO
+			// lot L5: the monsters of an event of the village are monsters, not townspeople.
+			if (leveltype == DTYPE_TOWN && !RetroEventsIsMonster(monsterId)) {
+#else
 			if (leveltype == DTYPE_TOWN) {
+#endif
 				const Towner &towner = Towners[monsterId];
 				const ClxSprite sprite = towner.currentSprite();
 				Displacement renderingOffset = towner.getRenderingOffset();
@@ -365,7 +376,11 @@ bool TrySelectPixelBased(Point tile)
 				}
 			} else {
 				const Monster &monster = Monsters[monsterId];
+#ifdef DEVILUTIONX_LIBRETRO
+				if (leveltype == DTYPE_TOWN ? RetroEventsTarget(monsterId) : IsTileLit(adjacentTile) && IsValidMonsterForSelection(monster)) {
+#else
 				if (IsTileLit(adjacentTile) && IsValidMonsterForSelection(monster)) {
+#endif
 					const ClxSprite sprite = monster.animInfo.currentSprite();
 					Displacement renderingOffset = monster.getRenderingOffset(sprite);
 					if (checkSprite(adjacentTile, sprite, renderingOffset)) {

@@ -59,6 +59,7 @@
 #include "utils/str_case.hpp"
 #include "utils/str_cat.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_havre_ui.h"
 #endif
@@ -1225,10 +1226,18 @@ void DrawInfoBox(const Surface &out)
 		else if (ObjectUnderCursor != nullptr)
 			GetObjectStr(*ObjectUnderCursor);
 		if (pcursmonst != -1) {
+#ifdef DEVILUTIONX_LIBRETRO
+			// lot L5: a monster of an event of the village is named like a monster (the demon renamed).
+			if (leveltype != DTYPE_TOWN || RetroEventsIsMonster(pcursmonst)) {
+#else
 			if (leveltype != DTYPE_TOWN) {
+#endif
 				const auto &monster = Monsters[pcursmonst];
 				InfoColor = UiFlags::ColorWhite;
 				InfoString = monster.name();
+#ifdef DEVILUTIONX_LIBRETRO
+				if (std::string name = RetroEventsMonsterName(pcursmonst); !name.empty()) InfoString = std::move(name);
+#endif
 				if (monster.isUnique()) {
 					InfoColor = UiFlags::ColorWhitegold;
 					PrintUniqueHistory();

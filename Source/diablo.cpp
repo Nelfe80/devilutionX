@@ -7,6 +7,7 @@
 #include <cstdint>
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_checkpoint.h"
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_havre_ui.h"
@@ -253,7 +254,12 @@ void LeftMouseCmd(bool bShift)
 
 	assert(!GetMainPanel().contains(MousePosition));
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven (lot L5): a monster of an event of the village is struck, not talked to.
+	if (leveltype == DTYPE_TOWN && !RetroEventsTarget(pcursmonst)) {
+#else
 	if (leveltype == DTYPE_TOWN) {
+#endif
 		CloseGoldWithdraw();
 		CloseStash();
 		if (pcursitem != -1 && pcurs == CURSOR_HAND)
@@ -1494,6 +1500,13 @@ void GameLogic()
 		ProcessLightList();
 		ProcessVisionList();
 	} else {
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay haven (lot L5): the monsters of an event of the village live in the town.
+		if (RetroEventsTownMonsters()) {
+			gGameLogicStep = GameLogicStep::ProcessMonsters;
+			ProcessMonsters();
+		}
+#endif
 		gGameLogicStep = GameLogicStep::ProcessTowners;
 		ProcessTowners();
 		gGameLogicStep = GameLogicStep::ProcessItemsTown;

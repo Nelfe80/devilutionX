@@ -711,6 +711,35 @@ calcule seule où est chacun à cet instant (`retro_village_core.cpp`, pur, test
   `stops to talk`, `<id> goes to the <endroit>`, `talk to <id>`, `<id> says "..."`,
   `Haven: door of the <maison> held (its owner is in front of it)`.
 
+### Événements du village (havre, lot L5, branche `feat/evenements-l5-9e`)
+
+- Module à part (`retro_evenements_core.{h,cpp}` pur et testé seul par
+  `test/nelfeplay/retro_evenements_test.cpp`, `retro_evenements.{h,cpp}` pour le
+  moteur), points d'appel d'une ligne sous `DEVILUTIONX_LIBRETRO`.
+- Calendrier tiré de l'horloge commune du village (`VillageGameMs`, heure du
+  jeu x12) : la même attaque aux mêmes heures de jeu sur toutes les bornes, sans
+  message réseau. Seul HAV-EVT-02 est codé (« Le démon du tombeau », J1 et J5 à
+  21:00 de jeu, 90 min de jeu = 7 min 30 réelles).
+- Zone de combat temporaire (brique B11) : un rectangle de la ville (x 42 à 64,
+  y 10 à 26 : le mausolée et le pâturage), de vrais monstres du jeu dans la ville
+  (index de `Monsters` à partir de 32, au-dessus des habitants que `dMonster`
+  porte en ville), `ProcessMonsters` en ville tant qu'ils y sont, laisse de zone
+  par `DirOK`, héros armé (allure de combat, sorts de combat permis), mort permise
+  en ville (réveil à la taverne, rien perdu), aucun butin. À la fin, les monstres
+  restants s'effacent (15 crans de lumière), les cadavres partent, les vaches
+  reviennent, le village redevient paisible.
+- Chaque héros vit sa copie : l'état et les récompenses sont PAR HÉROS dans
+  `state.out.json` : `state.evt.evt02.fait` (clé de l'occurrence jouée,
+  `g<jour>`), `state.evt.evt02.reussites`, `state.evt.evt02.echecs`,
+  `state.evt.reussites` (toutes, pour le rang), `state.evt.rang` (1, 2, 3 aux
+  réussites 1, 5, 10), `state.evt.evt02.vaches_perdues` (`<masque>@<seconde de
+  jeu>` : les vaches perdues manquent au pâturage de ce héros jusqu'à 6:00).
+- Banc seulement : `NELFEPLAY_EVENEMENT=evt02[:delai_s[:duree_s]]` ouvre
+  l'événement `delai_s` secondes réelles après l'arrivée du héros en ville.
+  Journal : `Events: HAV-EVT-02 (evt02) opens`, `monsters in the town`, `cow k
+  bitten`, `the demon is slain`, `ends: victory|cows saved at the end|failure`,
+  `reward: ...`, `the zone closes, the village is peaceful again.`
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les

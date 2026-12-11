@@ -24,6 +24,9 @@ void VillageTownLoaded();
 bool VillageActive();
 // The key of the game day of the village clock (the same on every borne), empty without the village.
 std::string VillageGameDay();
+// Events of the village (lot L5): the game clock in game ms since 1970 (-1 without the village), and its scale.
+int64_t VillageGameMs();
+int VillageClockScale();
 // A townsperson of the village drawn by the town (its Towners entry): the
 // sprite and offset to draw instead of the native ones, false: native.
 bool VillageTownerSprite(int towner, ClxSprite &sprite, Displacement &offset);

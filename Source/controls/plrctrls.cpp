@@ -43,6 +43,7 @@
 #include "utils/log.hpp"
 #include "utils/str_cat.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_havre_ui.h"
 #endif
@@ -247,6 +248,11 @@ bool HasRangedSpell()
 
 bool CanTargetMonster(const Monster &monster)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// In the town dMonster holds the townspeople: only the monsters of an event (lot L5) are targets.
+	if (leveltype == DTYPE_TOWN)
+		return RetroEventsTarget(static_cast<int>(monster.getId()));
+#endif
 	if ((monster.flags & MFLAG_HIDDEN) != 0)
 		return false;
 	if (monster.isPlayerMinion())
@@ -423,6 +429,14 @@ void CheckPlayerNearby()
 
 void FindActor()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// lot L5: an event of the village, its monsters first, then the townspeople.
+	if (leveltype == DTYPE_TOWN && RetroEventsTownMonsters()) {
+		CheckMonstersNearby();
+		if (pcursmonst == -1)
+			CheckTownersNearby();
+	} else
+#endif
 	if (leveltype != DTYPE_TOWN)
 		CheckMonstersNearby();
 	else
@@ -508,6 +522,14 @@ bool IsStandingGround()
 void Interact()
 {
 #ifdef DEVILUTIONX_LIBRETRO
+	// lot L5: the action button strikes a monster of an event of the village.
+	if (leveltype == DTYPE_TOWN && pcursmonst != -1 && RetroEventsIsMonster(pcursmonst)) {
+		if (RetroEventsTarget(pcursmonst)) {
+			NetSendCmdParam1(true, MyPlayer->UsesRangedWeapon() ? CMD_RATTACKID : CMD_ATTACKID, pcursmonst);
+			LastMouseButtonAction = MouseActionType::AttackMonsterTarget;
+		}
+		return;
+	}
 	// NelfePlay haven: the action button on a nearby ghost invites it (or
 	// accepts its invitation), unless a town character is nearer.
 	if (leveltype == DTYPE_TOWN) {
