@@ -87,9 +87,11 @@ void Ecrire(const Def &d, const Etat &s)
 }
 
 // Le jour de jeu de l'horloge commune (« g<n> », 1 jour de jeu = 2 h reelles) ; sans village, le meme calcul en UTC.
-int Aujourdhui()
+// strict : -1 tant que l'horloge du village n'est pas lue (boutiques garnies avant elle : la piece du jour attend).
+int Aujourdhui(bool strict = false)
 {
 	const std::string day = VillageGameDay();
+	if (day.empty() && strict) return -1;
 	if (day.size() > 1 && day[0] == 'g') return std::atoi(day.c_str() + 1);
 	if (!day.empty()) {
 		std::string digits;
@@ -360,8 +362,8 @@ uint32_t GrainePiece(int day)
 // La piece du jour de Wirt (WRT-03) : son objet, tire par (jour de jeu, heros), d'un niveau plus haut ; une par jour.
 void PoserPieceDuJour(const Def &d, Etat &s)
 {
-	const int today = Aujourdhui();
-	if (s.j == today) return; // achetee aujourd'hui : l'offre ordinaire de Wirt reste
+	const int today = Aujourdhui(true);
+	if (today < 0 || s.j == today) return; // horloge pas encore lue, ou achetee aujourd'hui : l'offre ordinaire reste
 	if (Piece.day == today && !boyitem.isEmpty() && boyitem._iSeed == Piece.seed) return;
 	const uint32_t saved = GetLCGEngineState();
 	SetRndSeed(GrainePiece(today));
@@ -608,8 +610,8 @@ void RetroQuetesUpdate()
 	const uint32_t now = SDL_GetTicks();
 	if (now - lastCheck < 5000) return;
 	lastCheck = now;
-	const int today = Aujourdhui();
-	if (lastDay != today && stextflag == TalkID::None && leveltype == DTYPE_TOWN) {
+	const int today = Aujourdhui(true);
+	if (today >= 0 && lastDay != today && stextflag == TalkID::None && leveltype == DTYPE_TOWN) {
 		lastDay = today;
 		if (const Def *d = Trouver("wrt03"); d != nullptr && Lire(*d).e >= 2) AppliquerEtal(*d);
 	}
