@@ -340,6 +340,7 @@ if(DEVILUTIONX_LIBRETRO)
     Source/platform/libretro/retro_frontend.cpp
     Source/platform/libretro/retro_runtime.cpp
     Source/platform/libretro/retro_audio.cpp
+    Source/platform/libretro/retro_musique.cpp
     Source/platform/libretro/retro_content.cpp
     Source/platform/libretro/retro_checkpoint_store.cpp
     Source/platform/libretro/retro_checkpoint.cpp

@@ -3,6 +3,7 @@
 
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_musique.h"
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village_core.h"
 #include "platform/libretro/retro_ville_jour.h"
@@ -1361,6 +1362,7 @@ void RetroFolkQuest(int action)
 		else if (!Tremain.Said(4) || Tremain.SaidThisVisit(4)) TremainSay(4); // 4 at the first visit, 3 at the next one
 		else {
 			TremainSay(3);
+			if (!Tremain.lightforgeGiven) RetroMusiqueMoment(); // the end of Lazarus' story: the introduction, once
 			Tremain.lightforgeGiven = true;
 			EmitState("lightforge", "donnee"); // the mace itself: lot 10c
 		}
@@ -1373,6 +1375,7 @@ void RetroFolkQuest(int action)
 		else if (!Tremain.Said(5)) TremainSay(5);
 		else if (carries) {
 			TremainSay(7);
+			if (!Tremain.dead) RetroMusiqueMoment(); // Tremain's death: the introduction (music of the places, 11/12)
 			Tremain.dead = true;
 			EmitState("tremain", "mort");
 			RetroCoreLogInfo("Haven: shadowfang back to the hero (lot 10b)."); // not a key of the contract
