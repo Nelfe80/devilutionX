@@ -120,6 +120,17 @@ bool InZone(Point p)
 	return false;
 }
 
+// Combat mode is per zone (user, 11/12): only who stands in the zone touched by the event (or right at its edge,
+// to strike a leashed monster) draws his weapon; elsewhere in the town life goes on.
+constexpr int ArmedMargin = 3;
+
+bool NearZone(Point p)
+{
+	for (const Rect &r : Evt02Zone)
+		if (p.x >= r.x0 - ArmedMargin && p.x <= r.x1 + ArmedMargin && p.y >= r.y0 - ArmedMargin && p.y <= r.y1 + ArmedMargin) return true;
+	return false;
+}
+
 // ------------------------------------------------------------------ state
 enum class Role : uint8_t { Demon, Servant };
 enum class Phase : uint8_t { None, Active, Fading, Done };
@@ -523,7 +534,7 @@ void RefreshLooks()
 
 void UpdateArmed()
 {
-	const bool want = E.inTown && E.spawned && (E.phase == Phase::Active || E.phase == Phase::Fading);
+	const bool want = E.inTown && E.spawned && (E.phase == Phase::Active || E.phase == Phase::Fading) && NearZone(MyPlayer->position.tile);
 	if (want == E.armed) return;
 	Player &hero = *MyPlayer;
 	if (hero._pmode != PM_STAND || hero._pHitPoints <= 0) return; // at a standing moment only
