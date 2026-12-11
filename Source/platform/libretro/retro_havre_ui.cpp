@@ -36,6 +36,7 @@
 #include "diablo_msg.hpp"
 #include "engine.h"
 #include "engine/assets.hpp"
+#include "engine/backbuffer_state.hpp"
 #include "engine/load_cel.hpp"
 #include "engine/load_clx.hpp"
 #include "engine/load_file.hpp"
@@ -1541,7 +1542,10 @@ void LoadBubbleStone()
 	for (int k = 0; k < 2; k++) {
 		OptionalOwnedClxSpriteList sprites = LoadOptionalClx(files[k]);
 		if (!sprites) continue;
-		const ClxSprite sprite = (*sprites)[std::min<uint32_t>(1, ClxSpriteList(*sprites).numSprites() - 1)]; // image 1 : la pierre du bouton INV
+		// la pierre du bouton INV : image 1 de panel8buc (texture des boutons impairs), image 4 de panel8bucp (une par
+		// bouton, INV est le 5e : PanBtnPos[4], LoadMainPanel)
+		const uint32_t frame = std::min<uint32_t>(k == 0 ? 1 : 4, ClxSpriteList(*sprites).numSprites() - 1);
+		const ClxSprite sprite = (*sprites)[frame];
 		BubbleStone[k].emplace(sprite.width(), sprite.height());
 		RenderClxSprite(*BubbleStone[k], sprite, { 0, 0 });
 	}
@@ -2841,6 +2845,16 @@ void RetroHavenUiDrawPanel(const Surface &out)
 {
 	if (!RetroHavenActive() || !U.started || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
 	DrawChatBubble(out);
+	// Le panneau n'est recopie a l'ecran que quand le jeu le redessine (BlitScreen par morceaux) : un changement de
+	// la bouche (micro), du bouton (enfonce, ouvert) ou du compteur ne se voyait qu'a moitie (banc k13 du 11/12, croix
+	// a moitie effacee). L'etat change : tout est redessine a l'image suivante.
+	const bool mic = U.voiceChannel != "off" && !U.voiceChannel.empty() && U.voiceMic == "on";
+	const int key = (mic ? 1 : 0) | (SDL_GetTicks() < U.bubbleDownUntil ? 2 : 0) | (U.chatShown || talkflag ? 4 : 0) | (std::min(U.unread, 99) << 3);
+	static int lastKey = -1;
+	if (key != lastKey) {
+		lastKey = key;
+		RedrawEverything();
+	}
 }
 
 bool RetroHavenUiChatOpen()
