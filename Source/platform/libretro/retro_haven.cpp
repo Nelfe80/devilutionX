@@ -7,6 +7,7 @@
 #include "platform/libretro/retro_party.h"
 #include "platform/libretro/retro_party_codec.h"
 #include "platform/libretro/retro_village.h"
+#include "platform/libretro/retro_ambiance.h"
 #include "platform/libretro/retro_json.hpp"
 
 #include <algorithm>
@@ -1717,6 +1718,19 @@ void ReviveInTavern(uint32_t now)
 	RetroCoreLogInfo("Haven: the hero wakes up in the tavern.");
 	if (tavern >= 0) EnterInterior(static_cast<size_t>(tavern), std::nullopt);
 }
+// Distance (tiles, the larger of the two axes) from the hero to the nearest flame of the room, -1: none.
+int NearestFlame()
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr || !RetroHavenViewInterior() || MyPlayer == nullptr) return -1;
+	int best = -1;
+	for (const InteriorLayout::Flame &flame : room->flames) {
+		const Point hero = MyPlayer->position.tile;
+		const int d = std::max(std::abs(hero.x - flame.at.x), std::abs(hero.y - flame.at.y));
+		if (best < 0 || d < best) best = d;
+	}
+	return best;
+}
 } // namespace
 
 namespace {
@@ -1781,6 +1795,8 @@ void RetroHavenUpdate()
 		UpdateSeat(now);
 		UpdateViewLight(now);
 	}
+	// Ambience of the place (user, 10/12): the crackle of the nearest flame of a room (retro_ambiance.cpp).
+	RetroAmbianceFire(NearestFlame());
 	VillageUpdate(H.place.c_str());
 	UpdateGallery();
 	UpdateCrypt();
@@ -2237,6 +2253,8 @@ bool ViewActive = false;
 bool ViewLit = false;
 int ViewLightFloor = LightsMax - 1;
 int ViewHeroLight = 0;
+// What the light of the room was baked for (HourKey), -1: a room that keeps its light.
+int RoomHourKey = -1;
 // Frame shown by each flame of the room (-1: none yet), and its light.
 std::vector<int> FlameFrame;
 // Screens of the view: the pieces their tiles show when off (read at entry), and whether each one is on.
@@ -2290,6 +2308,76 @@ uint8_t FlameRadius(const InteriorLayout::Flame &flame)
 	return static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(flame.glow)) - 1, 1, 14));
 }
 
+// The hour seen from inside (user, 10/12: "or else the inside of the house must darken too"): a room of the town (its
+// parent is the town, or it has windows: the "lights" of its layout) follows the light of the hour of the game, the
+// one of the town outside. By day it is the room as laid out (ambient_light, daylight by its windows); at night its
+// ambient light is NightDim levels darker and its windows give no light: only the flames, the fixed lights of its
+// furniture and the hero's halo light it. Between them (dawn, dusk), the dimness and the radius of the windows follow
+// the light level. The cellars, the gallery and the crypt keep their own light.
+constexpr int NightDim = 4;
+
+bool InsideMap(Point tile);
+
+bool FollowsHour(const InteriorLayout &layout)
+{
+	return !layout.lights.empty() || layout.parent == "town";
+}
+
+int RoomHourLevel(const InteriorLayout &layout)
+{
+	return FollowsHour(layout) ? std::clamp(VillageHourLevel(), 0, 64) : 64;
+}
+
+int HourAmbient(const InteriorLayout &layout, int day)
+{
+	return std::clamp(layout.ambientLight + (NightDim * (64 - day) + 32) / 64, 0, LightsMax - 2);
+}
+
+int HourWindowRadius(int radius, int day)
+{
+	return (radius * day + 32) / 64;
+}
+
+// What the light of the room depends on: its ambient light and the radius of its windows.
+int HourKey(const InteriorLayout &layout, int day)
+{
+	return HourAmbient(layout, day) * 64 + (layout.lights.empty() ? 0 : HourWindowRadius(16, day));
+}
+
+// The light of the room before the lights of the game (written in dLight; the engine saves it as dPreLight).
+void BakeRoomLight(const InteriorLayout &layout, bool view, int day)
+{
+	const auto ambient = static_cast<uint8_t>(HourAmbient(layout, day));
+	for (int x = 0; x < MAXDUNX; x++)
+		for (int y = 0; y < MAXDUNY; y++)
+			dLight[x][y] = ambient;
+	if (!view) return;
+	for (const InteriorLayout::ViewPiece &tile : layout.view) {
+		if (tile.light == 255) continue;
+		dLight[tile.at.x][tile.at.y] = std::min(dLight[tile.at.x][tile.at.y], tile.light);
+	}
+	for (const auto &[at, radius] : layout.lights) {
+		const int r = HourWindowRadius(radius, day);
+		if (r > 0 && InsideMap(at)) DoLighting(at, static_cast<uint8_t>(r), {});
+	}
+}
+
+// In a room, the hour goes on: its light is baked again when it changes, then the lights of the game are laid on it.
+void FollowTheHour(const InteriorLayout &room)
+{
+	if (!FollowsHour(room) || RoomHourKey < 0) return;
+	const int day = RoomHourLevel(room);
+	const int key = HourKey(room, day);
+	if (key == RoomHourKey) return;
+	RoomHourKey = key;
+	BakeRoomLight(room, true, day);
+	for (const InteriorFurniture &f : room.furniture)
+		if (f.light > 0 && InsideMap(f.at)) DoLighting(f.at, static_cast<uint8_t>(f.light), {});
+	SavePreLighting();
+	UpdateLighting = true; // ProcessLightList lays every light of the game (flames, the hero) on the new light
+	RetroCoreLogInfo("Haven: light of the hour " + std::to_string(day) + "/64 in the room (ambient " + std::to_string(HourAmbient(room, day)) + ").");
+}
+
 // Every game frame in an interior with a view: the flames play their loop
 // (the pieces of their tiles change), the light around each flame flickers
 // one level with it, and the hero takes the light of his tile.
@@ -2297,6 +2385,7 @@ void UpdateViewLight(uint32_t now)
 {
 	const InteriorLayout *room = Here();
 	if (room == nullptr || !ViewActive) return;
+	if (ViewLit) FollowTheHour(*room);
 	// The hero's halo in a lit view: its own radius (none at 0); the game
 	// sets it back after a change of equipment, so it is kept every frame.
 	if (ViewLit && MyPlayer->lightId != NO_LIGHT) {
@@ -2806,23 +2895,24 @@ void RetroHavenLoadInterior()
 		if (object._oBreak == 1) object._oBreak = 0;
 	}
 	// A lit room: an even ambient light everywhere, like the town.
-	for (int x = 0; x < MAXDUNX; x++) {
-		for (int y = 0; y < MAXDUNY; y++) {
-			dLight[x][y] = static_cast<uint8_t>(layout.ambientLight);
+	for (int x = 0; x < MAXDUNX; x++)
+		for (int y = 0; y < MAXDUNY; y++)
 			dFlags[x][y] |= DungeonFlag::Lit;
-		}
-	}
 	// A view (08/12): the room in full light, shaded like the dungeons of Diablo: the ambient light of the room
 	// (its dimness, "ambient_light") everywhere, a painted light per tile if the layout gives one, the fixed
-	// lights (windows) baked, then the lights of the game (flames, the hero's halo, spells).
+	// lights (windows) baked, then the lights of the game (flames, the hero's halo, spells). A room of the town
+	// follows the hour (RoomHourLevel): darker at night, no daylight by its windows.
+	RoomHourKey = -1;
+	const int day = RoomHourLevel(layout);
+	BakeRoomLight(layout, view, day);
+	if (view) {
+		RoomHourKey = HourKey(layout, day);
+		if (FollowsHour(layout))
+			RetroCoreLogInfo("Haven: " + name + " light of the hour " + std::to_string(day) + "/64 (ambient " + std::to_string(HourAmbient(layout, day))
+			    + ", windows " + std::to_string(day * 100 / 64) + "%).");
+	}
 	if (view) {
 		ViewLit = true;
-		for (const InteriorLayout::ViewPiece &tile : layout.view) {
-			if (tile.light == 255) continue;
-			dLight[tile.at.x][tile.at.y] = std::min(dLight[tile.at.x][tile.at.y], tile.light);
-		}
-		for (const auto &[at, radius] : layout.lights)
-			if (InsideMap(at)) DoLighting(at, static_cast<uint8_t>(radius), {});
 		if (ViewLit) {
 			ViewLightTables();
 			ViewLightFloor = layout.lightFloor;
