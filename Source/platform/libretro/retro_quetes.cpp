@@ -569,6 +569,7 @@ void RetroQuetesMonsterKilled(const Monster &monster)
 		const bool isTheUnique = unique && d.unique != nullptr && uniqueName == d.unique;
 		if (!inFamily && !isTheUnique) continue;
 		const int killsBefore = s.a;
+		const int missesBefore = s.c;
 		if (d.kills > 0 && s.a < d.kills) s.a++;
 		bool found = false;
 		if (d.items > 0 && s.b < d.items) {
@@ -581,10 +582,10 @@ void RetroQuetesMonsterKilled(const Monster &monster)
 			}
 			if (found) s.b++;
 		}
-		if (s.a == killsBefore && !found) continue;
-		Ecrire(d, s);
-		RetroCoreLogInfo(fmt::format("Quests: {} {} killed ({}{}), {}/{} kills, {}/{} items.", d.code, monster.name(), static_cast<int>(type),
-		    isTheUnique ? ", the unique" : "", s.a, d.kills, s.b, d.items));
+		if (s.a == killsBefore && !found && s.c == missesBefore) continue;
+		Ecrire(d, s); // un essai manque s'ecrit aussi : la chance monte d'un monstre a l'autre (§1.3)
+		RetroCoreLogInfo(fmt::format("Quests: {} {} killed ({}{}), {}/{} kills, {}/{} items, {} miss(es).", d.code, monster.name(), static_cast<int>(type),
+		    isTheUnique ? ", the unique" : "", s.a, d.kills, s.b, d.items, s.c));
 		if (Complete(d, s)) {
 			InitDiabloMsg(Tf("complete", T(std::string(d.id) + ".title"), NomDe(d.giver)));
 		} else if (found) {
