@@ -2478,7 +2478,16 @@ uint8_t GetOutlineColor(const Item &item, bool checkReq)
 
 bool IsUniqueAvailable(int i)
 {
-	return gbIsHellfire || i <= 89;
+	if (gbIsHellfire || i <= 89)
+		return true;
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay (11/12, integration 1249d): the quest uniques on our own bases (Shadowfang, uid 110, lot 10b) exist in
+	// Diablo too; without this RemoveInvalidItem erased Shadowfang at every load of the hero (bug of the 1.9.249 core).
+	// The Hellfire uniques 90 to 109 stay closed in Diablo.
+	return i >= 110 && static_cast<size_t>(i) < UniqueItems.size() && UniqueItems[i].UIItemId >= UITYPE_SHADOWFANG;
+#else
+	return false;
+#endif
 }
 
 void InitItemGFX()

@@ -1923,6 +1923,14 @@ _item_indexes RemapItemIdxToDiablo(_item_indexes i)
 		if (i == IDI_SORCERER_DIABLO) {
 			return IDI_SORCERER;
 		}
+#ifdef DEVILUTIONX_LIBRETRO
+		// NelfePlay (11/12, integration 1249d): the items of our own bases (Shadowfang, lot 10b, and the next ones) keep
+		// a Diablo id past the 156 of the game, read back by RemapItemIdxFromDiablo (x >= 156: x + 10). Before, they
+		// became -1 (Hellfire exclusive) and were lost in every pack (hero.out, stash.out) and save of a Diablo game.
+		if (i >= IDI_SHADOWFANG) {
+			return i - 10;
+		}
+#endif
 		if ((i >= 83 && i <= 86) || i == 92 || i >= 161) {
 			return -1; // Hellfire exclusive items
 		}
