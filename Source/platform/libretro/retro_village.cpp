@@ -737,31 +737,33 @@ void VillageTownPalette()
 	V.townNight = orig_palette;
 	V.townNightRead = true;
 	// The light of a window (11/12, user on the 1249 package: the pools were more orange and saturated than the yellow of
-	// the painted windows): k steps of a light of the window's hue added to each colour of the town tiles (more on a
-	// bright ground), then the nearest among the colour itself and the colours the windows are painted with in the town
-	// palette (lab: temp\interieurs\fix_1249\labo, dessin_v2.py chaudes2; the hot oranges 21, 33, 53 and the pinks 15,
-	// 29, 47 are left out). A colour of another palette keeps itself.
-	static constexpr uint8_t WindowColours[] = { 16, 19, 24, 28, 45, 63, 78, 80, 98, 108 };
+	// the painted windows; then the master on the 1249c bench: with only the window colours as candidates, the dark grass
+	// of the night kept its own colour and most pools vanished). k steps blend each colour of the town tiles towards the
+	// hue of the painted windows, brighter on a bright ground (alpha 0.22, 0.40, 0.56 of the lab, dessin_v2.py chaudes),
+	// then the nearest colour of the town palette, the hot oranges 21, 33, 53 and the pinks 15, 29, 47 left out (too
+	// saturated). A colour of another palette keeps itself.
+	static constexpr float Alpha[4] = { 0.0f, 0.22f, 0.40f, 0.56f };
+	static constexpr uint8_t TooHot[] = { 15, 21, 29, 33, 47, 53 };
 	for (int k = 0; k < 4; k++)
 		for (int i = 0; i < 256; i++) V.warm[k][i] = static_cast<uint8_t>(i);
-	for (int k = 1; k <= 3; k++) {
+	const SDL_Color &probe = V.townNight[24];
+	const bool townPalette = probe.r > probe.g && probe.g > probe.b;
+	for (int k = 1; k <= 3 && townPalette; k++) {
 		for (int i = 1; i < 128; i++) {
 			const SDL_Color &c = V.townNight[i];
 			const float lum = (3.0f * c.r + 4.0f * c.g + c.b) / 8.0f;
-			const float add = static_cast<float>(k) * (12.0f + 6.0f * lum / 40.0f);
-			const float tr = c.r + add, tg = c.g + add * 0.72f, tb = c.b + add * 0.30f;
-			auto error = [&](int j) {
+			const float gain = 0.55f + 1.25f * lum / 64.0f;
+			const float tr = c.r * (1 - Alpha[k]) + 88.0f * gain * Alpha[k];
+			const float tg = c.g * (1 - Alpha[k]) + 60.0f * gain * Alpha[k];
+			const float tb = c.b * (1 - Alpha[k]) + 34.0f * gain * Alpha[k];
+			float best = 1e30f;
+			for (int j = 1; j < 128; j++) {
+				if (std::find(std::begin(TooHot), std::end(TooHot), j) != std::end(TooHot)) continue;
 				const SDL_Color &d = V.townNight[j];
-				return 3.0f * (d.r - tr) * (d.r - tr) + 4.0f * (d.g - tg) * (d.g - tg) + 2.0f * (d.b - tb) * (d.b - tb);
-			};
-			float best = error(i);
-			for (const uint8_t j : WindowColours) {
-				const SDL_Color &d = V.townNight[j];
-				if (!(d.r > d.g && d.g > d.b)) continue; // not the town palette: no window colour there
-				const float e = error(j);
+				const float e = 3.0f * (d.r - tr) * (d.r - tr) + 4.0f * (d.g - tg) * (d.g - tg) + 3.0f * (d.b - tb) * (d.b - tb);
 				if (e < best) {
 					best = e;
-					V.warm[k][i] = j;
+					V.warm[k][i] = static_cast<uint8_t>(j);
 				}
 			}
 		}
@@ -823,13 +825,19 @@ struct LightShape {
 LightShape ShapeOf(const WindowLight &w)
 {
 	switch (w.kind) {
-	case Kind::Upper: return { 2.4f, 2.2f, 0.55f };
-	case Kind::Door: return { 1.1f, 1.5f, 0.35f };
-	case Kind::Gable: return { 1.7f, 1.2f, 0.55f };
+	// (11/12, 1249c) stronger than the first v2 (the pools hardly showed through the dither at 23:00): a window gives a
+	// full step pool at its foot; a door gives a short glow sized by its lit pixels (a small fanlight: faint, an open
+	// lit door: a short pool).
+	case Kind::Upper: return { 2.6f, 2.8f, 0.55f };
+	case Kind::Door: {
+		const float d = std::clamp((w.pixels - 40) / 270.0f, 0.0f, 1.0f);
+		return { 0.9f + 0.8f * d, 1.6f + 1.4f * d, 0.35f };
+	}
+	case Kind::Gable: return { 2.0f, 2.2f, 0.55f };
 	case Kind::Window: break;
 	}
 	const float s = std::clamp((w.pixels - 60) / 240.0f, 0.0f, 1.0f);
-	return { 2.2f * (0.75f + 0.25f * s), 2.8f * (0.7f + 0.3f * s), 0.5f };
+	return { 2.6f * (0.8f + 0.2f * s), 3.4f * (0.8f + 0.2f * s), 0.5f };
 }
 
 struct GlowState {
