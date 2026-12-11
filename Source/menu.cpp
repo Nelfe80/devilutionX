@@ -17,6 +17,7 @@
 #include "utils/language.h"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_live_group.h"
 #include "platform/libretro/retro_party.h"
 #endif
 
@@ -174,7 +175,10 @@ void mainmenu_loop()
 	}
 	// NelfePlay haven: straight into Tristram, one game, then the session ends.
 	if (RetroHavenActive()) {
-		InitSinglePlayerMenu();
+		// Netplay a chaud (11/12) : apres une partie de groupe dans le meme processus, le havre reprend.
+		do {
+			InitSinglePlayerMenu();
+		} while (RetroLiveGroupRunPending());
 		music_stop();
 		return;
 	}

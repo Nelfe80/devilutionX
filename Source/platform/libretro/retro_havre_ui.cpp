@@ -295,6 +295,22 @@ constexpr Text Texts[] = {
 	{ "zone_muted", "VOICE: ZONE, MIC OFF", "VOCAL : ZONE, MICRO COUPÉ", "VOZ: ZONA, MICRO CERRADO" },
 	{ "party_live", "VOICE: PARTY, MIC ON", "VOCAL : GROUPE, MICRO OUVERT", "VOZ: GRUPO, MICRO ABIERTO" },
 	{ "party_muted", "VOICE: PARTY, MIC OFF", "VOCAL : GROUPE, MICRO COUPÉ", "VOZ: GRUPO, MICRO CERRADO" },
+	// Groupe parti du havre a chaud (11/12) : menu du jeu de groupe et retour de chacun dans son havre.
+	{ "live_menu_return", "Return to Haven", "Rentrer au havre", "Volver al refugio" },
+	{ "live_menu_end_all", "End for everyone", "Fin pour tous", "Fin para todos" },
+	{ "live_menu_cancel", "Cancel", "Annuler", "Cancelar" },
+	{ "live_end_all_warning", "Returning will end the expedition for the whole party.", "Rentrer mettra fin à l'expédition de tout le groupe.",
+	    "Volver terminará la expedición de todo el grupo." },
+	{ "live_dead", "You fell. Wait for a resurrection, or return to the haven (ESC).", "Vous êtes tombé. Attendez d'être ranimé, ou rentrez au havre (ÉCHAP).",
+	    "Has caído. Espera una resurrección, o vuelve al refugio (ESC)." },
+	{ "live_back_menu", "You left the party. Back in the haven with your gains.", "Vous avez quitté le groupe. De retour au havre avec vos gains.",
+	    "Has dejado el grupo. De vuelta al refugio con tus ganancias." },
+	{ "live_back_end", "The expedition is over. Back in the haven with your gains.", "L'expédition est terminée. De retour au havre avec vos gains.",
+	    "La expedición ha terminado. De vuelta al refugio con tus ganancias." },
+	{ "live_back_ended", "The leader ended the expedition. Back in the haven with your gains.", "Le chef a mis fin à l'expédition. De retour au havre avec vos gains.",
+	    "El líder terminó la expedición. De vuelta al refugio con tus ganancias." },
+	{ "live_back_lost", "The leader no longer answers. Back in the haven with your gains.", "Le chef ne répond plus. De retour au havre avec vos gains.",
+	    "El líder ya no responde. De vuelta al refugio con tus ganancias." },
 };
 
 int LanguageIndex()

@@ -24,6 +24,9 @@ struct Player;
 
 // Moteur, RetroHavenInstallHero, AVANT le chargement de la partie (LoadStash lit ensuite haven/native/stash.sv).
 void RetroCoffreInstall(const std::filesystem::path &havenRoot, bool carried);
+// Retour du groupe a chaud (integration 1249d, retro_live_group.cpp) : le coffre de la SEANCE est garde tel quel (forme solo
+// haven/native/stash.sv ecrite a l'export du depart, stash.out, etat ouvert ou ferme) ; stash.in, plus ancien, n'est pas relu.
+void RetroCoffreResume();
 // Gillian ouvre le coffre : l'API le porte et stash.in etait lisible.
 bool RetroCoffreOpen();
 // Empreinte du contenu du coffre (or, objets, cases) ; 0 quand il est ferme.

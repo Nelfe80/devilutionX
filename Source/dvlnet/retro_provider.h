@@ -62,4 +62,9 @@ private:
 	std::uint8_t playerMask_ = 0;
 };
 
+// NelfePlay live group (11/12): why the last joined game of this borne was ended by the network layer, for the launcher
+// (live_status.json "detail"). 0 none, 1 the host left the game, 2 the RetroArch session ended, 3 a connection timed out,
+// 4 another failure. Reset when a game is joined.
+int RetroNetLastEnd();
+
 } // namespace devilution::net

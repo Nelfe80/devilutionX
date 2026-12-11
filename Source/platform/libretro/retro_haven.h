@@ -39,6 +39,10 @@ uint32_t RetroHavenInstallHero();
 void RetroHavenUpdate();     // every game loop iteration
 void RetroHavenGameEnded();  // when the game loop ends (exports the hero)
 void RetroHavenStopping();   // RetroArch is unloading the core (exports the hero)
+// Netplay a chaud (11/12, retro_live_group.cpp): leave the haven game for a group game in the same process (hero exported,
+// status "group", haven inactive; returns the path of hero.out, empty if nothing was exported), then come back to it.
+std::string RetroHavenLeaveForGroup();
+void RetroHavenBackFromGroup();
 // Adventure: after each group save, the local hero (native multiplayer archive)
 // is also published as adventure/hero.out + hero.json, the haven format.
 void RetroHavenPublishAdventureHero(const std::string &directory, const std::string &heroArchive, const char *reason = "save", const std::string &extra = {});

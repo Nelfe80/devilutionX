@@ -230,7 +230,8 @@ void RetroRecolteUpdate()
 
 void RetroRecolteDraw(const Surface &out, Point tilePosition, Point targetBufferPosition)
 {
-	if (R.champs.empty()) return;
+	// (integration 1249d) hors du havre (partie de groupe a chaud), aucun point de recolte : ils sont ceux de la partie du havre.
+	if (R.champs.empty() || !RetroHavenActive()) return;
 	for (const RecolteChamp &c : R.champs) {
 		for (const RecolteObjet &o : c.objets) {
 			if (o.tile != tilePosition) continue;
@@ -269,7 +270,7 @@ void RetroRecolteClearHover()
 bool RetroRecolteHoverAt(Point cursorTile)
 {
 	R.survol = {};
-	if (R.champs.empty()) return false;
+	if (R.champs.empty() || !RetroHavenActive()) return false;
 	for (const Displacement d : { Displacement { 0, 0 }, Displacement { 1, 1 }, Displacement { 1, 0 }, Displacement { 0, 1 } }) {
 		for (const RecolteChamp &c : R.champs) {
 			if (!c.actif) continue;
@@ -286,7 +287,7 @@ bool RetroRecolteHoverAt(Point cursorTile)
 bool RetroRecolteHoverGamepad(int portee)
 {
 	R.survol = {};
-	if (R.champs.empty() || MyPlayer == nullptr) return false;
+	if (R.champs.empty() || MyPlayer == nullptr || !RetroHavenActive()) return false;
 	const Point hero = MyPlayer->position.tile;
 	int bestWeight = 1 << 30;
 	for (const RecolteChamp &c : R.champs) {

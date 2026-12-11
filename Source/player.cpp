@@ -50,6 +50,7 @@
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_live_group.h"
 #endif
 
 namespace devilution {
@@ -2750,7 +2751,7 @@ StartPlayerKill(Player &player, DeathReason deathReason)
 
 #ifdef DEVILUTIONX_LIBRETRO
 	// NelfePlay haven: a fall costs nothing (user, 10/12), the hero wakes up in the tavern.
-	const bool dropGold = (!gbIsMultiplayer || !(player.isOnLevel(16) || player.isOnArenaLevel())) && !RetroHavenDeathKeepsAll(player);
+	const bool dropGold = (!gbIsMultiplayer || !(player.isOnLevel(16) || player.isOnArenaLevel())) && !RetroHavenDeathKeepsAll(player) && !RetroLiveGroupDeathKeepsAll();
 #else
 	const bool dropGold = !gbIsMultiplayer || !(player.isOnLevel(16) || player.isOnArenaLevel());
 #endif

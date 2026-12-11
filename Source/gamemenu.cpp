@@ -20,6 +20,7 @@
 #include "utils/language.h"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_live_group.h"
 #endif
 
 namespace devilution {
@@ -372,12 +373,24 @@ void gamemenu_save_game(bool /*bActivate*/)
 	SetEventHandler(saveProc);
 }
 
+#ifdef DEVILUTIONX_LIBRETRO
+void gamemenu_options(bool bActivate)
+{
+	GamemenuOptions(bActivate);
+}
+#endif
+
 void gamemenu_on()
 {
 	isGameMenuOpen = true;
 #ifdef DEVILUTIONX_LIBRETRO
 	if (!gbIsMultiplayer && RetroHavenActive()) {
 		gmenu_set_items(sgHavenMenu, nullptr);
+		PressEscKey();
+		return;
+	}
+	// Live group of the haven (11/12): Options and Return to Haven only.
+	if (gbIsMultiplayer && RetroLiveGroupMenu()) {
 		PressEscKey();
 		return;
 	}

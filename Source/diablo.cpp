@@ -12,6 +12,7 @@
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_live_group.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ville_jour.h"
 #include "platform/libretro/retro_runtime.h"
@@ -887,6 +888,7 @@ void RunGameLoop(interface_mode uMsg, bool restoredState = false)
 		RetroCheckpointUpdate();
 		RetroHavenUpdate();
 		RetroHavenUiUpdate(); // NelfePlay : interfaces du havre
+		RetroLiveGroupUpdate(); // NelfePlay : groupe du havre par le netplay a chaud
 #endif
 
 #ifdef _DEBUG

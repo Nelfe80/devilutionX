@@ -87,6 +87,27 @@ void RetroCoffreInstall(const std::filesystem::path &havenRoot, bool carried)
 	RetroCoreLogInfo("Haven: stash.in refused, the stash stays closed: " + message);
 }
 
+void RetroCoffreResume()
+{
+	if (State != CoffreState::Open) {
+		RetroCoreLogInfo("Haven: back from the group, the stash stays closed.");
+		return;
+	}
+	std::error_code error;
+	if (!std::filesystem::is_regular_file(std::filesystem::u8path(pfile_libretro_stash_path()), error)) {
+		// Rien d'ecrit au depart (coffre vide jamais touche) : on repart du dernier stash.out, sinon de stash.in, sinon vide.
+		const auto from = std::filesystem::is_regular_file(Root / "stash.out", error) ? Root / "stash.out" : Root / "stash.in";
+		std::string message;
+		if (std::filesystem::is_regular_file(from, error)
+		    && !pfile_libretro_convert_stash(from.string(), true, pfile_libretro_stash_path(), false, message)) {
+			State = CoffreState::Unreadable;
+			RetroCoreLogInfo("Haven: back from the group, stash refused, closed: " + message);
+			return;
+		}
+	}
+	RetroCoreLogInfo("Haven: back from the group, the stash of the session is kept.");
+}
+
 bool RetroCoffreOpen() { return State == CoffreState::Open; }
 
 uint64_t RetroCoffrePrint()

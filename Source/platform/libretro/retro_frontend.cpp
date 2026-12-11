@@ -29,6 +29,8 @@
 #include "controls/input.h"
 #include "diablo.h"
 #include "dvlnet/retro_netpacket.h"
+#include "platform/libretro/nelfeplay_netplay_live.h"
+#include "platform/libretro/retro_live_group.h"
 #include "init.h"
 #include "missiles.h"
 #include "monster.h"
@@ -1046,10 +1048,14 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 		retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
 		if (!Environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format))
 			return false;
-		if (NetplayEnabled) {
-			retro_netpacket_callback callbacks { NetStart, net::RetroNetReceive, NetStop, net::RetroNetPump,
-				net::RetroNetConnected, net::RetroNetDisconnected, net::RetroNetProtocolVersion };
-			if (!Environment(RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE, &callbacks)) {
+		// Netplay a chaud (11/12) : l'interface Netpacket passe par le module generique nelfeplay_netplay_live et
+		// s'enregistre AUSSI au havre (RetroArch ne l'accepte qu'au chargement ; sans session elle ne change rien) :
+		// le groupe du havre part ainsi sans relancer RetroArch (retro_live_group.cpp).
+		RetroLiveGroupConfigure(SavePath, checkpointContent, Haven);
+		if (NetplayEnabled || Haven) {
+			static const npl_game_callbacks game { NetStart, net::RetroNetReceive, NetStop, net::RetroNetPump,
+				net::RetroNetConnected, net::RetroNetDisconnected };
+			if (!npl_register(Environment, net::RetroNetProtocolVersion, &game) && !Haven) {
 				DisplayMessage("Networking requires RetroArch 1.17+ with the Netpacket interface. Disable the core networking option for solo play.");
 				return false;
 			}
