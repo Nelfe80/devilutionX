@@ -738,6 +738,13 @@ Table du user (11/12) ; un lieu absent de la table joue Tristram plus douce.
   de l'humeur, vent. Changement de morceau : fondu croisé de 2,5 s (1,2 s au premier) ;
   même morceau, autre humeur : glissement de 1,5 s, sans redémarrage. Le volume est
   celui de la musique du jeu ; musique coupée dans le menu = silence.
+- Aucun morceau plus fort que Tristram : niveau propre de chaque piste (sonie moyenne
+  ramenée à celle de `dtowne`, mesurée au labo : `dlvla` -2,1 dB, `dlvlb` -0,9,
+  `dlvlc` -0,7, `dlvld` +2,6, `dlvle` -4,7, `dintro` -4,4), puis un niveleur lent
+  (sonie courte du mélange mono tenue sous -18,5 dBFS, attaque 0,5 s, relâche 2 s)
+  et un limiteur de crête (0,6, attaque immédiate, relâche 0,25 s). Au labo, sur les
+  morceaux entiers : sonie des 6 s les plus fortes entre -19,8 et -21,1 dBFS, crête
+  0,584 au plus (la nef sortait à -10,2 dBFS sur ses 6 s les plus fortes, crête 0,963).
 - `music_start` ne joue rien tant que le havre tient sa musique et que le niveau chargé
   est un de ses lieux (`RetroMusiqueReplacesNative`) ; dans un donjon du havre
   (expédition), la musique du havre s'éteint en fondu sous la piste native.

@@ -66,18 +66,26 @@ struct TrackDef {
 	const char *path;  // asset (an .mp3 of the same name is tried first, as music_start does)
 	const char *spawn; // shareware MPQ, nullptr: same
 	bool loop;
+	int level; // hundredths of a decibel: the average loudness of the track brought to Tristram's (lab, 11/12)
 };
 constexpr TrackDef Tracks[] = {
-	{ "tristram", "music\\dtowne.wav", "music\\stowne.wav", true },
-	{ "tavern", "nelfeplay\\music\\l03.wav", nullptr, true },
-	{ "feast", "nelfeplay\\music\\m10.wav", nullptr, true },
-	{ "cathedral", "music\\dlvla.wav", "music\\slvla.wav", true },
-	{ "catacombs", "music\\dlvlb.wav", "music\\slvla.wav", true },
-	{ "caves", "music\\dlvlc.wav", "music\\slvla.wav", true },
-	{ "hell", "music\\dlvld.wav", "music\\slvla.wav", true },
-	{ "crypt", "music\\dlvle.wav", nullptr, true }, // hfmusic.mpq of Hellfire
-	{ "intro", "music\\dintro.wav", "music\\sintro.wav", false },
+	{ "tristram", "music\\dtowne.wav", "music\\stowne.wav", true, 0 },
+	{ "tavern", "nelfeplay\\music\\l03.wav", nullptr, true, 0 }, // already at Tristram's loudness (EBU R128)
+	{ "feast", "nelfeplay\\music\\m10.wav", nullptr, true, 0 },
+	{ "cathedral", "music\\dlvla.wav", "music\\slvla.wav", true, -210 },
+	{ "catacombs", "music\\dlvlb.wav", "music\\slvla.wav", true, -90 },
+	{ "caves", "music\\dlvlc.wav", "music\\slvla.wav", true, -70 },
+	{ "hell", "music\\dlvld.wav", "music\\slvla.wav", true, 260 },
+	{ "crypt", "music\\dlvle.wav", nullptr, true, -470 }, // hfmusic.mpq of Hellfire
+	{ "intro", "music\\dintro.wav", "music\\sintro.wav", false, -440 },
 };
+// No track of the haven is louder than Tristram at its loudest: a slow leveler holds the short-term loudness under
+// Tristram's loudest six seconds (-18.6 dBFS), a peak limiter keeps the peaks under Tristram's own peak (0.599).
+// Without them the nave (dlvla: -10.2 dBFS over its loudest six seconds, peaks 0.963) came out 5 dB over the town.
+constexpr float LevelerCeiling = 0.1189F; // -18.5 dBFS (RMS of the mono mix)
+constexpr float LevelerAttackS = 0.5F, LevelerReleaseS = 2.0F;
+constexpr float PeakCeiling = 0.6F;
+constexpr float PeakReleaseS = 0.25F;
 
 // The mood of a track in a place: loudness (hundredths of a decibel), low-pass cut-off (Hz, 0: none), wind.
 struct Mood {
@@ -142,10 +150,11 @@ struct Shape {
 // The decoder of a voice: the game's decoder, looped without a gap, shaped (see Shape).
 class VoiceDecoder final : public Aulib::Decoder {
 public:
-	VoiceDecoder(std::unique_ptr<Aulib::Decoder> inner, std::shared_ptr<Shape> shape, bool loop)
+	VoiceDecoder(std::unique_ptr<Aulib::Decoder> inner, std::shared_ptr<Shape> shape, bool loop, int level)
 	    : inner_(std::move(inner))
 	    , shape_(std::move(shape))
 	    , loop_(loop)
+	    , trackGain_(std::pow(10.0F, static_cast<float>(level) / 2000.0F))
 	{
 	}
 
@@ -210,9 +219,26 @@ private:
 		if (first_) {
 			// A voice starts with its mood already set: only its fade moves.
 			gain_ = gainTarget, coef_ = coefTarget, wind_ = windTarget;
+			levelerPower_ = LevelerCeiling * LevelerCeiling;
+			levelerAttack_ = 1.0F - std::exp(-1.0F / (LevelerAttackS * rate_));
+			levelerRelease_ = 1.0F - std::exp(-1.0F / (LevelerReleaseS * rate_));
+			peakRelease_ = 1.0F - std::exp(-1.0F / (PeakReleaseS * rate_));
 			first_ = false;
 		}
 		for (int i = 0; i + channels <= len; i += channels) {
+			// The loudness of the track: its level, the leveler, the peak limiter (see LevelerCeiling).
+			float mono = 0;
+			for (int c = 0; c < channels; ++c) mono += buf[i + c];
+			mono *= trackGain_ / static_cast<float>(channels);
+			const float power = mono * mono;
+			levelerPower_ += (power - levelerPower_) * (power > levelerPower_ ? levelerAttack_ : levelerRelease_);
+			const float rms = std::sqrt(levelerPower_);
+			float tame = trackGain_ * (rms > LevelerCeiling ? LevelerCeiling / rms : 1.0F);
+			float peak = 0;
+			for (int c = 0; c < channels; ++c) peak = std::max(peak, std::abs(buf[i + c] * tame));
+			peakEnv_ = peak > peakEnv_ ? peak : peakEnv_ + (peak - peakEnv_) * peakRelease_; // instant attack: no overshoot
+			if (peakEnv_ > PeakCeiling) tame *= PeakCeiling / peakEnv_;
+			for (int c = 0; c < channels; ++c) buf[i + c] *= tame;
 			if (fadePos_ < fadeTarget) fadePos_ = std::min(fadeTarget, fadePos_ + fadeStep);
 			else if (fadePos_ > fadeTarget) fadePos_ = std::max(fadeTarget, fadePos_ - fadeStep);
 			gain_ += (gainTarget - gain_) * k;
@@ -254,6 +280,9 @@ private:
 	std::unique_ptr<Aulib::Decoder> inner_;
 	std::shared_ptr<Shape> shape_;
 	bool loop_;
+	float trackGain_ = 1;
+	float levelerPower_ = 0, levelerAttack_ = 0, levelerRelease_ = 0;
+	float peakEnv_ = 0, peakRelease_ = 0;
 	float rate_ = 22050;
 	bool first_ = true;
 	float fadePos_ = 0;
@@ -374,7 +403,7 @@ std::unique_ptr<Voice> OpenTrack(Track track)
 	std::unique_ptr<Aulib::Decoder> inner;
 	if (isMp3) inner = std::make_unique<Aulib::DecoderDrmp3>();
 	else inner = std::make_unique<Aulib::DecoderDrwav>();
-	auto decoder = std::make_unique<VoiceDecoder>(std::move(inner), voice->shape, def.loop);
+	auto decoder = std::make_unique<VoiceDecoder>(std::move(inner), voice->shape, def.loop, def.level);
 	if (!decoder->open(rw)) {
 		SDL_RWclose(rw);
 		return nullptr;
