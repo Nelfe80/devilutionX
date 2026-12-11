@@ -44,6 +44,8 @@ std::string RetroPartySanitizeName(const std::string &name);
 
 // Engine thread.
 bool RetroPartyAutoEntry();
+// Netplay a chaud (11/12): back to the haven after a group game (no automatic entry, no tracking).
+void RetroPartyDisable();
 bool RetroPartyWaitForNetwork();
 bool RetroPartyPrepare(GameData *gameData);
 bool RetroPartyEnterGame(GameData *gameData, int *playerId);

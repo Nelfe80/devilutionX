@@ -9,6 +9,7 @@
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ambiance.h"
 #include "platform/libretro/retro_json.hpp"
+#include "platform/libretro/retro_live_group.h"
 
 #include <algorithm>
 #include <array>
@@ -1332,7 +1333,9 @@ std::string RetroHavenNativePath() { return H.native.string(); }
 
 uint32_t RetroHavenInstallHero()
 {
-	const auto heroIn = H.root / "hero.in";
+	// Netplay a chaud (11/12) : de retour du groupe, le heros de l'expedition (retro_live_group.cpp), sinon hero.in.
+	const std::string back = RetroLiveGroupReturnHero();
+	const auto heroIn = back.empty() ? H.root / "hero.in" : std::filesystem::u8path(back);
 	std::error_code error;
 	if (!std::filesystem::is_regular_file(heroIn, error)) {
 		WriteStatus("error", "No hero.in for the haven.");
@@ -1841,6 +1844,53 @@ void RetroHavenStopping()
 	RetroPartySoloHeroExit();
 	if (H.active && H.inGame) RetroExpeditionGameEnded(); // RetroArch ferme pendant une expedition : expedition.json abandoned
 	ExitExport();
+}
+
+// Netplay a chaud (11/12, retro_live_group.cpp) : le heros quitte la partie du havre pour la partie du groupe, dans le
+// meme processus. Export du heros (raison "group"), status "group" (jamais "exited" : le lanceur ne doit pas croire la
+// seance finie), havre inactif le temps du groupe. Rend le chemin de hero.out, vide si rien n'a ete exporte.
+std::string RetroHavenLeaveForGroup()
+{
+	if (!H.active || !H.inGame || MyPlayer == nullptr) return {};
+	try {
+		Player &player = *MyPlayer;
+		if (!player.HoldItem.isEmpty() && AutoPlaceItemInInventory(player, player.HoldItem, true))
+			player.HoldItem.clear();
+		ExportHero("group");
+	} catch (const std::exception &e) {
+		RetroCoreLogInfo(std::string("Haven: group export failed: ") + e.what());
+		return {};
+	}
+	H.exported = true;
+	ReleaseSeat();
+	WriteStatus("group");
+	H.inGame = false;
+	H.ghosts.clear();
+	FreeLooks();
+	FreeTavernFolk();
+	H.active = false;
+	RetroCoreLogInfo("Haven: left for the group game (same process).");
+	return (H.root / "hero.out").string();
+}
+
+// Retour du groupe : le havre reprend (nouvelle partie solo, heros de RetroLiveGroupReturnHero) ; les cles et etats de la
+// seance (ownedKeys, sessionStates) sont gardes, tout ce qui tient a la visite repart a zero.
+void RetroHavenBackFromGroup()
+{
+	if (H.root.empty()) return;
+	HavenState kept = std::move(H);
+	H = HavenState {};
+	H.root = kept.root;
+	H.native = kept.native;
+	H.exports = kept.exports;
+	H.ownedKeys = std::move(kept.ownedKeys);
+	H.sessionStates = std::move(kept.sessionStates);
+	H.galleryKilled = kept.galleryKilled;
+	H.cryptDone = kept.cryptDone;
+	H.active = true;
+	InteriorSpawn.reset();
+	WriteStatus("loading");
+	RetroCoreLogInfo("Haven: back from the group game.");
 }
 
 void RetroHavenPublishAdventureHero(const std::string &directory, const std::string &heroArchive, const char *reason, const std::string &extra)

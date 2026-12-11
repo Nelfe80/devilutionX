@@ -1746,6 +1746,25 @@ void RetroPartyConfigure(const std::string &savePath, const RetroPartyConfig &co
 	if (P.config.heroName.empty()) P.config.heroName = RetroPartySanitizeName(owner);
 	if (P.config.heroName.empty()) P.config.heroName = "player";
 	P.checkpoints = P.save / "checkpoints";
+	// Netplay a chaud (11/12) : une seconde partie de groupe dans le meme processus repart d'un etat vierge.
+	P.heroChosen = P.host = false;
+	P.outgoing.clear();
+	P.incoming.clear();
+	P.guests.clear();
+	P.bundle.reset();
+	P.planExact = P.planHasGame = P.goReceived = P.readySent = P.lobbyActive = P.pumping = false;
+	P.planMask = 1;
+	P.hostSlot = P.assignedSlot = P.planHostSlot = P.hostSetup = P.seenSetup = P.seenReady = P.seenExpected = 0;
+	P.hostFocus = P.seenFocus = -1;
+	P.lobbySent = { 0xFF, 0xFF, 0xFF, 0xFF };
+	P.pendingPlan.reset();
+	P.collecting.reset();
+	P.parts.clear();
+	P.resumePending = P.autoRequestInFlight = P.levelChanged = P.requestPending = false;
+	P.lastLevels = { -1, -1, -1, -1 };
+	P.heroSource.clear();
+	P.heroSha.clear();
+	P.lastError.clear();
 	P.phase = 0;
 	P.consumed = false;
 	P.disabled = false;
@@ -1761,6 +1780,15 @@ void RetroPartyConfigure(const std::string &savePath, const RetroPartyConfig &co
 }
 
 bool RetroPartyAutoEntry() { return P.config.autoEntry && !P.disabled; }
+
+// Netplay a chaud (11/12) : fin de la partie du groupe, retour au havre solo : plus d'entree automatique ni de suivi.
+void RetroPartyDisable()
+{
+	P.config.autoEntry = false;
+	P.config.adventure = false;
+	P.disabled = true;
+	P.phase = 0;
+}
 
 bool RetroPartyWaitForNetwork()
 {
