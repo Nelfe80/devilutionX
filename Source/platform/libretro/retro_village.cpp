@@ -739,10 +739,11 @@ void VillageTownPalette()
 	// The light of a window (11/12, user on the 1249 package: the pools were more orange and saturated than the yellow of
 	// the painted windows; then the master on the 1249c bench: with only the window colours as candidates, the dark grass
 	// of the night kept its own colour and most pools vanished). k steps blend each colour of the town tiles towards the
-	// hue of the painted windows, brighter on a bright ground (alpha 0.22, 0.40, 0.56 of the lab, dessin_v2.py chaudes),
+	// hue of the painted windows, brighter on a bright ground (alpha 0.30, 0.55, 0.78 towards 110, 78, 40: on the night
+	// grass 24, 33, 33 the three steps give 47, 49, 33 then 99, 66, 24 then 120, 66, 41; lab dessin_v2.py chaudes),
 	// then the nearest colour of the town palette, the hot oranges 21, 33, 53 and the pinks 15, 29, 47 left out (too
 	// saturated). A colour of another palette keeps itself.
-	static constexpr float Alpha[4] = { 0.0f, 0.22f, 0.40f, 0.56f };
+	static constexpr float Alpha[4] = { 0.0f, 0.30f, 0.55f, 0.78f };
 	static constexpr uint8_t TooHot[] = { 15, 21, 29, 33, 47, 53 };
 	for (int k = 0; k < 4; k++)
 		for (int i = 0; i < 256; i++) V.warm[k][i] = static_cast<uint8_t>(i);
@@ -752,10 +753,10 @@ void VillageTownPalette()
 		for (int i = 1; i < 128; i++) {
 			const SDL_Color &c = V.townNight[i];
 			const float lum = (3.0f * c.r + 4.0f * c.g + c.b) / 8.0f;
-			const float gain = 0.55f + 1.25f * lum / 64.0f;
-			const float tr = c.r * (1 - Alpha[k]) + 88.0f * gain * Alpha[k];
-			const float tg = c.g * (1 - Alpha[k]) + 60.0f * gain * Alpha[k];
-			const float tb = c.b * (1 - Alpha[k]) + 34.0f * gain * Alpha[k];
+			const float gain = 0.6f + 1.4f * lum / 64.0f;
+			const float tr = c.r * (1 - Alpha[k]) + 110.0f * gain * Alpha[k];
+			const float tg = c.g * (1 - Alpha[k]) + 78.0f * gain * Alpha[k];
+			const float tb = c.b * (1 - Alpha[k]) + 40.0f * gain * Alpha[k];
 			float best = 1e30f;
 			for (int j = 1; j < 128; j++) {
 				if (std::find(std::begin(TooHot), std::end(TooHot), j) != std::end(TooHot)) continue;
