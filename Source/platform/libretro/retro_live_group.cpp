@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -285,11 +284,11 @@ void LeaveGroupGame(const std::string &why)
 }
 
 // Bench only (environment NELFEPLAY_LIVE_ESSAI, never set by RetroArch nor the launcher): "mort:<expedition id>" kills the
-// hero of this borne 8 s after that group game started, to prove the native death and the return of a fallen member.
+// hero of this borne 15 s after that group game started, to prove the native death and the return of a fallen member.
 void TestHook(uint32_t now)
 {
-	static const char *test = std::getenv("NELFEPLAY_LIVE_ESSAI");
-	if (test == nullptr || std::string(test) != "mort:" + L.order.id || L.groupSince == 0 || now - L.groupSince < 8000) return;
+	static const char *test = SDL_getenv("NELFEPLAY_LIVE_ESSAI"); // the OS environment (the CRT copy may predate it)
+	if (test == nullptr || std::string(test) != "mort:" + L.order.id || L.groupSince == 0 || now - L.groupSince < 15000) return;
 	if (MyPlayer == nullptr || MyPlayerIsDead || MyPlayer->_pmode == PM_DEATH || leveltype == DTYPE_TOWN) return;
 	static uint32_t killedForGroup = 0;
 	if (killedForGroup == L.groupSince) return;
@@ -322,6 +321,11 @@ void RetroLiveGroupUpdate()
 	if (!gbRunGame || MyPlayer == nullptr) return;
 	try {
 		if (!gbIsMultiplayer && RetroHavenActive()) {
+			// Back from a group: why, once the haven shows again.
+			if (!L.notice.empty() && now >= L.noticeAt) {
+				EventPlrMsg(RetroHavenUiText(L.notice), UiFlags::ColorWhitegold);
+				L.notice.clear();
+			}
 			if (L.order.rev > L.handledRev && L.order.action == "join") {
 				if (L.stage == Stage::Solo) {
 					L.waitingSince = now;
@@ -336,10 +340,6 @@ void RetroLiveGroupUpdate()
 				}
 			}
 			return;
-		}
-		if (!gbIsMultiplayer && RetroHavenActive() && !L.notice.empty() && now >= L.noticeAt) {
-			EventPlrMsg(RetroHavenUiText(L.notice), UiFlags::ColorWhitegold);
-			L.notice.clear();
 		}
 		if (gbIsMultiplayer && L.stage == Stage::Group) {
 			L.groupPlayed = true;
