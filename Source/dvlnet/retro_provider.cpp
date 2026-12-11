@@ -1,6 +1,7 @@
 #include "dvlnet/retro_provider.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 
 #include <SDL.h>
@@ -37,8 +38,21 @@ retro_provider::retro_provider(RetroNetTransport &transport)
 	clientByPlayer_.fill(NoClient);
 }
 
+namespace {
+std::atomic<int> LastEnd { 0 };
+} // namespace
+
+int RetroNetLastEnd() { return LastEnd.load(); }
+
 tl::expected<void, PacketError> retro_provider::Fail(const char *message)
 {
+	if (error_.empty() && joined_) {
+		const std::string text = message;
+		LastEnd.store(text == "The host left the game." ? 1
+		        : text == "The RetroArch multiplayer session has ended." ? 2
+		        : text.find("timed out") != std::string::npos ? 3
+		                                                       : 4);
+	}
 	if (error_.empty()) {
 		error_ = message;
 		SDL_SetError("%s", message);
@@ -79,6 +93,7 @@ int retro_provider::create(std::string /*address*/)
 	epoch_ = transport_.NewGameEpoch();
 	host_ = true;
 	started_ = joined_ = true;
+	LastEnd.store(0);
 	// The host is the relay; its native seat is usually 0, but an automatic
 	// party may restore a group whose host sat elsewhere.
 	plr_self = transport_.HostSlot();
@@ -310,6 +325,7 @@ tl::expected<void, PacketError> retro_provider::HandleClientPacket(const RetroNe
 		if (auto result = RecvLocal(pkt); !result.has_value())
 			return result;
 		joined_ = true;
+		LastEnd.store(0);
 		playerMask_ = 1U << plr_self;
 		PublishCheckpointState();
 		return {};

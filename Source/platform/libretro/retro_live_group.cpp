@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -19,12 +20,16 @@
 
 #include "DiabloUI/diabloui.h"
 #include "diablo.h"
+#include "dvlnet/retro_provider.h"
 #include "gamemenu.h"
+#include "gmenu.h"
 #include "multi.h"
 #include "pfile.h"
 #include "player.h"
+#include "plrmsg.h"
 #include "levels/gendung.h"
 #include "menu.h"
+#include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/nelfeplay_netplay_live.h"
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_checkpoint_store.h"
@@ -81,7 +86,17 @@ struct LiveState {
 	std::filesystem::path leaveHero;  // haven export when leaving
 	std::filesystem::path returnHero; // archive the haven installs on return
 	std::string heroClass;
+	std::string returnWhy;     // why this borne leaves the group game itself: order, menu, menu_end_all, order_lobby
+	uint32_t sessionLostAt = 0; // the RetroArch session stopped during the group game (host gone)
+	uint32_t groupSince = 0;    // the group game runs (first iteration)
+	bool deadHinted = false;    // the "wait for a resurrection" hint was shown for this death
+	std::string notice;         // text key shown once the haven runs again
+	uint32_t noticeAt = 0;
 } L;
+
+// Longest wait of a member whose host is gone: the native timeout drops a silent host after 20 s; past 30 s the member
+// leaves the group game whatever happens (user, 11/12: "30 s, then back alone with his gains").
+constexpr uint32_t HostLostWaitMs = 30000;
 
 const char *StageName(Stage stage)
 {
@@ -240,12 +255,47 @@ void Pump(uint32_t now)
 		static const char *const Names[] = { "none", "started", "stopped", "peer joined", "peer left" };
 		RetroCoreLogInfo(std::string("Live: netplay ") + Names[event.type >= 0 && event.type <= 4 ? event.type : 0] + " (client "
 		    + std::to_string(event.client_id) + ", session " + std::to_string(event.session) + ", role " + std::to_string(npl_role()) + ")");
+		if (event.type == NPL_EVENT_STOPPED && L.stage == Stage::Group && L.returnWhy.empty() && L.sessionLostAt == 0)
+			L.sessionLostAt = std::max<uint32_t>(1, now);
 	}
 	if (now - L.lastStatus >= 250) {
 		L.lastStatus = now;
 		npl_write_status((L.havenDir / "live_status.json").string().c_str(), EpochMs(), 2000);
 	}
 	ReadOrder(now);
+}
+
+// This borne leaves the group game itself (order of the launcher, menu). A dead hero gets up first, as Restart In Town
+// would have done (1 life point, no mana): the haven never receives a corpse. What lay on the ground stays there (native
+// multiplayer death).
+void LeaveGroupGame(const std::string &why)
+{
+	if (L.stage != Stage::Group) return;
+	L.returnWhy = why;
+	if (MyPlayer != nullptr && (MyPlayerIsDead || MyPlayer->_pHitPoints <= 0)) {
+		MyPlayerIsDead = false;
+		SetPlayerHitPoints(*MyPlayer, 64);
+		MyPlayer->_pMana = 0;
+		MyPlayer->_pManaBase = MyPlayer->_pMana - (MyPlayer->_pMaxMana - MyPlayer->_pMaxManaBase);
+		MyPlayer->_pInvincible = false;
+		RetroCoreLogInfo("Live: the fallen hero gets up to go home");
+	}
+	SetStage(Stage::Returning, why);
+	gamemenu_quit_game(false);
+}
+
+// Bench only (environment NELFEPLAY_LIVE_ESSAI, never set by RetroArch nor the launcher): "mort:<expedition id>" kills the
+// hero of this borne 8 s after that group game started, to prove the native death and the return of a fallen member.
+void TestHook(uint32_t now)
+{
+	static const char *test = std::getenv("NELFEPLAY_LIVE_ESSAI");
+	if (test == nullptr || std::string(test) != "mort:" + L.order.id || L.groupSince == 0 || now - L.groupSince < 8000) return;
+	if (MyPlayer == nullptr || MyPlayerIsDead || MyPlayer->_pmode == PM_DEATH || leveltype == DTYPE_TOWN) return;
+	static uint32_t killedForGroup = 0;
+	if (killedForGroup == L.groupSince) return;
+	killedForGroup = L.groupSince;
+	RetroCoreLogInfo("Live: bench hook, the hero falls");
+	SyncPlrKill(*MyPlayer, DeathReason::MonsterOrTrap);
 }
 
 } // namespace
@@ -257,6 +307,7 @@ bool RetroLiveGroupLobbyTick()
 	// "leave" while the group is still gathering (nobody came, the player gave up): the lobby ends, the haven comes back.
 	if (L.order.rev > L.handledRev && L.order.action == "leave") {
 		L.handledRev = L.order.rev;
+		L.returnWhy = "order_lobby";
 		SetStage(Stage::Returning, "order_lobby");
 		return true;
 	}
@@ -286,13 +337,32 @@ void RetroLiveGroupUpdate()
 			}
 			return;
 		}
+		if (!gbIsMultiplayer && RetroHavenActive() && !L.notice.empty() && now >= L.noticeAt) {
+			EventPlrMsg(RetroHavenUiText(L.notice), UiFlags::ColorWhitegold);
+			L.notice.clear();
+		}
 		if (gbIsMultiplayer && L.stage == Stage::Group) {
 			L.groupPlayed = true;
+			if (L.groupSince == 0) L.groupSince = now;
 			if (L.order.rev > L.handledRev && L.order.action == "leave") {
 				L.handledRev = L.order.rev;
-				SetStage(Stage::Returning, "order");
-				gamemenu_quit_game(false);
+				LeaveGroupGame("order");
+				return;
 			}
+			// Host gone (RetroArch session stopped): the native layer ends the game at once; never wait past 30 s.
+			if (L.sessionLostAt != 0 && now - L.sessionLostAt > HostLostWaitMs) {
+				RetroCoreLogInfo("Live: the host is gone for 30 s, back to the haven alone");
+				gamemenu_quit_game(false);
+				return;
+			}
+			// Native multiplayer death: the hero waits for a Resurrection; Return to Haven (menu) is open at any time.
+			if (MyPlayerIsDead && !L.deadHinted) {
+				L.deadHinted = true;
+				EventPlrMsg(RetroHavenUiText("live_dead"), UiFlags::ColorWhitegold);
+			} else if (!MyPlayerIsDead) {
+				L.deadHinted = false;
+			}
+			TestHook(now);
 		}
 	} catch (const RetroCoreShutdown &) {
 		throw;
@@ -300,6 +370,72 @@ void RetroLiveGroupUpdate()
 		RetroCoreLogInfo(std::string("Live: ") + e.what());
 		SetStage(Stage::Solo, "error");
 	}
+}
+
+namespace {
+
+void MenuReturn(bool /*bActivate*/);
+void MenuEndForAll(bool /*bActivate*/);
+void MenuCancel(bool /*bActivate*/);
+void MenuOptions(bool bActivate) { gamemenu_options(bActivate); }
+
+// Labels in the language of the game (table of retro_havre_ui.cpp), kept alive for the menu (pointers).
+std::string LabelOptions, LabelReturn, LabelEndAll, LabelCancel;
+
+TMenuItem GroupMenu[] = {
+	{ GMENU_ENABLED, nullptr, &MenuOptions },
+	{ GMENU_ENABLED, nullptr, &MenuReturn },
+	{ GMENU_ENABLED, nullptr, nullptr },
+};
+TMenuItem ConfirmMenu[] = {
+	{ GMENU_ENABLED, nullptr, &MenuEndForAll },
+	{ GMENU_ENABLED, nullptr, &MenuCancel },
+	{ GMENU_ENABLED, nullptr, nullptr },
+};
+
+void SetLabels()
+{
+	LabelOptions = "Options"; // native label, translated by the engine (gettext) like the other menus
+	LabelReturn = RetroHavenUiText("live_menu_return");
+	LabelEndAll = RetroHavenUiText("live_menu_end_all");
+	LabelCancel = RetroHavenUiText("live_menu_cancel");
+	GroupMenu[0].pszStr = LabelOptions.c_str();
+	GroupMenu[1].pszStr = LabelReturn.c_str();
+	ConfirmMenu[0].pszStr = LabelEndAll.c_str();
+	ConfirmMenu[1].pszStr = LabelCancel.c_str();
+}
+
+void MenuReturn(bool /*bActivate*/)
+{
+	if (npl_role() == NPL_ROLE_HOST) {
+		// The leader's return ends the expedition of the whole party (user, 11/12): said, then confirmed.
+		EventPlrMsg(RetroHavenUiText("live_end_all_warning"), UiFlags::ColorWhitegold);
+		gmenu_set_items(ConfirmMenu, nullptr);
+		return;
+	}
+	gamemenu_off();
+	LeaveGroupGame("menu");
+}
+
+void MenuEndForAll(bool /*bActivate*/)
+{
+	gamemenu_off();
+	LeaveGroupGame("menu_end_all");
+}
+
+void MenuCancel(bool /*bActivate*/)
+{
+	gamemenu_off();
+}
+
+} // namespace
+
+bool RetroLiveGroupMenu()
+{
+	if (!L.haven || !gbIsMultiplayer || L.stage != Stage::Group) return false;
+	SetLabels();
+	gmenu_set_items(GroupMenu, nullptr);
+	return true;
 }
 
 bool RetroLiveGroupRunPending()
@@ -317,6 +453,10 @@ bool RetroLiveGroupRunPending()
 	config.seat = static_cast<uint8_t>(L.order.seat);
 	config.difficulty = static_cast<uint8_t>(L.order.difficulty == "hell" ? 2 : L.order.difficulty == "nightmare" ? 1 : 0);
 	RetroPartyConfigure(expedition, config);
+	L.returnWhy.clear();
+	L.sessionLostAt = 0;
+	L.groupSince = 0;
+	L.deadHinted = false;
 	SetStage(Stage::Group, npl_role() == NPL_ROLE_HOST ? "host" : "client");
 	UiInitialize();
 	gbIsMultiplayer = true;
@@ -337,9 +477,32 @@ bool RetroLiveGroupRunPending()
 	paths::SetPrefPath(RetroHavenNativePath());
 	RetroCheckpointConfigure(L.save.string(), L.content);
 	RetroHavenBackFromGroup();
-	SetStage(Stage::Solo, L.groupPlayed ? "returned" : "not_played");
+	// Why the group game ended for this borne (free text of "detail", contract unchanged): itself (order, menu, the
+	// leader's end for all), the leader who left the game (ended_by_host), or the RetroArch session lost (host_lost).
+	std::string why = L.returnWhy;
+	if (why.empty()) {
+		const int end = net::RetroNetLastEnd();
+		why = end == 1 ? "ended_by_host" : (end == 2 || end == 3 || L.sessionLostAt != 0) ? "host_lost" : "group_ended";
+	}
+	L.notice = why == "menu" ? "live_back_menu"
+	    : why == "menu_end_all" ? "live_back_end"
+	    : why == "ended_by_host" ? "live_back_ended"
+	    : why == "host_lost" ? "live_back_lost"
+	    : why == "group_ended" || why == "order" ? "live_back_end"
+	                         : "";
+	if (!L.groupPlayed) L.notice.clear();
+	L.noticeAt = SDL_GetTicks() + 2500; // once the haven shows again
+	RetroCoreLogInfo("Live: back to the haven, reason " + why);
+	SetStage(Stage::Solo, std::string(L.groupPlayed ? "returned" : "not_played") + ";reason=" + why);
+	L.returnWhy.clear();
+	L.sessionLostAt = 0;
 	UiInitialize();
 	return true;
+}
+
+bool RetroLiveGroupDeathKeepsAll()
+{
+	return L.haven && gbIsMultiplayer && (L.stage == Stage::Group || L.stage == Stage::Returning);
 }
 
 std::string RetroLiveGroupReturnHero()

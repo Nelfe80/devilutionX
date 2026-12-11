@@ -19,5 +19,13 @@ bool RetroLiveGroupLobbyTick();
 bool RetroLiveGroupRunPending();
 // Engine thread: the archive the haven installs instead of hero.in (the hero coming back from the group), empty if none.
 std::string RetroLiveGroupReturnHero();
+// Engine thread, gamemenu_on in a multiplayer game: true when the menu of the group (Options, Return to Haven) was set.
+// It replaces New Game, Restart In Town and Quit Game: a member (dead or alive) goes back to ITS haven with its gains,
+// the leader's return ends the expedition for the whole party after a confirmation.
+bool RetroLiveGroupMenu();
+// Any thread of the engine: true in the group game of a live group. A fall there costs nothing, as in the haven (user,
+// 10/12: "a fall costs nothing"): the fallen hero keeps gold and equipment while waiting for a Resurrection, and goes
+// home with them if it returns instead. Every borne of the group runs the same rule (same core, same group).
+bool RetroLiveGroupDeathKeepsAll();
 
 } // namespace devilution
