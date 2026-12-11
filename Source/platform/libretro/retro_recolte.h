@@ -57,7 +57,7 @@ void RetroRecolteDraw(const Surface &out, Point tilePosition, Point targetBuffer
 // Survol : souris (case du curseur), manette (le point prenable le plus proche, 2 cases au plus), effacement.
 void RetroRecolteClearHover();
 bool RetroRecolteHoverAt(Point cursorTile);
-void RetroRecolteHoverGamepad();
+bool RetroRecolteHoverGamepad(int portee = 2); // manette : le point actif le plus proche a `portee` cases ; vrai s'il y en a un
 bool RetroRecolteHovered();
 std::string RetroRecolteHoverName();
 std::string RetroRecolteHoverHint();

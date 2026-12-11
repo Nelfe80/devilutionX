@@ -1873,9 +1873,16 @@ void plrctrls_after_check_curs_move()
 #ifdef DEVILUTIONX_LIBRETRO
 		// NelfePlay haven: the person of an interior the action would talk to (name in the panel, outline).
 		RetroHavenHoverFolkGamepad();
-		// NelfePlay haven (L2) : sans autre cible, le point de recolte le plus proche (2 cases).
-		if (pcursmonst == -1 && pcursitem == -1 && ObjectUnderCursor == nullptr && PlayerUnderCursor == nullptr && RetroHavenFolkHoverId().empty())
-			RetroRecolteHoverGamepad();
+		// NelfePlay haven (L2) : sans autre cible, le point de recolte le plus proche (2 cases) ; un point VOISIN du heros
+		// passe avant un habitant (Wirt a la croix gardait la visee pres des cierges), jamais avant un monstre du donjon.
+		if (pcursitem == -1 && ObjectUnderCursor == nullptr && PlayerUnderCursor == nullptr) {
+			if (pcursmonst == -1 && RetroHavenFolkHoverId().empty()) {
+				RetroRecolteHoverGamepad();
+			} else if ((leveltype == DTYPE_TOWN || pcursmonst == -1) && RetroRecolteHoverGamepad(1)) {
+				pcursmonst = -1;
+				RetroHavenClearFolkHover();
+			}
+		}
 #endif
 	}
 }

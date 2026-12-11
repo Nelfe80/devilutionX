@@ -283,10 +283,10 @@ bool RetroRecolteHoverAt(Point cursorTile)
 	return false;
 }
 
-void RetroRecolteHoverGamepad()
+bool RetroRecolteHoverGamepad(int portee)
 {
 	R.survol = {};
-	if (R.champs.empty() || MyPlayer == nullptr) return;
+	if (R.champs.empty() || MyPlayer == nullptr) return false;
 	const Point hero = MyPlayer->position.tile;
 	int bestWeight = 1 << 30;
 	for (const RecolteChamp &c : R.champs) {
@@ -294,13 +294,14 @@ void RetroRecolteHoverGamepad()
 		for (const RecolteObjet &o : c.objets) {
 			if (o.fait) continue;
 			const int distance = std::max(std::abs(hero.x - o.tile.x), std::abs(hero.y - o.tile.y));
-			if (distance > 2) continue;
+			if (distance > portee) continue;
 			const int weight = distance * 100 + (o.tile.x - hero.x) * (o.tile.x - hero.x) + (o.tile.y - hero.y) * (o.tile.y - hero.y);
 			if (weight >= bestWeight) continue;
 			bestWeight = weight;
 			Survoler({ c.id, o.index, o.tile });
 		}
 	}
+	return R.survol.index >= 0;
 }
 
 bool RetroRecolteHovered()
