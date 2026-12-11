@@ -823,9 +823,15 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
 #ifdef DEVILUTIONX_LIBRETRO
 	// NelfePlay interiors: the walls were drawn with the floor (DrawFloor);
 	// a generated view draws the foliage of every tile here.
-	if (!RetroHavenInInterior() || RetroHavenViewInterior() || !TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid))
-#endif
+	if (!RetroHavenInInterior() || RetroHavenViewInterior() || !TileHasAny(dPiece[tilePosition.x][tilePosition.y], TileProperties::Solid)) {
+		// NelfePlay haven: the light of a window on the strip of ground at the foot of its house (drawn by the house).
+		VillageTownGlowBeforeCell(out, tilePosition, targetBufferPosition);
 		DrawCell(out, tilePosition, targetBufferPosition);
+		VillageTownGlowAfterCell(out, tilePosition);
+	}
+#else
+	DrawCell(out, tilePosition, targetBufferPosition);
+#endif
 
 	const int8_t bDead = dCorpse[tilePosition.x][tilePosition.y];
 	const int8_t bMap = dTransVal[tilePosition.x][tilePosition.y];
