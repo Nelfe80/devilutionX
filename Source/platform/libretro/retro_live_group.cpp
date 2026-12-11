@@ -264,18 +264,18 @@ void Pump(uint32_t now)
 	ReadOrder(now);
 }
 
-// This borne leaves the group game itself (order of the launcher, menu). A dead hero gets up first, as Restart In Town
-// would have done (1 life point, no mana): the haven never receives a corpse. What lay on the ground stays there (native
-// multiplayer death).
+// This borne leaves the group game itself (order of the launcher, menu). A dead hero gets up first, with full life and
+// mana as when it falls in the haven (retro_haven.cpp, "wakes up in the tavern"): the haven never receives a corpse, and
+// a fall costs nothing (RetroLiveGroupDeathKeepsAll).
 void LeaveGroupGame(const std::string &why)
 {
 	if (L.stage != Stage::Group) return;
 	L.returnWhy = why;
 	if (MyPlayer != nullptr && (MyPlayerIsDead || MyPlayer->_pHitPoints <= 0)) {
 		MyPlayerIsDead = false;
-		SetPlayerHitPoints(*MyPlayer, 64);
-		MyPlayer->_pMana = 0;
-		MyPlayer->_pManaBase = MyPlayer->_pMana - (MyPlayer->_pMaxMana - MyPlayer->_pMaxManaBase);
+		SetPlayerHitPoints(*MyPlayer, MyPlayer->_pMaxHP);
+		MyPlayer->_pMana = MyPlayer->_pMaxMana;
+		MyPlayer->_pManaBase = MyPlayer->_pMaxManaBase;
 		MyPlayer->_pInvincible = false;
 		RetroCoreLogInfo("Live: the fallen hero gets up to go home");
 	}
