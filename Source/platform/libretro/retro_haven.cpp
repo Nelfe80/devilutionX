@@ -13,6 +13,7 @@
 #include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_json.hpp"
 #include "platform/libretro/retro_live_group.h"
+#include "platform/libretro/retro_taverne.h"
 
 #include <algorithm>
 #include <array>
@@ -107,6 +108,11 @@ struct Ghost {
 	std::string table;          // interior seat taken by this ghost (empty: none)
 	int seat = 0;
 	bool seated = false;
+	// Taverne v2 (11/12, ghosts.json de l'API) : ami du heros local (amitie mutuelle du site), moderateur, assis en virtuel
+	// a la table des amis (dans son canal, sans place).
+	bool isFriend = false;
+	bool moderator = false;
+	bool isVirtual = false;
 };
 
 // Layout of an interior (assets nelfeplay/<name>.json: the tavern, its
@@ -146,6 +152,8 @@ struct InteriorFurniture {
 	// "use": "stash" (11/12) : le COFFRE du heros (retro_coffre.cpp) ; l'objet se vise et s'ouvre comme un objet du jeu (souris ou
 	// manette), sous le nom natif « Chest », et ouvre la cachette au lieu de lacher un objet.
 	bool stash = false;
+	// "id" (11/12, taverne v2) : nom stable du meuble, auquel les calques de retro_taverne.cpp s'accrochent.
+	std::string id;
 };
 struct InteriorLayout {
 	bool read = false;
@@ -569,6 +577,14 @@ void PollGhosts(uint32_t now)
 		ghost.seat = ghost.table.empty() ? 0 : NumberOr(item, "seat", 0);
 		const JsonValue *seated = item.Get("seated");
 		ghost.seated = !ghost.table.empty() && seated != nullptr && seated->kind == JsonValue::Bool && seated->boolean;
+		const auto flag = [&](const char *key) {
+			const JsonValue *v = item.Get(key);
+			return v != nullptr && v->kind == JsonValue::Bool && v->boolean;
+		};
+		ghost.isFriend = flag("friend");
+		ghost.moderator = flag("moderator");
+		ghost.isVirtual = !ghost.table.empty() && flag("virtual");
+		if (ghost.isVirtual) ghost.seated = false; // en virtuel : dans le canal de la table, jamais a une place
 		ghost.updated = now;
 		if (!ghost.placed) {
 			ghost.x = static_cast<float>(x);
@@ -914,6 +930,7 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 				f.light = std::clamp(NumberOr(item, "light", 0), 0, 15);
 				f.floor = TextOr(item, "layer") == "floor";
 				f.stash = TextOr(item, "use") == "stash";
+				f.id = TextOr(item, "id");
 				if (const JsonValue *offset = item.Get("offset"); offset != nullptr && offset->kind == JsonValue::Array && offset->items.size() >= 2
 				    && offset->items[0].kind == JsonValue::Number && offset->items[1].kind == JsonValue::Number) {
 					f.offset = { std::clamp(static_cast<int>(std::lround(offset->items[0].number)), -96, 96),
@@ -1088,6 +1105,7 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 		// yet those of a generated view).
 		if (layout.exits.empty() || (index == 0 && layout.tables.empty() && layout.view.empty())) throw std::runtime_error("no exit or no table");
 		layout.ok = true;
+		if (asset == InteriorDefs[index].layout) RetroTaverneParse(index, root); // taverne v2 : canaux, couverts, zones
 	} catch (const std::exception &e) {
 		layout.ok = false;
 		RetroCoreLogInfo("Haven: " + name + " layout refused: " + e.what());
@@ -1173,6 +1191,7 @@ std::string SeatMessage(const InteriorLayout &room, int table)
 {
 	const std::string &id = room.tables[table].id;
 	if (id == "bar") return std::string(_("You sit down at the bar."));
+	if (RetroTaverneChannel(id) == "friends") return std::string(_("You sit down at the friends' table."));
 	const size_t digits = id.find_first_of("123456789");
 	return fmt::format(fmt::runtime(_("You sit down at table {:s}.")), digits == std::string::npos ? id : id.substr(digits));
 }
@@ -1214,6 +1233,30 @@ void Sit(const InteriorLayout &room, int table, int seat)
 		MyPlayer->destAction = ACTION_WALK;
 	}
 	RetroCoreLogInfo("Haven: seat reserved (" + room.tables[table].id + " " + std::to_string(seat) + ").");
+}
+
+// Taverne v2 (11/12) : qui est assis ou (fantomes du lieu et heros local), moderateur present dans la salle, table des
+// amis rejointe en virtuel ; retro_taverne.cpp en tire les couverts, la place libre et le signal du moderateur.
+void UpdateTaverne(uint32_t now)
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr || MyPlayer == nullptr) return;
+	const char *place = CurrentPlace();
+	std::vector<RetroTaverneSitter> sitters;
+	bool moderator = false;
+	std::string moderatorName;
+	for (const Ghost &ghost : H.ghosts) {
+		if (ghost.place != place) continue;
+		if (ghost.moderator && !moderator) {
+			moderator = true;
+			moderatorName = ghost.name;
+		}
+		if (!ghost.table.empty() && !ghost.isVirtual && ghost.seat > 0) sitters.push_back({ ghost.table, ghost.seat, ghost.seated, false });
+	}
+	if (H.seatTable >= 0 && H.seatTable < static_cast<int>(room->tables.size()))
+		sitters.push_back({ room->tables[H.seatTable].id, H.seatNumber, H.seated, true });
+	RetroTaverneUpdate(now, sitters, moderator, moderatorName);
+	RetroTaverneHeroMoved(MyPlayer->position.tile);
 }
 
 // The hero leaves an interior as if from the door of its house: exported heroes
@@ -1333,6 +1376,9 @@ void WriteMe(uint32_t now)
 	if (const InteriorLayout *room = Here(); room != nullptr && H.seatTable >= 0)
 		json += ",\"table\":" + party::JsonText(room->tables[H.seatTable].id) + ",\"seat\":" + std::to_string(H.seatNumber)
 		    + ",\"seated\":" + (H.seated ? "true" : "false");
+	// Taverne v2 : canal de la table (ou du bar, ou de la table des amis rejointe en virtuel) et zone de la salle.
+	if (const InteriorLayout *room = Here(); room != nullptr)
+		json += RetroTaverneMeJson(CurrentPlace(), H.seatTable >= 0 ? room->tables[H.seatTable].id : std::string(), H.seated, player.position.tile);
 	json += "}\n";
 	if (QuickAtomicWrite(H.root / "me.json", json)) H.lastMe = now;
 }
@@ -1343,6 +1389,7 @@ void RetroHavenConfigure(const std::string &savePath, bool active)
 {
 	H = HavenState {};
 	for (InteriorLayout &layout : Interiors) layout = InteriorLayout {};
+	RetroTaverneForget();
 	InteriorSpawn.reset();
 	H.active = active;
 	if (!active) return;
@@ -1825,12 +1872,14 @@ void RetroHavenUpdate()
 	if (H.place != CurrentPlace()) {
 		H.place = CurrentPlace();
 		ReleaseSeat();
+		RetroTaverneLeaveVirtual();
 		RetroCoreLogInfo("Haven: hero in " + H.place + ".");
 		if (RetroExpeditionUnderway()) RetroExpeditionBackInHaven();
 	}
 	if (Here() != nullptr) {
 		UpdateSeat(now);
 		UpdateViewLight(now);
+		UpdateTaverne(now);
 	}
 	// Ambience of the place (user, 10/12): the crackle of the nearest flame of a room (retro_ambiance.cpp).
 	RetroAmbianceFire(NearestFlame());
@@ -2649,9 +2698,13 @@ Object *AddFreeObject(Point tile)
 // The furniture of the layout: map objects dressed, free objects made, floor
 // decor listed, fixed lights baked into the room light (before
 // SavePreLighting, which LoadGameLevel calls after LoadSetMap).
+// Taverne v2 : index de l'objet de chaque meuble nomme ("id"), pour les calques (retro_taverne.cpp).
+std::vector<std::pair<std::string, int>> TavernFurnitureIds;
+
 void PlaceTavernFurniture(const std::vector<InteriorFurniture> &list)
 {
 	TavernSprites.clear();
+	TavernFurnitureIds.clear();
 	TavernSprites.reserve(list.size());
 	TavernFloorDecor.clear();
 	int dressed = 0, made = 0, decor = 0, lights = 0;
@@ -2716,6 +2769,7 @@ void PlaceTavernFurniture(const std::vector<InteriorFurniture> &list)
 			if (!InsideMap(tile) || dObject[tile.x][tile.y] != 0) continue;
 			dObject[tile.x][tile.y] = static_cast<int8_t>(-objectId);
 		}
+		if (!f.id.empty()) TavernFurnitureIds.emplace_back(f.id, objectId - 1);
 		if (id != 0) dressed++;
 	}
 	if (!list.empty())
@@ -2828,8 +2882,10 @@ bool RetroHavenEdgeBlocks(Point from, Point to)
 		// A person of an interior (Tremain, Ogden) stands on his tile: nobody walks
 		// through him (user, 10/12: "je traverse le pretre"). He never moves, so the
 		// hero standing on his tile may always step off it.
-		for (const TavernNpc &npc : TavernFolk)
-			if (npc.tile == to && !RetroFolkGone(npc.id)) return true;
+		// Taverne v2 (user, 11/12) : les gens de la taverne se traversent ("folk_walkthrough").
+		if (!RetroTaverneFolkWalkthrough())
+			for (const TavernNpc &npc : TavernFolk)
+				if (npc.tile == to && !RetroFolkGone(npc.id)) return true;
 	}
 	if (!EdgesActive) return false;
 	const int dx = to.x - from.x, dy = to.y - from.y;
@@ -2896,6 +2952,7 @@ void RetroHavenInteriorTiles()
 {
 	TavernOwnTiles = false;
 	if (H.active) RetroCoffreLevelLoaded();
+	RetroTaverneLevelReset();
 	// Every level load: no decor and no void until an interior places its own.
 	TavernFloorDecor.clear();
 	TavernVoidActive = false;
@@ -3118,6 +3175,7 @@ void RetroHavenLoadInterior()
 	LoadTavernFolk(layout.folk);
 	PlaceTavernFurniture(layout.furniture);
 	DressThings(layout.things);
+	RetroTaverneEnter(static_cast<size_t>(index), TavernFurnitureIds, [](const std::string &path, int width) { return TavernSprite(path, width); });
 	RetroCoreLogInfo("Haven: " + name + " loaded (" + std::to_string(ActiveObjectCount) + " objects, " + std::to_string(numtrigs) + " exits, "
 	    + std::to_string(TavernFolk.size()) + " folk).");
 }
@@ -3479,6 +3537,56 @@ bool RetroHavenInteriorAction()
 			bestDistance = distance;
 		}
 	}
+	// Taverne v2 (11/12) : la table la plus proche decide de la place (1, 2, 3 dans l'ordre d'arrivee ; table des amis :
+	// ses convives et leurs amis, pleine = rejointe en virtuel).
+	enum class TableRefusal { None, Full, FriendsOnly, Virtual } refusal = TableRefusal::None;
+	int v2Table = -1, v2Distance = 99;
+	for (size_t t = 0; t < room->tables.size(); t++) {
+		if (RetroTaverneChannel(room->tables[t].id).empty()) continue;
+		for (const Point seat : room->tables[t].seats) {
+			const int distance = TileDistance(hero, seat);
+			if (distance <= 2 && distance < v2Distance) {
+				v2Table = static_cast<int>(t);
+				v2Distance = distance;
+			}
+		}
+	}
+	if (v2Table >= 0) {
+		const InteriorTable &table = room->tables[v2Table];
+		bool friendSeated = false, anyoneSeated = false;
+		for (const Ghost &ghost : H.ghosts) {
+			if (ghost.place != CurrentPlace() || ghost.table != table.id || ghost.isVirtual || ghost.seat <= 0) continue;
+			anyoneSeated = true;
+			if (ghost.isFriend) friendSeated = true;
+		}
+		const RetroTaverneSeatChoice choice = RetroTaverneChooseSeat(table.id, static_cast<int>(table.seats.size()),
+		    [&](int seat) { return SeatTaken(*room, v2Table, seat); }, friendSeated, anyoneSeated);
+		switch (choice.kind) {
+		case RetroTaverneSeatChoice::Seat:
+			bestTable = v2Table;
+			bestSeat = choice.seat;
+			bestDistance = v2Distance;
+			break;
+		case RetroTaverneSeatChoice::Virtual: refusal = TableRefusal::Virtual; break;
+		case RetroTaverneSeatChoice::Full: refusal = TableRefusal::Full; break;
+		case RetroTaverneSeatChoice::FriendsOnly: refusal = TableRefusal::FriendsOnly; break;
+		case RetroTaverneSeatChoice::Nearest: break;
+		}
+		if (refusal != TableRefusal::None) bestTable = -1;
+	}
+	const auto refuse = [&]() {
+		const InteriorTable &table = room->tables[v2Table];
+		MyPlayer->_pdir = GetDirection(hero, table.center.x >= 0 ? table.center : table.seats.front());
+		if (refusal == TableRefusal::Virtual) {
+			RetroTaverneJoinVirtual(table.id, table.center.x >= 0 ? table.center : table.seats.front());
+			InitDiabloMsg(_("The friends' table is full: you join it from here (chat and voice)."));
+		} else if (refusal == TableRefusal::FriendsOnly) {
+			InitDiabloMsg(_("This table is for the friends of its guests."));
+		} else {
+			InitDiabloMsg(_("This table is full."));
+		}
+		return true;
+	};
 	// A seat at hand first, then an object of the game right next to the hero
 	// (barrel, bucket, pot, sack : the ordinary action breaks or opens it), then
 	// the tavern folk next to the hero (their own talk menu), then a ghost
@@ -3493,6 +3601,7 @@ bool RetroHavenInteriorAction()
 		Sit(*room, bestTable, bestSeat);
 		return true;
 	}
+	if (refusal != TableRefusal::None && v2Distance <= 1) return refuse();
 	if (ObjectUnderCursor != nullptr && ObjectUnderCursor->_oSelFlag != 0 && TileDistance(hero, ObjectUnderCursor->position) <= 1)
 		return false;
 	// An item on the floor chosen by the gamepad: the ordinary action picks it up (08/12).
@@ -3538,6 +3647,7 @@ bool RetroHavenInteriorAction()
 		Sit(*room, bestTable, bestSeat);
 		return true;
 	}
+	if (refusal != TableRefusal::None) return refuse();
 	if (takenNearby) {
 		InitDiabloMsg(_("This seat is taken."));
 		return true;

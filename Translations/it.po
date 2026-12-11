@@ -11965,6 +11965,24 @@ msgstr "Ti alzi."
 msgid "This seat is taken."
 msgstr "Questo posto è occupato."
 
+msgid "A moderator is in the room and hears the bar: {:s}."
+msgstr "Un moderatore è nella sala e ascolta il bancone: {:s}."
+
+msgid "You leave the friends' table."
+msgstr "Lasci il tavolo degli amici."
+
+msgid "The friends' table is full: you join it from here (chat and voice)."
+msgstr "Il tavolo degli amici è pieno: ti unisci da qui (testo e voce)."
+
+msgid "This table is for the friends of its guests."
+msgstr "Questo tavolo è riservato agli amici dei suoi ospiti."
+
+msgid "This table is full."
+msgstr "Questo tavolo è pieno."
+
+msgid "You sit down at the friends' table."
+msgstr "Ti siedi al tavolo degli amici."
+
 msgid "{:s} is in your group."
 msgstr "{:s} è nel tuo gruppo."
 

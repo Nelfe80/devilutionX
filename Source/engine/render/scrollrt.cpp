@@ -63,6 +63,7 @@
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_taverne.h"
 #include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village.h"
@@ -483,6 +484,9 @@ void DrawObject(const Surface &out, const Object &objectToDraw, Point tilePositi
 	} else {
 		ClxDraw(out, screenPosition, sprite);
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	RetroTaverneDrawLayers(out, objectToDraw, screenPosition); // NelfePlay : couverts, chopes, place libre (taverne v2)
+#endif
 }
 
 #ifdef DEVILUTIONX_LIBRETRO

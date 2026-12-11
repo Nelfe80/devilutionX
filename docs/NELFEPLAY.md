@@ -585,6 +585,54 @@ de la ville, allure de la ville, aucun combat).
   piliers ordinaires. Une flamme attend sur une case tenue par une cloison en
   trame. Les piliers de rechange bloquent comme ceux qu'ils remplacent.
 
+#### Taverne V2 (branche `feat/taverne-v2-9e`, 11/12)
+
+Module `retro_taverne.cpp` (points d'appel courts dans `retro_haven.cpp` et
+`scrollrt.cpp`). La grande salle garde sa vue peinte de 8 x 7 cases ; ses
+meubles peints sont effacés de la vue (copie de labo) et remplacés par les
+sprites du user (bar à 3 tabourets hauts, une table ronde de 3 places, table
+principale et sa chaise, table des amis), posés par `furniture`. Clés neuves,
+toutes facultatives (une disposition sans elles garde les règles d'avant) :
+
+- meuble `id` : nom stable du meuble ; les calques s'y accrochent.
+- table `channel` : `table` (canal privé TABLE, 3 au plus), `bar` (canal BAR) ou
+  `friends` (table des amis) ; `fill: "order"` : la place donnée est la
+  première libre dans l'ordre des `seats` (places 1, 2, 3 selon l'arrivée),
+  jamais la plus proche ; `visible` : places visibles.
+- table `service` (une entrée par place) : `{"on": <id du meuble>, "plate",
+  "mug", "mug_empty", "width", "offset": [dx, dy]}` ; calques de même canevas et
+  de même ancre que le meuble porteur, dessinés juste après lui. Posés 3 s
+  après qu'on s'attable, chope vidée en 150 s, nouvelle tournée 30 à 90 s plus
+  tard, table débarrassée 6 s après le départ (minuterie en attendant le geste
+  de Gillian, point d'appel `RetroTaverneServeurPrend` / `RetroTaverneServed`).
+  La chope du bar s'accroche au tabouret, `offset` [-32, -16] (case du comptoir
+  peint, une case à l'ouest).
+- table `free` (une entrée par place) : la PLACE LIBRE qui invite (sprite animé
+  `frames`, `fps`), posée à la prochaine place libre tant que la table a moins
+  de `visible` personnes.
+- bloc `tavern` : `folk_walkthrough` (Ogden et les gens de la salle se
+  traversent, décision du 11/12), `zones` (`[{"id", "tiles" | "rect"}]`, zone
+  par défaut `hall` ; la zone du héros va dans `me.json` pour le combat par
+  zone), `swap` (`[{"furniture", "sprite", "width"}]` : variante d'un meuble,
+  la table principale dégagée pendant la danse de Gillian, point d'appel
+  `RetroTaverneDegager`, sans appelant tant que la danse n'est pas livrée).
+- Table des amis : vide = libre pour tous ; ensuite réservée aux amis d'au
+  moins un convive (`friend` de `ghosts.json`) ; pleine = un ami la rejoint en
+  virtuel (`me.json` `virtual`, quittée à plus de 3 cases de la table) ; un
+  non-ami est refusé.
+- Bar : un modérateur présent dans la salle (`moderator` de `ghosts.json`) est
+  signalé au client assis au comptoir.
+- Discussion (`retro_havre_ui.cpp`) : un cinquième onglet TABLE, BAR ou AMIS,
+  présent seulement à une table v2 (ou en virtuel) ; `chat_out.json` reçoit
+  `"ch":"table"`, raccourci `/t` ; l'API relaie au canal (`channel`).
+- `me.json` gagne `channel` (`tavern.<table>`), `channel_kind`, `virtual`,
+  `zone` ; `ghosts.json` est lu avec `friend`, `moderator`, `virtual` (contrat
+  avec l'API : `E:\claude_travail\temp\taverne\v2_recu\CONTRAT_API_TAVERNE.md`).
+- Gestes NON livrés, points d'appel seulement : service de Gillian, Ogden qui
+  remplit et pose la chope (plateaux `plateau_comptoir_1..3` convertis, non
+  posés), danse sur la table, danses des habitants, applaudir ; pose assise du
+  héros (il reste debout sur sa place, comme avant).
+
 #### Cathédrale (branche `feat/cathedrale`, 08/12)
 
 - `SL_NELFE_CATHEDRAL` (16 dans `dungeon` de la télémétrie), id `cathedral`,
