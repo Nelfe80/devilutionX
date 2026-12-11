@@ -535,7 +535,7 @@ void RetroMusiqueUpdate(const char *place, Point tile)
 	ReleaseFaded(now);
 	// The moment (Introduction) lasts as long as its track, two minutes at most.
 	if (Etat.moment && ((Etat.active != nullptr && Etat.active->track == Track::Intro && (Etat.active->shape->ended || !Etat.active->stream->isPlaying()))
-	                    || now - Etat.momentStart > 120000)) {
+	                    || SDL_GetTicks() - Etat.momentStart > 120000)) { // fresh ticks: Bench may have just started it after `now`
 		Etat.moment = false;
 		RetroCoreLogInfo("Music: the moment is over.");
 	}

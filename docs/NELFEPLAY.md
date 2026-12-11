@@ -348,7 +348,7 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
   centre de la case (il paraissait flotter, 08/12).
 - Export du héros dans la taverne : `hero.out` le place en ville devant la
   porte (jamais dans un niveau fixe).
-- Musique : celle de Tristram.
+- Musique : celle de L03 (voir « Musique des lieux du havre »).
 - Graphismes propres à la taverne (facultatifs, jamais à la place de ceux de la
   cathédrale, qui restent lus dans le `DIABDAT.MPQ` du joueur) :
   - `"tiles": "nelfeplay\\tavern\\tiles"` : `tiles.cel` (blocs neufs, format des
@@ -758,6 +758,51 @@ calcule seule où est chacun à cet instant (`retro_village_core.cpp`, pur, test
   Journal : `Events: HAV-EVT-02 (evt02) opens`, `monsters in the town`, `cow k
   bitten`, `the demon is slain`, `ends: victory|cows saved at the end|failure`,
   `reward: ...`, `the zone closes, the village is peaceful again.`
+
+### Musique des lieux du havre (`retro_musique.cpp`, branche `feat/musique-havre-9e`)
+
+Table du user (11/12) ; un lieu absent de la table joue Tristram plus douce.
+
+| Lieu (`place`) | Morceau | Humeur |
+|---|---|---|
+| `town` de jour / de nuit | Tristram (`music\dtowne.wav` du MPQ) | normale / plus douce avec le vent |
+| `town` pendant un événement du village | Cavernes (`dlvlc`), Enfer (`dlvld`) pour un grand | normale |
+| `tavern` (salle) ; près de la cuisine (cases 20-22, 20-22) | `nelfeplay\music\l03.wav` | normale ; lointaine |
+| `tavern` pendant la fête | `nelfeplay\music\m10.wav` | normale (lointaine près de la cuisine) |
+| `upstairs` | L03 (M10 pendant la fête) | plus douce et lointaine |
+| `cellar` | Cathédrale (`dlvla`) | très basse |
+| `gillian`, `healer`, `forge` | Tristram | plus douce |
+| `witch`, `adria_cellar` | Cavernes | très basse |
+| `cathedral` (nef) | Cathédrale | normale |
+| `galerie` | Catacombes (`dlvlb`) | normale |
+| `crypte` | Crypte de Hellfire (`dlvle` de `hfmusic.mpq`, lu même en Diablo), sinon Cavernes | normale |
+| moment (mort de Tremain, Lightforge donnée, histoire de Gillian rendue) | Introduction (`dintro`), une fois | normale |
+
+- Humeurs (gain en centièmes de dB, passe-bas) : normale 0 ; plus douce -500, 5 kHz ;
+  nuit -500, 4 kHz et vent (bruit filtré à rafales lentes, synthétisé) ; lointaine
+  -500, 1,1 kHz ; plus douce et lointaine -900, 1,4 kHz ; très basse -1400, 3 kHz.
+- Une voix = un flux Aulib dont le décodeur enveloppe le décodeur WAV (ou MP3 du même
+  nom) du jeu : boucle sans trou, fondu de la voix (puissance égale), gain et filtre
+  de l'humeur, vent. Changement de morceau : fondu croisé de 2,5 s (1,2 s au premier) ;
+  même morceau, autre humeur : glissement de 1,5 s, sans redémarrage. Le volume est
+  celui de la musique du jeu ; musique coupée dans le menu = silence.
+- `music_start` ne joue rien tant que le havre tient sa musique et que le niveau chargé
+  est un de ses lieux (`RetroMusiqueReplacesNative`) ; dans un donjon du havre
+  (expédition), la musique du havre s'éteint en fondu sous la piste native.
+- Nuit : lumière du village (`VillageHourLevel`) sous 24, jour au-dessus de 40.
+- Fichiers fournis : `l03.wav` et `m10.wav` (PCM 16 bits stéréo 22 050 Hz, comme les
+  musiques du MPQ ; préparés au labo : boucle en fondu calée sur les mesures pour L03,
+  morceau entier suivi de 2,5 s de silence pour M10 ; sonie EBU R128 de Tristram).
+  Absents : Tristram à leur place. Les musiques d'origine ne sont lues que dans le MPQ
+  du joueur.
+- Appels : `RetroMusiqueUpdate` (chaque tour du havre), `RetroMusiqueFete(bool)` (la
+  fête de la taverne, pas encore codée), `RetroMusiqueEvenement(0|1|2)`,
+  `RetroMusiqueMoment()`, `RetroMusiqueGameEnded()`.
+- Banc : `NELFEPLAY_MUSIQUE_ESSAI` (jamais posée par RetroArch) fait lire
+  `haven\musique_essai.txt` deux fois par seconde (`fete=0|1`, `evt=0|1|2`,
+  `moment=<n>`). Journal : `Music: <lieu> -> <morceau> [<humeur>] (crossfade N ms
+  from <morceau>)`, `Music: <lieu>: <morceau> <humeur> -> <humeur> (glide 1500 ms)`,
+  `Music: <morceau> faded out in N ms`, `Music: night|day (light N/64)`.
 
 ## Une partie à quatre
 
