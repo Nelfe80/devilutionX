@@ -44,6 +44,7 @@
 #include "utils/str_cat.hpp"
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
 #endif
 
@@ -521,6 +522,9 @@ void Interact()
 	// NelfePlay haven tavern: the action sits down at a seat or speaks to a
 	// ghost, never attacks.
 	if (RetroHavenInteriorAction())
+		return;
+	// NelfePlay haven (L2) : un point de recolte cible par la manette.
+	if (RetroRecolteClick())
 		return;
 #endif
 #ifdef DEVILUTIONX_LIBRETRO
@@ -1322,6 +1326,7 @@ void WalkInDir(Player &player, AxisDirection dir)
 #ifdef DEVILUTIONX_LIBRETRO
 		    // NelfePlay haven: the hero walks to a person of an interior to talk to it (like CMD_TALKXY in the town).
 		    && !RetroHavenWalkingToTalk()
+		    && !RetroRecolteBusy() // NelfePlay : le heros va prendre un point de recolte (L2)
 #endif
 		)
 			NetSendCmdLoc(player.getId(), true, CMD_WALKXY, player.position.future); // Stop walking
@@ -1868,6 +1873,9 @@ void plrctrls_after_check_curs_move()
 #ifdef DEVILUTIONX_LIBRETRO
 		// NelfePlay haven: the person of an interior the action would talk to (name in the panel, outline).
 		RetroHavenHoverFolkGamepad();
+		// NelfePlay haven (L2) : sans autre cible, le point de recolte le plus proche (2 cases).
+		if (pcursmonst == -1 && pcursitem == -1 && ObjectUnderCursor == nullptr && PlayerUnderCursor == nullptr && RetroHavenFolkHoverId().empty())
+			RetroRecolteHoverGamepad();
 #endif
 	}
 }

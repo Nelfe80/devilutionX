@@ -9,6 +9,7 @@
 #include "platform/libretro/retro_checkpoint.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ville_jour.h"
@@ -253,6 +254,9 @@ void LeftMouseCmd(bool bShift)
 
 	assert(!GetMainPanel().contains(MousePosition));
 
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroRecolteClick()) return; // NelfePlay : recolte du havre (L2), le point survole
+#endif
 	if (leveltype == DTYPE_TOWN) {
 		CloseGoldWithdraw();
 		CloseStash();

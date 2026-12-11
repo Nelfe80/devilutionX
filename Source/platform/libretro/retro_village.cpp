@@ -689,6 +689,22 @@ std::string VillageGameDay()
 	return GameNow().day;
 }
 
+// Events of the village (lot L5): the game clock as game ms since 1970 (UTC ms x scale), -1 without the village.
+int64_t VillageGameMs()
+{
+	if (!V.ok) return -1;
+	const int scale = std::max(1, V.data.scale);
+	if (scale > 1) return VillageUnixMs() * scale;
+	const int64_t unixMs = VillageUnixMs();
+	const village::Clock clock = village::ParisClock(unixMs / 1000);
+	return clock.days * 86400000LL + clock.secondsOfDay * 1000LL + ((unixMs % 1000) + 1000) % 1000;
+}
+
+int VillageClockScale()
+{
+	return V.ok ? std::max(1, V.data.scale) : 1;
+}
+
 void VillageTownLoaded()
 {
 	if (!RetroHavenActive()) return;

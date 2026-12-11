@@ -27,6 +27,8 @@
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_quetes_def.h"
+#include "platform/libretro/retro_quetes_jour.h"
+#include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_village.h"
 
 namespace devilution {
@@ -41,13 +43,13 @@ constexpr int ActivesMax = 12; // quetes du havre prises en meme temps (catalogu
 
 std::string T(std::string_view key)
 {
-	return std::string(quetes::Texte(key));
+	return std::string(quetes::TexteTous(key));
 }
 
 template <typename... Args>
 std::string Tf(std::string_view key, Args &&...args)
 {
-	return fmt::format(fmt::runtime(quetes::Texte(key)), std::forward<Args>(args)...);
+	return fmt::format(fmt::runtime(quetes::TexteTous(key)), std::forward<Args>(args)...);
 }
 
 // ---------------------------------------------------------------- B1 : etat par heros (state.q.<id> = « e.a.b.c.j »)
@@ -78,12 +80,16 @@ Etat Lire(const Def &d)
 		pos = end + 1;
 	}
 	s.e = std::min(s.e, 2);
+	// L2, B10 : une journaliere d'un autre jour de quete (ou une hebdomadaire d'une autre semaine) est a reprendre.
+	if (d.journaliere && s.e > 0 && RetroQuetesJour() >= 0 && s.j != RetroQuetesJour()) s = {};
+	if (d.hebdomadaire && s.e > 0 && RetroQuetesSemaine() >= 0 && s.j != RetroQuetesSemaine()) s = {};
 	return s;
 }
 
 void Ecrire(const Def &d, const Etat &s)
 {
 	RetroHavenSetState(Cle(d), fmt::format("{}.{}.{}.{}.{}", s.e, s.a, s.b, s.c, s.j));
+	RetroRecolteInvalider(); // L2 : les points du heros suivent son etat
 }
 
 // Le jour de jeu de l'horloge commune (« g<n> », 1 jour de jeu = 2 h reelles) ; sans village, le meme calcul en UTC.
@@ -115,7 +121,7 @@ uint32_t Tirage(uint32_t n)
 
 const Def *Trouver(std::string_view id)
 {
-	for (const Def &d : quetes::Lot1())
+	for (const Def &d : quetes::Toutes())
 		if (id == d.id) return &d;
 	return nullptr;
 }
@@ -131,6 +137,7 @@ const char *NomDe(const std::string &npc)
 	if (npc == "tremain") return "Tremain";
 	if (npc == "cain") return "Cain";
 	if (npc == "adria") return "Adria";
+	if (npc == "garda") return "Garda"; // L2
 	return "";
 }
 
@@ -175,6 +182,8 @@ bool Complete(const Def &d, const Etat &s)
 	case Type::Chasse: return s.a >= d.kills && s.b >= d.items;
 	case Type::Livraison: return Servis(d, s) >= Destinataires(d);
 	case Type::Objets: return static_cast<int>(NonIdentifies().size()) >= d.items;
+	case Type::Recolte:
+	case Type::Examen: return s.a >= d.items; // L2 : objets ramasses, points examines
 	}
 	return false;
 }
@@ -198,6 +207,7 @@ const char *ServiceCle(Service s)
 	case Service::PlatDuJour: return "svc.plat";
 	case Service::Onguent: return "svc.onguent";
 	case Service::Ajustement: return "svc.ajuste";
+	case Service::Bouillon: return "svc.bouillon"; // L2
 	default: return nullptr;
 	}
 }
@@ -271,7 +281,19 @@ bool Recompenser(const Def &d)
 	uint32_t seed = 2166136261U;
 	for (const char *ch = d.code; *ch != '\0'; ch++) seed = (seed ^ static_cast<uint8_t>(*ch)) * 16777619U;
 	const bool withItem = d.rewardItem != nullptr && ObjetDeBase(item, d.rewardItem, seed);
-	if (d.gold > 0 && !OrTient(player, d.gold + (withItem ? MaxGold : 0))) return false;
+	const int count = withItem ? std::max(1, d.rewardCount) : 0;
+	if (d.gold > 0 && !OrTient(player, d.gold + count * MaxGold)) return false;
+	if (count > 1) { // L2 : plusieurs exemplaires (potions d'une case) : la place d'abord, tous ou aucun
+		int libres = 0;
+		for (const int8_t cell : player.InvGrid)
+			if (cell == 0) libres++;
+		if (libres < count) return false;
+		for (int k = 1; k < count; k++) {
+			Item copy;
+			ObjetDeBase(copy, d.rewardItem, seed + static_cast<uint32_t>(k));
+			AutoPlaceItemInInventory(player, copy, true);
+		}
+	}
 	if (withItem && !AutoPlaceItemInInventory(player, item, true)) return false;
 	if (d.gold > 0) {
 		AddGoldToInventory(player, d.gold);
@@ -301,6 +323,22 @@ bool Servir(Service service)
 		if (!AutoPlaceItemInInventory(player, potion, true)) {
 			InitDiabloMsg(T("bag_full"));
 			return false;
+		}
+		CalcPlrInv(player, true);
+		return true;
+	}
+	case Service::Bouillon: { // L2 (HAV-GAR-01) : le bouillon de Garda, 3 potions de soin
+		int libres = 0;
+		for (const int8_t cell : player.InvGrid)
+			if (cell == 0) libres++;
+		if (libres < 3) {
+			InitDiabloMsg(T("bag_full"));
+			return false;
+		}
+		for (int k = 0; k < 3; k++) {
+			Item potion;
+			if (!ObjetDeBase(potion, "Potion of Healing", static_cast<uint32_t>(Aujourdhui()) * 37U + 11U + static_cast<uint32_t>(k))) return k > 0;
+			AutoPlaceItemInInventory(player, potion, true);
 		}
 		CalcPlrInv(player, true);
 		return true;
@@ -422,8 +460,11 @@ void Prendre(const Def &d)
 	}
 	Etat s;
 	s.e = 1;
+	// L2 : une journaliere garde son jour de quete (remise a zero le lendemain), une recolte le jour de ses points pris.
+	if (d.journaliere || d.type == Type::Recolte) s.j = std::max(0, RetroQuetesJour());
+	if (d.hebdomadaire) s.j = std::max(0, RetroQuetesSemaine());
 	Ecrire(d, s);
-	RetroCoreLogInfo(std::string("Quests: ") + d.code + " taken.");
+	RetroCoreLogInfo(std::string("Quests: ") + d.code + " taken" + (d.journaliere ? fmt::format(" (daily, quest day {})", RetroQuetesJour()) : std::string()) + ".");
 	Dire(T(std::string(d.id) + ".take"), std::string(d.id) + "_prise");
 }
 
@@ -434,6 +475,8 @@ void Attendre(const Def &d, const Etat &s)
 	switch (d.type) {
 	case Type::Chasse: text = d.kills > 0 ? Tf(std::string(d.id) + ".wait", d.kills > 0 ? s.a : s.b, s.b) : Tf(std::string(d.id) + ".wait", s.b); break;
 	case Type::Objets: text = Tf(std::string(d.id) + ".wait", NonIdentifies().size()); break;
+	case Type::Recolte:
+	case Type::Examen: text = Tf(std::string(d.id) + ".wait", s.a); break;
 	case Type::Livraison: {
 		std::string left;
 		for (size_t i = 0; i < d.recipients.size(); i++)
@@ -467,19 +510,157 @@ void Rendre(const Def &d, Etat s)
 	Dire(T(std::string(d.id) + ".back"), std::string(d.id) + "_rendu");
 }
 
+// ---------------------------------------------------------------- L2, B10 : journalieres du jour
+// Les journalieres proposees aujourd'hui (§7) : 3 de la reserve codee, tirees par la graine du jour de quete (la meme sur
+// toutes les bornes), au moins une de village et une de donjon. Banc : NELFEPLAY_JOURNALIERES=d01,d04,d07 les impose.
+bool ProposeeAujourdhui(const Def &d)
+{
+	if (!d.journaliere) return true;
+	static int jourLu = -2;
+	static std::set<std::string> proposees;
+	const int jour = RetroQuetesJour();
+	if (jour != jourLu) {
+		jourLu = jour;
+		proposees.clear();
+		if (const char *force = std::getenv("NELFEPLAY_JOURNALIERES"); force != nullptr && *force != '\0') {
+			std::string list = force;
+			size_t pos = 0;
+			while (pos <= list.size()) {
+				size_t end = list.find(',', pos);
+				if (end == std::string::npos) end = list.size();
+				if (end > pos) proposees.insert(list.substr(pos, end - pos));
+				pos = end + 1;
+			}
+		} else if (jour >= 0) {
+			std::vector<const Def *> reserve;
+			std::vector<bool> village;
+			for (const Def &q : quetes::Toutes())
+				if (q.journaliere) {
+					reserve.push_back(&q);
+					village.push_back(q.village);
+				}
+			for (const int i : quetes::JournalieresDuJour(jour, village)) proposees.insert(reserve[static_cast<size_t>(i)]->id);
+		}
+		std::string text;
+		for (const std::string &id : proposees) text += (text.empty() ? "" : ",") + id;
+		RetroCoreLogInfo(fmt::format("Quests: dailies of quest day {}: {}.", jour, text));
+	}
+	return proposees.count(d.id) != 0;
+}
+
+// Une quete pas encore prise est offerte a ce heros : journaliere du jour, prerequis rendu, pas trop haut (§1.8, §7).
+bool Offerte(const Def &d)
+{
+	if (d.journaliere && !ProposeeAujourdhui(d)) return false;
+	if (d.maxLevel > 0 && MyPlayer != nullptr && MyPlayer->getCharacterLevel() > d.maxLevel) return false;
+	if (d.prerequis != nullptr) {
+		const Def *pre = Trouver(d.prerequis);
+		if (pre == nullptr || Lire(*pre).e < 2) return false;
+	}
+	return true;
+}
+
+// ---------------------------------------------------------------- L2, B4 : les points de recolte et d'examen de CE heros
+// Graine des points du jour : (jour de quete, joueur, heros, quete), la meme sur toutes les bornes pour ce heros.
+std::vector<int> PointsDuJour(const Def &d, const quetes::ChampDef &champ, int jour)
+{
+	const int n = static_cast<int>(champ.points.size());
+	if (d.type != Type::Recolte || d.actifs <= 0 || d.actifs >= n) {
+		std::vector<int> all(n);
+		for (int i = 0; i < n; i++) all[i] = i;
+		return all;
+	}
+	const std::string hero = MyPlayer != nullptr ? std::string(MyPlayer->_pName) : std::string();
+	return quetes::Tirage(quetes::Graine(fmt::format("{}#{}#{}#{}", RetroHavenIniValue("id"), hero, d.id, jour)), n, d.actifs);
+}
+
+std::vector<RecolteChamp> ChampsDuHeros()
+{
+	std::vector<RecolteChamp> out;
+	if (MyPlayer == nullptr) return out;
+	const int jour = RetroQuetesJour();
+	const int minute = RetroQuetesMinute();
+	for (const Def &d : quetes::Toutes()) {
+		if (d.champ == nullptr || (d.type != Type::Recolte && d.type != Type::Examen)) continue;
+		const quetes::ChampDef *champ = quetes::TrouverChamp(d.champ);
+		if (champ == nullptr) continue;
+		const Etat s = Lire(d);
+		// Une recolte ne se voit que prise ; un point examine (cierge) reste pour ce heros, quete rendue comprise.
+		if (s.e != 1 && !(d.type == Type::Examen && champ->spriteFait != nullptr && s.e >= 1)) continue;
+		RecolteChamp c;
+		c.id = d.id;
+		c.place = champ->place;
+		for (const char *sprite : champ->sprites) c.sprites.emplace_back(sprite);
+		c.largeur = champ->largeur;
+		c.imageMs = champ->imageMs;
+		if (champ->spriteFait != nullptr) c.spriteFait = champ->spriteFait;
+		c.largeurFait = champ->largeurFait;
+		c.surPierre = champ->surPierre;
+		c.nom = T(std::string(d.champ) + ".nom");
+		c.aide = T(std::string(d.champ) + ".aide");
+		c.actif = s.e == 1 && !Complete(d, s) && (minute < 0 || quetes::DansFenetre(minute, d.fenetreDe, d.fenetreA));
+		const uint32_t pris = d.type == Type::Recolte ? (s.j == jour ? static_cast<uint32_t>(s.b) : 0U) : static_cast<uint32_t>(s.b);
+		for (const int i : PointsDuJour(d, *champ, jour)) {
+			const bool fait = (pris & (1U << i)) != 0;
+			// Une recolte prise disparait ; un point examine montre son sprite « fait ».
+			if (fait && d.type == Type::Recolte) continue;
+			if (!c.actif && !fait) continue;
+			c.objets.push_back({ champ->points[static_cast<size_t>(i)], i, fait });
+		}
+		if (!c.objets.empty()) out.push_back(std::move(c));
+	}
+	return out;
+}
+
+void PointPris(const std::string &id, int index)
+{
+	const Def *d = Trouver(id);
+	if (d == nullptr || MyPlayer == nullptr) return;
+	Etat s = Lire(*d);
+	if (s.e != 1 || Complete(*d, s)) return;
+	const int jour = RetroQuetesJour();
+	if (d->type == Type::Recolte && s.j != jour) { // nouveau jour de quete : les points ont repousse
+		s.b = 0;
+		s.j = jour;
+	}
+	if ((s.b & (1 << index)) != 0) return;
+	s.b |= 1 << index;
+	s.a++;
+	Ecrire(*d, s);
+	RetroCoreLogInfo(fmt::format("Quests: {} point {} {} ({}/{}), quest day {}.", d->code, index, d->type == Type::Recolte ? "harvested" : "examined", s.a, d->items, jour));
+	// Un point examine peut faire parler un habitant (TRE-06 : chaque tombe, sa phrase ; voix q_<id>_p<n>.wav).
+	if (const std::string phrase = std::string(d->id) + ".p" + std::to_string(index); quetes::TexteTousExiste(phrase)) {
+		Dire(T(phrase), std::string(d->id) + "_p" + std::to_string(index));
+		if (Complete(*d, s)) InitDiabloMsg(Tf("complete", T(std::string(d->id) + ".title"), NomDe(d->giver)));
+		return;
+	}
+	if (Complete(*d, s)) InitDiabloMsg(Tf("complete", T(std::string(d->id) + ".title"), NomDe(d->giver)));
+	else InitDiabloMsg(Tf("found", T(std::string(d->id) + ".item"), s.a, d->items), 2000);
+}
+
+void BrancherRecolte()
+{
+	static bool branche = false;
+	if (branche) return;
+	branche = true;
+	RetroRecolteBrancher(ChampsDuHeros, PointPris);
+}
+
 } // namespace
 
 // ---------------------------------------------------------------- interface (retro_quetes.h)
 void RetroQuetesAppendTopics(const std::string &npc, std::vector<RetroFolkQuestLine> &lines)
 {
 	if (!RetroHavenActive() || MyPlayer == nullptr) return;
-	const std::vector<Def> &defs = quetes::Lot1();
+	const std::vector<Def> &defs = quetes::Toutes();
 	const int level = MyPlayer->getCharacterLevel();
 	for (size_t i = 0; i < defs.size(); i++) {
 		const Def &d = defs[i];
 		const Etat s = Lire(d);
 		if (npc == d.giver) {
 			const HavenQuestState state = EtatDuSujet(d, s);
+			// L2 : une quete pas prise ne se montre que si elle est offerte (journaliere du jour, prerequis, niveau max).
+			if (state == HavenQuestState::ToTake && !Offerte(d)) continue;
 			// A prendre : seulement au niveau de la quete (comme WoW, une quete trop haute ne se montre pas).
 			if (state != HavenQuestState::ToTake || level >= d.minLevel)
 				lines.push_back({ T(std::string(d.id) + ".title"), Action(i, 0), d.kind, state, d.id });
@@ -500,7 +681,7 @@ void RetroQuetesAppendTopics(const std::string &npc, std::vector<RetroFolkQuestL
 bool RetroQuetesTopicChosen(const std::string &npc, int action)
 {
 	if (action < RetroQuetesActionBase || !RetroHavenActive() || MyPlayer == nullptr) return false;
-	const std::vector<Def> &defs = quetes::Lot1();
+	const std::vector<Def> &defs = quetes::Toutes();
 	const size_t index = static_cast<size_t>((action - RetroQuetesActionBase) / 4);
 	const int sub = (action - RetroQuetesActionBase) % 4;
 	if (index >= defs.size()) return false;
@@ -561,11 +742,13 @@ void RetroQuetesMonsterKilled(const Monster &monster)
 		RetroHavenSetState("lazarus", "tue");
 		RetroCoreLogInfo("Quests: Lazarus slain (HAV-TRE-02).");
 	}
-	for (const Def &d : quetes::Lot1()) {
+	for (const Def &d : quetes::Toutes()) {
 		if (d.type != Type::Chasse) continue;
 		Etat s = Lire(d);
 		if (s.e != 1 || Complete(d, s)) continue;
-		const bool inFamily = std::find(d.family.begin(), d.family.end(), type) != d.family.end();
+		// L2 (D-06) : famille vide = tout monstre ; etages du donjon du havre seulement si la quete le dit.
+		if (d.etageMin > 0 && (setlevel || leveltype == DTYPE_TOWN || currlevel < d.etageMin || currlevel > d.etageMax)) continue;
+		const bool inFamily = d.family.empty() || std::find(d.family.begin(), d.family.end(), type) != d.family.end();
 		const bool isTheUnique = unique && d.unique != nullptr && uniqueName == d.unique;
 		if (!inFamily && !isTheUnique) continue;
 		const int killsBefore = s.a;
@@ -590,7 +773,7 @@ void RetroQuetesMonsterKilled(const Monster &monster)
 			InitDiabloMsg(Tf("complete", T(std::string(d.id) + ".title"), NomDe(d.giver)));
 		} else if (found) {
 			InitDiabloMsg(Tf("found", T(std::string(d.id) + ".item"), s.b, d.items), 2000);
-		} else if (!IsDiabloMsgAvailable() && quetes::TexteExiste(std::string(d.id) + ".unit")) {
+		} else if (!IsDiabloMsgAvailable() && quetes::TexteTousExiste(std::string(d.id) + ".unit")) {
 			InitDiabloMsg(Tf("kills", T(std::string(d.id) + ".unit"), s.a, d.kills), 1500);
 		}
 	}
@@ -599,6 +782,8 @@ void RetroQuetesMonsterKilled(const Monster &monster)
 void RetroQuetesUpdate()
 {
 	if (!RetroHavenActive() || MyPlayer == nullptr) return;
+	BrancherRecolte(); // L2, B4
+	RetroRecolteUpdate();
 	// HAV-TRE-02 : la quete native de Lazarus finie dans la partie du havre (au cas ou sa mort serait passee ailleurs).
 	if (Quests[Q_BETRAYER]._qactive == QUEST_DONE && RetroHavenStateValue("lazarus") != "tue") {
 		RetroHavenSetState("lazarus", "tue");
@@ -622,7 +807,7 @@ void RetroQuetesStoresReady()
 {
 	if (!RetroHavenActive() || MyPlayer == nullptr) return;
 	Piece.day = -1;
-	for (const Def &d : quetes::Lot1())
+	for (const Def &d : quetes::Toutes())
 		if (d.etal != Etal::Aucun && Lire(d).e >= 2) AppliquerEtal(d);
 }
 
@@ -630,7 +815,7 @@ std::vector<RetroQuetesJournalLine> RetroQuetesJournal()
 {
 	std::vector<RetroQuetesJournalLine> out;
 	if (!RetroHavenActive()) return out;
-	for (const Def &d : quetes::Lot1()) {
+	for (const Def &d : quetes::Toutes()) {
 		const Etat s = Lire(d);
 		if (s.e == 0) continue;
 		RetroQuetesJournalLine line;
@@ -647,6 +832,8 @@ std::vector<RetroQuetesJournalLine> RetroQuetesJournal()
 			switch (d.type) {
 			case Type::Chasse: line.objective = d.kills > 0 ? Tf(id + ".go", s.a, s.b) : Tf(id + ".go", s.b); break;
 			case Type::Objets: line.objective = Tf(id + ".go", NonIdentifies().size()); break;
+			case Type::Recolte:
+			case Type::Examen: line.objective = Tf(id + ".go", s.a); break;
 			case Type::Livraison: {
 				std::string left;
 				for (size_t i = 0; i < d.recipients.size(); i++)
