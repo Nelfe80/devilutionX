@@ -1,5 +1,6 @@
 // NelfePlay haven: the living village in the game. Modified from upstream DevilutionX: see docs/NELFEPLAY.md.
 #include "platform/libretro/retro_village.h"
+#include "platform/libretro/retro_anim_sociales.h"
 
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
@@ -452,7 +453,10 @@ std::optional<ClxSprite> PoseSprite(const Live &live, bool idleNative)
 	const village::Pose &pose = live.pose;
 	// Walks only on its way; anywhere it stands (a stop, a talk, waiting for the
 	// hero) it takes its idle animation (user, 09/12).
-	if (live.walk && pose.walking && !live.talking && !live.still && pose.dir >= 0) {
+	const bool walking = live.walk && pose.walking && !live.talking && !live.still && pose.dir >= 0;
+	// Social animations (11/12): an outfit (Gillian's tray while she serves) or a gesture asked by a module.
+	if (std::optional<ClxSprite> social = RetroAnimSocialeSpriteHabitant(live.actor->id, pose.place, walking, pose.dir, pose.progressMs, V.data.walkMs)) return social;
+	if (walking) {
 		const ClxSpriteList list = (*live.walk)[static_cast<size_t>(pose.dir)];
 		const uint32_t frame = static_cast<uint32_t>(pose.progressMs) * list.numSprites() / static_cast<uint32_t>(V.data.walkMs);
 		return list[std::min(frame, list.numSprites() - 1)];

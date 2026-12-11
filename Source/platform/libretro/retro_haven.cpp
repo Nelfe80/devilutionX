@@ -1,5 +1,6 @@
 // NelfePlay haven mode. Modified from upstream DevilutionX: see docs/NELFEPLAY.md.
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_anim_sociales.h"
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_expedition.h"
 #include "platform/libretro/retro_quetes.h"
@@ -107,6 +108,7 @@ struct Ghost {
 	std::string table;          // interior seat taken by this ghost (empty: none)
 	int seat = 0;
 	bool seated = false;
+	std::string anim; // social animation announced for this ghost (ghosts.json "anim", optional, 11/12)
 };
 
 // Layout of an interior (assets nelfeplay/<name>.json: the tavern, its
@@ -569,6 +571,7 @@ void PollGhosts(uint32_t now)
 		ghost.seat = ghost.table.empty() ? 0 : NumberOr(item, "seat", 0);
 		const JsonValue *seated = item.Get("seated");
 		ghost.seated = !ghost.table.empty() && seated != nullptr && seated->kind == JsonValue::Bool && seated->boolean;
+		ghost.anim = TextOr(item, "anim"); // facultatif : pose ou geste social (retro_anim_sociales.cpp), inconnu = rien
 		ghost.updated = now;
 		if (!ghost.placed) {
 			ghost.x = static_cast<float>(x);
@@ -1156,7 +1159,8 @@ bool SeatTaken(const InteriorLayout &room, int table, int seat)
 	return false;
 }
 
-void ReleaseSeat()
+// standUp : le heros se leve sur place (bouton d'action) : il joue la transition sit_chair_up (11/12).
+void ReleaseSeat(bool standUp = false)
 {
 	const InteriorLayout *room = Here();
 	if (H.seatTable >= 0 && room != nullptr && H.seatTable < static_cast<int>(room->tables.size()))
@@ -1166,6 +1170,7 @@ void ReleaseSeat()
 	H.seatTable = -1;
 	H.seatNumber = 0;
 	H.seated = false;
+	if (MyPlayer != nullptr) RetroAnimSocialeFin(*MyPlayer, standUp); // parti en marchant : pas de transition
 }
 
 // The message of a seat taken, in the language of the game.
@@ -1191,6 +1196,9 @@ void UpdateSeat(uint32_t now)
 			H.seated = true;
 			if (table.center.x >= 0) StartStand(player, GetDirection(tile, table.center));
 			InitDiabloMsg(SeatMessage(*room, H.seatTable));
+			// Animation sociale (11/12) : il s'assoit vraiment (sit_chair, puis une gorgee de temps en temps) si sa classe et son
+			// armure ont les feuilles ; sinon l'allure native, debout tourne vers la table, comme avant.
+			RetroAnimSociale(player, "sit_chair", true);
 			RetroCoreLogInfo("Haven: seated (" + table.id + " " + std::to_string(H.seatNumber) + ").");
 		} else if (now - H.seatReservedAt > 8000 && player._pmode == PM_STAND) {
 			ReleaseSeat();
@@ -1333,6 +1341,8 @@ void WriteMe(uint32_t now)
 	if (const InteriorLayout *room = Here(); room != nullptr && H.seatTable >= 0)
 		json += ",\"table\":" + party::JsonText(room->tables[H.seatTable].id) + ",\"seat\":" + std::to_string(H.seatNumber)
 		    + ",\"seated\":" + (H.seated ? "true" : "false");
+	// Pose sociale en cours (11/12), pour que les autres bornes la montrent sur le fantome (ghosts.json "anim") ; absente sinon.
+	if (const std::string anim = RetroAnimSocialeEnCours(player); !anim.empty()) json += ",\"anim\":\"" + anim + "\"";
 	json += "}\n";
 	if (QuickAtomicWrite(H.root / "me.json", json)) H.lastMe = now;
 }
@@ -1342,6 +1352,7 @@ void WriteMe(uint32_t now)
 void RetroHavenConfigure(const std::string &savePath, bool active)
 {
 	H = HavenState {};
+	RetroAnimSocialesReset();
 	for (InteriorLayout &layout : Interiors) layout = InteriorLayout {};
 	InteriorSpawn.reset();
 	H.active = active;
@@ -1835,6 +1846,7 @@ void RetroHavenUpdate()
 	// Ambience of the place (user, 10/12): the crackle of the nearest flame of a room (retro_ambiance.cpp).
 	RetroAmbianceFire(NearestFlame());
 	VillageUpdate(H.place.c_str());
+	RetroAnimSocialesUpdate(H.place.c_str()); // animations sociales (11/12)
 	UpdateGallery();
 	UpdateCrypt();
 	RetroEventsUpdate(H.place.c_str()); // lot L5 : evenements du village (zone de combat temporaire)
@@ -2013,6 +2025,7 @@ bool RetroHavenPortal(int dungeonLevel, Point stepBack)
 void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBufferPosition)
 {
 	const char *place = CurrentPlace();
+	if (*place != '\0') RetroAnimSocialesDrawFigurants(out, place, tilePosition, targetBufferPosition); // figurants (11/12)
 	if (Here() != nullptr) {
 		DrawTavernFolk(out, tilePosition, targetBufferPosition);
 		VillageDrawInterior(out, place, tilePosition, targetBufferPosition);
@@ -2030,7 +2043,11 @@ void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBu
 		const ClxSpriteList list = model->AnimationData[static_cast<size_t>(graphic)].spritesForDirection(static_cast<Direction>(ghost.shownDir & 7));
 		const uint32_t frames = std::max<uint32_t>(1, list.numSprites());
 		const uint32_t frame = (now / (ghost.walking ? 50U : 150U)) % frames;
-		const ClxSprite sprite = list[frame];
+		ClxSprite sprite = list[frame];
+		// Animations sociales (11/12) : assis a une table, ou la pose annoncee par l'API ; jamais en marche.
+		if (!ghost.walking) {
+			if (const std::optional<ClxSprite> social = RetroAnimSocialeSpriteFantome(ghost.id, ghost.heroClass, model->_pgfxnum, ghost.shownDir & 7, ghost.seated, ghost.anim)) sprite = *social;
+		}
 		const float fx = ghost.x - static_cast<float>(tileX);
 		const float fy = ghost.y - static_cast<float>(tileY);
 		const Displacement slide { static_cast<int>(std::lround((fx - fy) * (TILE_WIDTH / 2))), static_cast<int>(std::lround((fx + fy) * (TILE_HEIGHT / 2))) };
@@ -3460,7 +3477,7 @@ bool RetroHavenInteriorAction()
 			const FolkSpot chosen = *f;
 			return TalkToFolk(chosen.id, chosen.tile);
 		}
-		ReleaseSeat();
+		ReleaseSeat(true);
 		InitDiabloMsg(_("You stand up."));
 		return true;
 	}

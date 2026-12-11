@@ -63,6 +63,7 @@
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_anim_sociales.h"
 #include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_village.h"
@@ -397,7 +398,13 @@ void DrawPlayer(const Surface &out, const Player &player, Point tilePosition, Po
 		return;
 	}
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven: a social pose (seated, dancing, a gesture) is drawn instead of the native look, without the weapon.
+	ClxSprite sprite = player.currentSprite();
+	RetroAnimSocialeSpriteJoueur(player, sprite);
+#else
 	const ClxSprite sprite = player.currentSprite();
+#endif
 	Point spriteBufferPosition = targetBufferPosition + player.getRenderingOffset(sprite);
 
 	if (&player == PlayerUnderCursor)
@@ -746,6 +753,8 @@ void DrawMonsterHelper(const Surface &out, Point tilePosition, Point targetBuffe
 #ifdef DEVILUTIONX_LIBRETRO
 		// NelfePlay haven: a townsperson of the living village walks or turns.
 		if (Displacement offset; VillageTownerSprite(mi, sprite, offset)) position = targetBufferPosition + offset;
+		// NelfePlay haven: a gesture or an outfit asked by a module (retro_anim_sociales.cpp) for a townsperson of the game.
+		else if (const std::optional<ClxSprite> social = RetroAnimSocialeSpriteTowner(RetroHavenTownerId(towner._ttype))) sprite = *social;
 #endif
 		if (mi == pcursmonst) {
 #ifdef DEVILUTIONX_LIBRETRO
