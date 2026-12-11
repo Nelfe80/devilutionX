@@ -138,7 +138,11 @@ constexpr Text Texts[] = {
 	{ "talk_noparty", "NO PARTY", "AUCUN GROUPE", "SIN GRUPO" },
 	{ "talk_to", "TO {}", "À {}", "A {}" },
 	{ "talk_noone", "CHOOSE SOMEONE (NEARBY)", "CHOISIR QUELQU'UN (PROCHES)", "ELIGE A ALGUIEN (CERCA)" },
-	{ "quick", "QUICK MESSAGES  (L/R: TAB)", "MESSAGES RAPIDES  (L/R : ONGLET)", "MENSAJES RÁPIDOS  (L/R: PESTAÑA)" },
+	// PRIVE sans destinataire (11/12) : ni chuchotement recu, ni CHUCHOTER choisi dans le menu des proches.
+	{ "private_noone", "No one to whisper to: choose WHISPER on a nearby player (START+Y).",
+	    "Personne à qui écrire en privé : choisis CHUCHOTER sur un joueur proche (START+Y).",
+	    "Nadie a quien susurrar: elige SUSURRAR en un jugador cercano (START+Y)." },
+	{ "quick", "QUICK MESSAGES  (L/R: CHANNEL)", "MESSAGES RAPIDES  (L/R : CANAL)", "MENSAJES RÁPIDOS  (L/R: CANAL)" },
 	// Messages rapides (liste du user, 10/12, dans cet ordre) : partent en texte, dans la langue de l'expediteur
 	// (le contrat de chat_out ne porte que du texte).
 	{ "q0", "Hello!", "Bonjour !", "¡Hola!" },
@@ -763,6 +767,9 @@ void ReadChat()
 		if (line.ch == "private" && !line.mine) {
 			U.lastWhisperFrom = line.fromId;
 			U.lastWhisperName = line.fromName;
+			// Le dernier qui t'a chuchote devient le destinataire de PRIVE (11/12), comme un CHUCHOTER choisi apres lui.
+			U.privateTo = line.fromId;
+			U.privateName = line.fromName;
 		}
 		const bool hidden = U.muted.count(line.fromId) != 0;
 		if (!hidden) {
@@ -1314,6 +1321,29 @@ std::string VoiceLine()
 	return Tf("voice_line", T(U.voiceChannel == "party" ? "voice_party" : "voice_zone"), T(U.voiceMic == "on" ? "mic_on" : "mic_off"));
 }
 
+// Le bouton « Niveau superieur » du jeu (DrawLevelUpIcon : texte a 62 pixels au-dessus du panneau, a gauche) : meme
+// test que IsLevelUpButtonVisible de control.cpp (interne a ce fichier).
+bool LevelUpShown()
+{
+	if (MyPlayer == nullptr || MyPlayer->_pStatPts == 0 || spselflag || chrflag) return false;
+	if (ControlMode == ControlTypes::VirtualGamepad) return false;
+	return stextflag == TalkID::None && !IsStashOpen;
+}
+
+// Cadre de la discussion (maquette du user, ecran 01, 11/12) : fond sombre a demi transparent (la scene se devine
+// derriere), bord fin dore.
+void ChatFrame(const Surface &out, Rectangle rect, bool focused)
+{
+	if (rect.position.x < 0 || rect.position.y < 0 || rect.position.x + rect.size.width > out.w() || rect.position.y + rect.size.height > out.h()) return;
+	DrawHalfTransparentRectTo(out, rect.position.x, rect.position.y, rect.size.width, rect.size.height);
+	const uint8_t color = focused ? GoldLight : GoldDark;
+	const int x = rect.position.x, y = rect.position.y, w = rect.size.width, h = rect.size.height;
+	DrawHorizontalLine(out, { x + 1, y }, w - 2, color);
+	DrawHorizontalLine(out, { x + 1, y + h - 1 }, w - 2, color);
+	DrawVerticalLine(out, { x, y + 1 }, h - 2, color);
+	DrawVerticalLine(out, { x + w - 1, y + 1 }, h - 2, color);
+}
+
 void DrawChat(const Surface &out)
 {
 	const bool typing = talkflag;
@@ -1324,23 +1354,18 @@ void DrawChat(const Surface &out)
 	const bool quick = Focused(Section::Chat) && !typing;
 	const int quickAt = U.row;
 	U.quickRects.clear();
-	const int lines = 4;
+	// 11/12 (decision du user) : plus d'onglets au-dessus des messages ; le selecteur de la zone d'ecriture (TOUS, ZONE,
+	// GROUPE, PRIVE) est a la fois le filtre de ce cadre et le canal d'envoi. Cinq lignes de messages, la ligne VOCAL.
+	const int lines = 5;
 	const int quickRows = quick ? 7 : 0;
-	const int h = 4 + 14 + 4 + lines * 12 + 4 + 12 + 4 + quickRows * 12;
+	const int h = 4 + lines * 12 + 4 + 12 + 4 + quickRows * 12;
 	// Au-dessus du panneau avec une marge : le haut du panneau (orbes, ornements) ne doit pas mordre la ligne VOCAL (1112e).
-	const int y = GetMainPanel().position.y - 12 - h;
-	Frame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Chat) || typing);
-	// Onglets.
-	static constexpr Tab Tabs[] = { Tab::All, Tab::Zone, Tab::Party, Tab::Private };
-	static constexpr const char *TabKeys[] = { "tab_all", "tab_zone", "tab_party", "tab_private" };
-	for (int i = 0; i < 4; i++) {
-		const bool on = U.tab == Tabs[i];
-		const int tx = x + 4 + i * 74;
-		Line(out, T(TabKeys[i]), { tx, y + 5 }, 70, (on ? UiFlags::ColorWhite : UiFlags::ColorGold) | UiFlags::AlignCenter);
-		if (on) DrawHorizontalLine(out, { tx + 12, y + 17 }, 46, GoldLight);
-	}
-	DrawHorizontalLine(out, { x + 4, y + 19 }, w - 8, GoldDark);
-	// Les dernieres lignes de l'onglet, retour a la ligne compris.
+	// Le bouton « Niveau superieur » du jeu (texte gris a 62 pixels au-dessus du panneau, a gauche) passait derriere le
+	// cadre et se melait aux messages (capture 187 du user, 11/12) : le cadre monte au-dessus de lui tant qu'il est la.
+	const int y = GetMainPanel().position.y - (LevelUpShown() ? 66 : 12) - h;
+	ChatFrame(out, Rectangle { { x, y }, { w, h } }, Focused(Section::Chat) || typing);
+	const int top = y - 18; // (les lignes partaient sous les onglets, 22 pixels sous le haut du cadre)
+	// Les dernieres lignes du filtre choisi au selecteur, retour a la ligne compris.
 	std::vector<std::pair<std::string, UiFlags>> wrapped;
 	for (auto it = U.chat.rbegin(); it != U.chat.rend() && wrapped.size() < static_cast<size_t>(lines); ++it) {
 		const ChatLine &line = *it;
@@ -1360,12 +1385,12 @@ void DrawChat(const Surface &out)
 		for (auto part = parts.rbegin(); part != parts.rend() && wrapped.size() < static_cast<size_t>(lines); ++part)
 			wrapped.emplace_back(*part, ChannelColor(line.ch));
 	}
-	int ly = y + 22 + (lines - static_cast<int>(wrapped.size())) * 12;
+	int ly = top + 22 + (lines - static_cast<int>(wrapped.size())) * 12;
 	for (auto it = wrapped.rbegin(); it != wrapped.rend(); ++it) {
 		Line(out, it->first, { x + 5, ly }, w - 10, it->second);
 		ly += 12;
 	}
-	const int vy = y + 22 + lines * 12 + 2;
+	const int vy = top + 22 + lines * 12 + 2;
 	DrawHorizontalLine(out, { x + 4, vy }, w - 8, GoldDark);
 	Line(out, VoiceLine(), { x + 5, vy + 3 }, w - 10, UiFlags::ColorWhitegold);
 	if (quick) {
@@ -1392,7 +1417,10 @@ Rectangle QuickSelectorRect();
 void DrawQuickList(const Surface &out)
 {
 	if (!talkflag || !U.quickOpen) return;
-	const int w = 230;
+	// Assez large pour la plus longue ligne entiere (11/12, capture 187 : « Je peux rejoindre votre g.. » etait coupe).
+	int widest = GetLineWidth(T("quick_list"), GameFont12, 1);
+	for (int i = 0; i < QuickCount; i++) widest = std::max(widest, GetLineWidth(T("q" + std::to_string(i)), GameFont12, 1) + 14);
+	const int w = std::clamp(widest + 16, 230, out.w() - (6 + 300 + 4) - 4);
 	const int h = 4 + 14 + QuickVisible * 12 + 6;
 	const int x = std::clamp(QuickSelectorRect().position.x, 6 + 300 + 4, out.w() - w - 4);
 	const int y = GetMainPanel().position.y - 4 - h;
@@ -1424,13 +1452,27 @@ Rectangle ChatBubbleRect()
 
 std::string CurrentChannel();
 
+// Destinataire du canal PRIVE : le dernier joueur qui t'a chuchote, ou celui choisi par CHUCHOTER dans le menu des
+// proches, le plus recent des deux (U.privateTo suit l'un et l'autre) ; vide s'il n'y en a pas.
+const std::string &PrivateTarget()
+{
+	return U.privateTo.empty() ? U.lastWhisperFrom : U.privateTo;
+}
+
+std::string PrivateTargetName()
+{
+	const std::string &name = U.privateTo.empty() ? U.lastWhisperName : U.privateName;
+	return name.empty() ? NameOf(PrivateTarget()) : name;
+}
+
 // Libelle du selecteur : le canal ; en prive, le destinataire (« A ELORA »), seul endroit ou il se lit en saisie.
 std::string SelectorLabel()
 {
-	static constexpr const char *Keys[] = { "tab_zone", "tab_party", "tab_private" };
-	const std::string ch = CurrentChannel();
-	if (ch == "private" && !U.privateTo.empty()) return Upper(Tf("talk_to", U.privateName));
-	return T(Keys[ch == "party" ? 1 : ch == "private" ? 2 : 0]);
+	// 11/12 (decision du user) : quatre valeurs, TOUS, ZONE, GROUPE, PRIVE ; c'est aussi le filtre du cadre des messages.
+	// TOUS affiche tout et envoie dans la zone (comme WoW) ; en prive, le destinataire (« A ELORA ») s'il est connu.
+	static constexpr const char *Keys[] = { "tab_all", "tab_zone", "tab_party", "tab_private" };
+	if (U.tab == Tab::Private && !PrivateTarget().empty()) return Upper(Tf("talk_to", PrivateTargetName()));
+	return T(Keys[static_cast<int>(U.tab)]);
 }
 
 // Saisie dans la zone de description (maquette, ecran 01) : selecteur de canal en haut, champ, aide en bas.
@@ -1755,15 +1797,15 @@ std::string CurrentChannel()
 void SendToCurrent(const std::string &text)
 {
 	const std::string ch = CurrentChannel();
-	if (ch == "private" && U.privateTo.empty()) {
-		AddSystemLine(T("talk_noone"));
+	if (ch == "private" && PrivateTarget().empty()) {
+		AddSystemLine(T("private_noone"));
 		return;
 	}
 	if (ch == "party" && !U.party.present) {
 		AddSystemLine(T("not_in_party"));
 		return;
 	}
-	SendSay(ch, text, ch == "private" ? U.privateTo : std::string());
+	SendSay(ch, text, ch == "private" ? PrivateTarget() : std::string());
 }
 
 void CycleTab(int step)
@@ -2686,8 +2728,8 @@ bool RetroHavenUiPanelClick(Point mouse)
 		return true;
 	}
 	if (talkflag && ChannelSelectorRect().contains(mouse)) {
-		// Le selecteur passe ZONE, GROUPE, PRIVE (le canal d'envoi suit l'onglet ; TOUS envoie en ZONE).
-		U.tab = U.tab == Tab::Party ? Tab::Private : U.tab == Tab::Private ? Tab::Zone : Tab::Party;
+		// Le selecteur passe TOUS, ZONE, GROUPE, PRIVE (filtre du cadre et canal d'envoi ; TOUS envoie en ZONE), comme L/R.
+		CycleTab(1);
 		return true;
 	}
 	if (talkflag && QuickSelectorRect().contains(mouse)) {
