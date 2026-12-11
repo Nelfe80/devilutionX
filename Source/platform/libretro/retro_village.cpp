@@ -3,6 +3,7 @@
 
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_quetes.h"
 #include "platform/libretro/retro_village_core.h"
 #include "platform/libretro/retro_ville_jour.h"
 
@@ -554,6 +555,8 @@ TremainState Tremain;
 
 void ReadTremain()
 {
+	// HAV-TRE-02 (L1) : Lazarus tue dans la partie du havre (state.out.json de la session) compte tout de suite.
+	if (Tremain.read && !Tremain.lazarusDead && RetroHavenStateValue("lazarus") == "tue") Tremain.lazarusDead = true;
 	if (Tremain.read) return;
 	Tremain.read = true;
 	Tremain.dead = RetroHavenIniValue("tremain") == "mort";
@@ -1064,7 +1067,10 @@ std::vector<RetroFolkQuestLine> RetroFolkQuestLines()
 std::vector<RetroFolkQuestLine> RetroFolkQuestLinesOf(const std::string &id)
 {
 	std::vector<RetroFolkQuestLine> lines;
-	if (id != "tremain") return lines;
+	if (id != "tremain") {
+		RetroQuetesAppendTopics(id, lines); // NelfePlay : quetes du havre (L1), tout habitant
+		return lines;
+	}
 	ReadTremain();
 	if (Tremain.dead) return lines;
 	// Lazarus (lines 1, 2, then 4 and 3 once he is dead), from the caves on; given, the topic stays in grey (10/12).
@@ -1083,11 +1089,16 @@ std::vector<RetroFolkQuestLine> RetroFolkQuestLinesOf(const std::string &id)
 		else if (Tremain.carriesShadowfang || RetroHavenCarriesShadowfang()) state = HavenQuestState::ToReturn;
 		lines.push_back({ std::string(_("Fleshdoom")), 2, HavenQuestKind::Story, state, "tre03" });
 	}
+	RetroQuetesAppendTopics(id, lines); // NelfePlay : quetes du havre (L1), livraison a Tremain
 	return lines;
 }
 
 void RetroFolkQuest(int action)
 {
+	if (action >= RetroQuetesActionBase) { // NelfePlay : quetes du havre (L1)
+		if (TalkingFolk != nullptr) RetroQuetesTopicChosen(TalkingFolk->id, action);
+		return;
+	}
 	ReadTremain();
 	if (Tremain.dead) return;
 	if (action == 1 && Tremain.lightforgeGiven) return; // a grey topic: nothing more to say

@@ -351,6 +351,8 @@ if(DEVILUTIONX_LIBRETRO)
     Source/platform/libretro/retro_havre_ui.cpp
     Source/platform/libretro/retro_expedition.cpp
     Source/platform/libretro/retro_keytext.cpp
+    Source/platform/libretro/retro_quetes.cpp
+    Source/platform/libretro/retro_quetes_l1.cpp
     Source/platform/libretro/retro_haven.cpp)
   target_link_libraries(${BIN_TARGET} PRIVATE ZLIB::ZLIB)
   set_target_properties(${BIN_TARGET} PROPERTIES PREFIX ""

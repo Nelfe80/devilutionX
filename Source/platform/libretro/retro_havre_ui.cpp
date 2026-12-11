@@ -7,6 +7,7 @@
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_expedition.h"
 #include "platform/libretro/retro_json.hpp"
+#include "platform/libretro/retro_quetes.h"
 #include "platform/libretro/retro_party_codec.h"
 
 #include <algorithm>
@@ -2026,6 +2027,7 @@ struct JournalEntry {
 	int native = -1; // quete du jeu (indice de Quests)
 	bool haven = false;    // quete du havre : pentacles de son genre (chaines d'histoire : or)
 	bool toReturn = false; // a rendre : pleine clarte
+	HavenQuestKind kind = HavenQuestKind::Story; // couleur des pentacles (quetes simples du lot L1 : bleu)
 };
 
 std::vector<JournalEntry> JournalEntries()
@@ -2068,6 +2070,14 @@ std::vector<JournalEntry> JournalEntries()
 			e.objective = T("q_gillian_done");
 			e.done = true;
 		}
+		entries.push_back(e);
+	}
+	// Quetes simples du havre (lot L1, retro_quetes.cpp) : prises, a rendre, rendues.
+	for (const RetroQuetesJournalLine &line : RetroQuetesJournal()) {
+		JournalEntry e { line.title, line.objective, line.done };
+		e.haven = true;
+		e.toReturn = line.toReturn;
+		e.kind = line.kind;
 		entries.push_back(e);
 	}
 	// Les quetes du jeu restent dans le journal, comme sans le havre.
@@ -3151,7 +3161,7 @@ bool RetroHavenUiDrawQuestLog(const Surface &out)
 		const int x = X + std::max((Width - width) / 2, 0);
 		const bool marked = i == JournalSelected;
 		// Pentacles d'une quete du havre a la couleur de son genre (chaines d'histoire : or ; a rendre : pleine clarte).
-		const uint8_t *trn = entries[i].haven ? RetroHavenUiPentTrn(HavenQuestKind::Story, entries[i].toReturn ? HavenQuestState::ToReturn : HavenQuestState::Taken) : nullptr;
+		const uint8_t *trn = entries[i].haven ? RetroHavenUiPentTrn(entries[i].kind, entries[i].toReturn ? HavenQuestState::ToReturn : HavenQuestState::Taken) : nullptr;
 		const auto pent = [&](Point at) {
 			if (trn != nullptr) ClxDrawTRN(out, at, (*pSPentSpn2Cels)[PentSpn2Spin()], trn);
 			else ClxDraw(out, at, (*pSPentSpn2Cels)[PentSpn2Spin()]);

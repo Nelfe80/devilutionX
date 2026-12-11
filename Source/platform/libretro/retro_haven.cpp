@@ -2,6 +2,7 @@
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_expedition.h"
+#include "platform/libretro/retro_quetes.h"
 #include "platform/libretro/retro_checkpoint_store.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_party.h"
@@ -1752,6 +1753,7 @@ bool RetroHavenInDungeon()
 void RetroHavenUpdate()
 {
 	if (!H.active || !gbRunGame || MyPlayer == nullptr) return;
+	RetroQuetesUpdate(); // NelfePlay : quetes du havre (L1)
 	// Expedition sans relance (10/12) : dans le donjon de la partie du havre, le heros reste celui du havre (hero.out, me.json
 	// au lieu "expedition") ; il se releve a la taverne apres une chute.
 	if (*CurrentPlace() == '\0') {
@@ -3003,13 +3005,18 @@ std::string RetroHavenFolkHoverId()
 std::vector<RetroFolkQuestLine> RetroHavenTopicsOf(const std::string &id)
 {
 	if (!H.active) return {};
-	if (id == "gillian") return { GillianTopic() };
+	if (id == "gillian") {
+		std::vector<RetroFolkQuestLine> lines { GillianTopic() };
+		RetroQuetesAppendTopics(id, lines); // NelfePlay : quetes du havre (L1)
+		return lines;
+	}
 	return RetroFolkQuestLinesOf(id);
 }
 
 void RetroHavenTopicChosen(const std::string &id, int action)
 {
 	if (!H.active || MyPlayer == nullptr) return;
+	if (RetroQuetesTopicChosen(id, action)) return; // NelfePlay : quetes du havre (L1), actions >= RetroQuetesActionBase
 	if (id != "gillian") {
 		RetroFolkQuest(action);
 		return;
