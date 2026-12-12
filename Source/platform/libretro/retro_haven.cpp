@@ -3392,6 +3392,21 @@ bool FacesFolk(Point hero, Point tile)
 	return MyPlayer != nullptr && hero + MyPlayer->_pdir == tile;
 }
 
+// Assis (integration 1249f) : le heros regarde la table ou le comptoir ; il parle a l'habitant qu'il a en face (voisin, ou
+// une case plus loin, de l'autre cote du comptoir), sinon le bouton d'action le leve (avant, Gillian venue servir a cote
+// prenait le bouton et le heros ne se levait plus).
+bool FacesFolkSeated(Point hero, Point tile)
+{
+	return MyPlayer != nullptr && (hero + MyPlayer->_pdir == tile || hero + MyPlayer->_pdir + MyPlayer->_pdir == tile);
+}
+
+const FolkSpot *FacedFolkSeated(const std::vector<FolkSpot> &folk, Point hero)
+{
+	for (const FolkSpot &f : folk)
+		if (VillageCanTalk(hero, f.tile) && FacesFolkSeated(hero, f.tile)) return &f;
+	return nullptr;
+}
+
 bool ObjectAtHand(Point hero)
 {
 	return ObjectUnderCursor != nullptr && ObjectUnderCursor->_oSelFlag != 0 && TileDistance(hero, ObjectUnderCursor->position) <= 1;
@@ -3407,7 +3422,7 @@ void RetroHavenHoverFolkGamepad()
 	// The person the action button speaks to: one the hero may talk to from
 	// where he stands, else (no free seat at hand, not seated) the nearest within
 	// 6 tiles, to whom he will walk like to a townsperson.
-	const FolkSpot *best = TalkableFolk(folk, hero);
+	const FolkSpot *best = H.seated ? FacedFolkSeated(folk, hero) : TalkableFolk(folk, hero);
 	// Un objet voisin ou une place libre a portee garde la visee, sauf si le heros regarde l'habitant (12/12).
 	// Regle unique (1249f) : de meme un objet voisin (le coffre) ne laisse pas viser un habitant plus loin.
 	if (best != nullptr && !FacesFolk(hero, best->tile) && (ObjectAtHand(hero) || (!H.seated && SeatAtHand(*room, hero)))) return;
@@ -3633,9 +3648,10 @@ bool RetroHavenInteriorAction()
 	const Point hero = MyPlayer->position.tile;
 	if (H.seated) {
 		// From a seat, the action speaks to a nearby ghost, then to the tavern
-		// folk across the table or the counter, or stands up.
+		// folk the hero faces (beside him or across the counter), or stands up.
 		if (RetroHavenInteract(99)) return true;
-		if (const FolkSpot *f = TalkableFolk(FolkHere(), hero); f != nullptr) {
+		const std::vector<FolkSpot> folk = FolkHere();
+		if (const FolkSpot *f = FacedFolkSeated(folk, hero); f != nullptr) {
 			const FolkSpot chosen = *f;
 			return TalkToFolk(chosen.id, chosen.tile);
 		}

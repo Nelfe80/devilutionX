@@ -638,6 +638,9 @@ toutes facultatives (une disposition sans elles garde les règles d'avant) :
   (`RetroHavenClickFolk`). Clic sur une place : `RetroHavenClickSeat` (tout
   intérieur) ; objet à portée : `ObjectAtHand` ; un refus de table (pleine,
   amis seulement, virtuel) vient après la place libre.
+  Assis, A parle à l'habitant qu'il a EN FACE (voisin, ou de l'autre côté du
+  comptoir : `FacesFolkSeated`), sinon il lève le héros (avant, Gillian venue
+  servir à côté prenait le bouton et le héros ne se levait plus).
 - Table des amis : vide = libre pour tous ; ensuite réservée aux amis d'au
   moins un convive (`friend` de `ghosts.json`) ; pleine = un ami la rejoint en
   virtuel (`me.json` `virtual`, quittée à plus de 3 cases de la table) ; un
