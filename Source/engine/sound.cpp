@@ -16,6 +16,9 @@
 
 #include "engine/assets.hpp"
 #include "init.h"
+#ifdef DEVILUTIONX_LIBRETRO
+#include "platform/libretro/retro_musique.h"
+#endif
 #include "options.h"
 #include "utils/log.hpp"
 #include "utils/math.h"
@@ -271,6 +274,9 @@ void music_start(_music_id nTrack)
 	music_stop();
 	if (!gbMusicOn)
 		return;
+#ifdef DEVILUTIONX_LIBRETRO
+	if (RetroMusiqueReplacesNative()) return; // NelfePlay haven: the music of its places (retro_musique.cpp)
+#endif
 	if (HaveSpawn())
 		trackPath = SpawnMusicTracks[nTrack];
 	else

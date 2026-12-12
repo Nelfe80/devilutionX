@@ -42,6 +42,7 @@
 #include "platform/libretro/retro_evenements_core.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_musique.h"
 #include "platform/libretro/retro_village.h"
 
 namespace devilution {
@@ -618,6 +619,7 @@ void Begin(const Occurrence &occ, uint32_t now)
 	E.cowsAtStart = CowsAlive();
 	Log(fmt::format("{} ({}) opens, occurrence {}, tier {}, {} cows, {} real s left.", occ.def->code, occ.def->id, occ.key, E.tier,
 	    E.cowsAtStart, std::max<int64_t>(0, (occ.endGameMs - gameMs) / VillageClockScale() / 1000)));
+	RetroMusiqueEvenement(occ.def->priority >= 4 ? 2 : 1); // the music of the haven: Caves, Hell for a great one
 	if (E.inTown) Announce(now);
 }
 
@@ -646,6 +648,7 @@ int64_t NextSixOClock(int64_t gameMs)
 
 void Finish(Result result)
 {
+	RetroMusiqueEvenement(0); // back to the music of the place
 	E.result = result;
 	E.phase = Phase::Fading;
 	E.fadeTick = SDL_GetTicks();
@@ -699,6 +702,7 @@ void Finish(Result result)
 
 void Close()
 {
+	RetroMusiqueEvenement(0);
 	for (EventMonster &m : E.monsters) RemoveMonster(m);
 	PurgeInvalid();
 	if (TownLoaded()) {
