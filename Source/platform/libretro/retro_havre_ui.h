@@ -48,6 +48,8 @@ std::string RetroHavenUiGillianLow(int requiredLevel);
 // Barre de saisie dans la zone de description (maquette « discussion integree », 10/12) : selecteur de canal, cadre
 // du champ, aide ; dessinee AVANT le texte tape, dont elle donne la place (text, textWidth, textHeight). true : havre.
 bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &textHeight);
+// Apres le texte tape (12/12) : la liste des messages rapides ou des canaux deroulee dans le panneau, sur le champ.
+void RetroHavenUiDrawTalkOver(const Surface &out);
 // Bouton bulle « afficher / masquer » de la discussion, dans le panneau natif (apres lui) ; clic de la souris.
 void RetroHavenUiDrawPanel(const Surface &out);
 bool RetroHavenUiChatOpen(); // discussion depliee ou saisie ouverte : les messages natifs flottants se taisent

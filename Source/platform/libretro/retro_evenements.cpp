@@ -74,6 +74,7 @@ const Text Texts[] = {
 	{ "evt02_garda", "The cows! Someone save the cows!", "Les vaches ! Qu'on sauve les vaches !", "¡Las vacas! ¡Que alguien salve las vacas!" },
 	{ "evt02_ogden", "Something dug out of the old tomb. Again.", "Quelque chose est encore sorti du vieux tombeau.", "Algo ha salido otra vez de la vieja tumba." },
 	{ "evt02_cows", "Cows: {}/{}", "Vaches : {}/{}", "Vacas: {}/{}" },
+	{ "evt02_cows_line", "Cows {}/{}", "Vaches {}/{}", "Vacas {}/{}" },
 	{ "evt02_cow_lost", "A cow is lost!", "Une vache est perdue !", "¡Se ha perdido una vaca!" },
 	{ "evt02_win", "The demon is slain. The cows are safe!", "Le démon est abattu. Les vaches sont sauvées !", "El demonio ha caído. ¡Las vacas están a salvo!" },
 	{ "evt02_win_time", "The demon crawls back into its tomb. The cows are safe.", "Le démon regagne son tombeau. Les vaches sont sauvées.", "El demonio vuelve a su tumba. Las vacas están a salvo." },
@@ -899,11 +900,6 @@ std::optional<Occurrence> Current(int64_t gameMs)
 	return evenements::OccurrenceAt(gameMs);
 }
 
-void DrawLine(const Surface &out, const std::string &text, int x, int y, int w, UiFlags flags)
-{
-	DrawString(out, text, Rectangle { { x, y }, Size { w, 12 } }, { .flags = flags | UiFlags::AlignCenter, .spacing = 1 });
-}
-
 } // namespace
 
 void RetroEventsUpdate(const char *place)
@@ -1107,11 +1103,14 @@ bool RetroEventsDrawMonster(const Surface &out, Point position, const Monster &m
 		ClxDrawTRN(out, position, sprite, LightTables[std::min<int>(m->fade, static_cast<int>(LightTables.size()) - 1)].data());
 		return true;
 	}
+	// A unique (the demon of evt02): its own colours, THEN the light of the hour like the other monsters, the heroes and
+	// the townspeople (12/12, user on the 1249f package: by day the demon kept its dungeon colours, darker and redder
+	// than the servants around it).
 	if (monster.isUnique() && monster.uniqueMonsterTRN != nullptr) {
-		ClxDrawTRN(out, position, sprite, monster.uniqueMonsterTRN.get());
+		ClxDrawTRN(out, position, sprite, VillageDayTrnOver(monster.uniqueMonsterTRN.get()));
 		return true;
 	}
-	if (const uint8_t *day = VillageDayTrn(); day != nullptr) {
+	if (const uint8_t *day = VillageDayMonsterTrn(); day != nullptr) {
 		ClxDrawTRN(out, position, sprite, day);
 		return true;
 	}
@@ -1126,31 +1125,20 @@ std::string RetroEventsMonsterName(int monsterId)
 	return T("evt02_demon");
 }
 
-void RetroEventsDraw(const Surface &out)
+// The line of the event (12/12, user on the 1249f package: the frame at the top hid the top of the screen): its parts,
+// drawn on ONE line above the panel by the haven UI (retro_havre_ui.cpp, DrawEventBanner) : title in the colour of its
+// kind (orange: an event), cows, time left, presence while the right to the reward is not earned.
+std::vector<RetroEventBannerPart> RetroEventsBanner()
 {
-	if (!E.occ || E.phase != Phase::Active || !E.inTown || MyPlayer == nullptr) return;
-	const int w = 230;
-	const int x = (out.w() - w) / 2;
-	const int y = 50;
-	const int rows = E.presenceMs < PresenceMs && !E.struck ? 4 : 3;
-	DrawHalfTransparentRectTo(out, x, y, w, 8 + rows * 13);
-	DrawLine(out, T("evt02_title"), x, y + 4, w, UiFlags::ColorOrange);
-	// The cows: one mark a life point (3 a cow), grey when lost.
-	const std::string cows = fmt::format(fmt::runtime(T("evt02_cows")), CowsAlive(), E.cowsAtStart);
-	DrawLine(out, cows, x, y + 17, w / 2, UiFlags::ColorWhite);
-	int bx = x + w / 2 + 6;
-	for (const Cow &cow : E.cows) {
-		for (int p = 0; p < CowHitPoints; ++p) {
-			const uint8_t color = cow.hp > p ? PAL16_ORANGE + 6 : PAL16_BEIGE + 12;
-			FillRect(out, bx, y + 20, 8, 6, color);
-			bx += 10;
-		}
-		bx += 6;
-	}
+	std::vector<RetroEventBannerPart> parts;
+	if (!E.occ || E.phase != Phase::Active || !E.inTown || MyPlayer == nullptr) return parts;
+	parts.push_back({ T("evt02_title"), UiFlags::ColorOrange });
+	parts.push_back({ fmt::format(fmt::runtime(T("evt02_cows_line")), CowsAlive(), E.cowsAtStart), UiFlags::ColorWhite });
 	const int64_t leftS = std::max<int64_t>(0, (E.occ->endGameMs - VillageGameMs()) / VillageClockScale() / 1000);
-	DrawLine(out, fmt::format(fmt::runtime(T("evt_time")), leftS / 60, leftS % 60), x, y + 30, w, UiFlags::ColorWhite);
-	if (rows == 4)
-		DrawLine(out, fmt::format(fmt::runtime(T("evt_presence")), E.presenceMs / 1000), x, y + 43, w, UiFlags::ColorWhitegold);
+	parts.push_back({ fmt::format("{}:{:02}", leftS / 60, leftS % 60), UiFlags::ColorWhite });
+	if (E.presenceMs < PresenceMs && !E.struck)
+		parts.push_back({ fmt::format(fmt::runtime(T("evt_presence")), E.presenceMs / 1000), UiFlags::ColorWhitegold });
+	return parts;
 }
 
 } // namespace devilution

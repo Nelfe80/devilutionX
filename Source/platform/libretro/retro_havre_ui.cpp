@@ -6,6 +6,7 @@
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_anim_sociales.h"
+#include "platform/libretro/retro_evenements.h"
 #include "platform/libretro/retro_expedition.h"
 #include "platform/libretro/retro_json.hpp"
 #include "platform/libretro/retro_quetes.h"
@@ -174,6 +175,9 @@ constexpr Text Texts[] = {
 	{ "talk_hint_panel", "ENTER: SEND  ESC: FOLD", "ENTRÉE : ENVOYER  ÉCHAP : REPLIER", "INTRO: ENVIAR  ESC: PLEGAR" },
 	{ "quick_selector", "MESSAGES", "MESSAGES", "MENSAJES" },
 	{ "quick_list", "QUICK MESSAGES", "MESSAGES RAPIDES", "MENSAJES RÁPIDOS" },
+	// (12/12) Listes deroulees dans le panneau, a la place du champ : leur aide.
+	{ "talk_hint_quick", "ENTER: SEND  ESC: BACK", "ENTRÉE : ENVOYER  ÉCHAP : RETOUR", "INTRO: ENVIAR  ESC: VOLVER" },
+	{ "talk_hint_channel", "ENTER: CHOOSE  ESC: BACK", "ENTRÉE : CHOISIR  ÉCHAP : RETOUR", "INTRO: ELEGIR  ESC: VOLVER" },
 	// Tremain avant la profondeur de ses quetes (11/12, decision du user : comme Gillian) ; voix a venir
 	// nelfeplay\voices\tremain_attente_9.wav et tremain_attente_11.wav (retro_village.cpp, TremainWait).
 	{ "tremain_wait_caves", "Go deeper first, down to the caves. Then come back to me.",
@@ -591,6 +595,10 @@ struct UiState {
 	// Liste des messages rapides ouverte pendant la saisie (selecteur MESSAGES, fleche haut champ vide, manette).
 	bool quickOpen = false;
 	std::vector<std::pair<Rectangle, int>> quickRects; // lignes visibles de la liste (clic de la souris)
+	// Liste des canaux du selecteur (12/12) : deroulee dans le panneau a la place du champ, comme les messages rapides.
+	bool channelOpen = false;
+	int channelRow = 0;
+	std::vector<std::pair<Rectangle, int>> channelRects;
 	std::vector<std::pair<Rectangle, int>> dialogRects; // lignes du dialogue a choix et CONFIRMER (clic de la souris)
 	std::function<void()> dialogBack;                   // le menu d'ou le dialogue s'est ouvert (B y revient)
 	uint32_t bubbleDownUntil = 0;                      // bouton bulle enfonce un instant apres le clic
@@ -1122,11 +1130,67 @@ void QuickGesture(int row)
 constexpr uint8_t GoldDark = PAL16_YELLOW + 10;
 constexpr uint8_t GoldLight = PAL16_YELLOW + 3;
 
+// Voile des cadres du havre (12/12, user sur la capture 215 du 1249f : un habitant derriere un fond noir « bizarre »,
+// « l'effet de transparence n'est pas optimal ») : la table de demi-transparence du jeu, de jour, rend la MOITIE DE LA
+// COULEUR DE NUIT de chaque indice (retro_ville_jour.cpp, choisie pour les tuiles) ; un habitant de jour est dessine par
+// la table des personnages vers des indices 1-127 eclaires dont la couleur de nuit n'a rien a voir avec la sienne : sous
+// le voile, il changeait de teinte. Ici chaque couleur AFFICHEE (logical_palette) s'assombrit vers la plus proche de sa
+// fraction (0,5 un voile, 0,3 un cadre) parmi les couleurs affichees ; les tables suivent la palette (jour, nuit, autre
+// niveau) et se refont quand elle change.
+struct VeilTables {
+	std::array<SDL_Color, 256> palette {};
+	std::array<std::array<uint8_t, 256>, 2> lut {};
+	bool ready = false;
+};
+VeilTables Veil;
+
+const std::array<uint8_t, 256> &VeilLut(int level)
+{
+	bool same = Veil.ready;
+	for (int i = 0; i < 256 && same; i++)
+		same = Veil.palette[i].r == logical_palette[i].r && Veil.palette[i].g == logical_palette[i].g && Veil.palette[i].b == logical_palette[i].b;
+	if (!same) {
+		for (int i = 0; i < 256; i++) Veil.palette[i] = logical_palette[i];
+		static constexpr float Fraction[2] = { 0.5F, 0.3F };
+		for (int k = 0; k < 2; k++) {
+			for (int i = 0; i < 256; i++) {
+				const SDL_Color &c = Veil.palette[i];
+				const float tr = c.r * Fraction[k], tg = c.g * Fraction[k], tb = c.b * Fraction[k];
+				float best = 1e30F;
+				uint8_t pick = 0;
+				for (int j = 0; j < 256; j++) {
+					const SDL_Color &d = Veil.palette[j];
+					const float dr = d.r - tr, dg = d.g - tg, db = d.b - tb;
+					const float e = 3.0F * dr * dr + 4.0F * dg * dg + 2.0F * db * db;
+					if (e < best) {
+						best = e;
+						pick = static_cast<uint8_t>(j);
+					}
+				}
+				Veil.lut[k][i] = pick;
+			}
+		}
+		Veil.ready = true;
+	}
+	return Veil.lut[std::clamp(level, 0, 1)];
+}
+
+// level 0 : voile leger (moitie), 1 : fond d'un cadre (30 %).
+void HavenVeil(const Surface &out, int x, int y, int w, int h, int level)
+{
+	const int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(out.w(), x + w), y1 = std::min(out.h(), y + h);
+	if (x1 <= x0 || y1 <= y0) return;
+	const std::array<uint8_t, 256> &lut = VeilLut(level);
+	for (int py = y0; py < y1; py++) {
+		uint8_t *pix = out.at(x0, py);
+		for (int px = x0; px < x1; px++, pix++) *pix = lut[*pix];
+	}
+}
+
 void Frame(const Surface &out, Rectangle rect, bool focused)
 {
 	if (rect.position.x < 0 || rect.position.y < 0 || rect.position.x + rect.size.width > out.w() || rect.position.y + rect.size.height > out.h()) return;
-	DrawHalfTransparentRectTo(out, rect.position.x, rect.position.y, rect.size.width, rect.size.height);
-	DrawHalfTransparentRectTo(out, rect.position.x, rect.position.y, rect.size.width, rect.size.height);
+	HavenVeil(out, rect.position.x, rect.position.y, rect.size.width, rect.size.height, 1);
 	const uint8_t color = focused ? GoldLight : GoldDark;
 	const int x = rect.position.x, y = rect.position.y, w = rect.size.width, h = rect.size.height;
 	DrawHorizontalLine(out, { x, y }, w, color);
@@ -1500,17 +1564,6 @@ bool TabShows(Tab tab, const ChatLine &line)
 	return true;
 }
 
-std::string VoiceLine()
-{
-	// Le libelle que l'API fournit d'abord (haven.chat.voice.*), s'il est connu ; sinon celui du canal et du micro.
-	if (!U.voiceLabelKey.empty()) {
-		const std::string label = U.voiceLabelKey.ends_with(".off") ? T("voice_off") : KeyText(U.voiceLabelKey);
-		if (label != U.voiceLabelKey) return label;
-	}
-	if (U.voiceChannel.empty() || U.voiceChannel == "off") return T("voice_off");
-	return Tf("voice_line", T(U.voiceChannel == "party" ? "voice_party" : "voice_zone"), T(U.voiceMic == "on" ? "mic_on" : "mic_off"));
-}
-
 // Le bouton « Niveau superieur » du jeu (DrawLevelUpIcon : texte a 62 pixels au-dessus du panneau, a gauche) : meme
 // test que IsLevelUpButtonVisible de control.cpp (interne a ce fichier).
 bool LevelUpShown()
@@ -1525,13 +1578,74 @@ bool LevelUpShown()
 void ChatFrame(const Surface &out, Rectangle rect, bool focused)
 {
 	if (rect.position.x < 0 || rect.position.y < 0 || rect.position.x + rect.size.width > out.w() || rect.position.y + rect.size.height > out.h()) return;
-	DrawHalfTransparentRectTo(out, rect.position.x, rect.position.y, rect.size.width, rect.size.height);
+	HavenVeil(out, rect.position.x, rect.position.y, rect.size.width, rect.size.height, 0);
 	const uint8_t color = focused ? GoldLight : GoldDark;
 	const int x = rect.position.x, y = rect.position.y, w = rect.size.width, h = rect.size.height;
 	DrawHorizontalLine(out, { x + 1, y }, w - 2, color);
 	DrawHorizontalLine(out, { x + 1, y + h - 1 }, w - 2, color);
 	DrawVerticalLine(out, { x, y + 1 }, h - 2, color);
 	DrawVerticalLine(out, { x + w - 1, y + 1 }, h - 2, color);
+}
+
+// La ligne de l'evenement du village (12/12, user sur le 1249f : « l'interface du clocher avec le timer et les objectifs
+// etait beaucoup trop grosse, cela masquait tout le haut de l'ecran ; en bas, au-dessus de l'interface, sur une seule
+// ligne ») : les parties de RetroEventsBanner (titre a la couleur de son genre, vaches, temps, presence) separees par
+// « · », en petite police avec contour noir comme les messages, sur un leger voile, centree juste au-dessus du panneau
+// (au-dessus de la liste des messages rapides quand elle est ouverte), titre raccourci avec « .. » si la ligne ne tient
+// pas. Les messages de la discussion et la ligne du vote montent au-dessus d'elle : aucun chevauchement (les listes de
+// la saisie se deroulent dans le panneau depuis le 1249g).
+std::vector<RetroEventBannerPart> Banner; // parties de l'image en cours (vide : pas d'evenement)
+int BannerTop = 0;                        // haut du texte de la ligne dans la vue
+
+void LayEventBanner()
+{
+	Banner = RetroEventsBanner();
+	// Au-dessus du haut des orbes (13 px au-dessus du panneau, DrawFlaskUpper de control.cpp) : au 1er essai la ligne
+	// etait dessous et l'orbe bleue cachait les chiffres de la presence (banc 1249g).
+	BannerTop = GetMainPanel().position.y - 13 - 3 - 12;
+}
+
+void DrawEventBanner(const Surface &out, bool leftBusy, bool rightBusy)
+{
+	if (Banner.empty()) return;
+	// Un panneau natif ouvert d'un cote (personnage, quetes / inventaire, sorts) : la ligne se centre sur l'autre moitie.
+	const int half = out.w() / 2;
+	const int regionX = leftBusy && !rightBusy ? half : 0;
+	const int regionW = leftBusy != rightBusy ? out.w() - half : out.w();
+	const std::string sep = Small(" \xC2\xB7 ");
+	const int sepW = GetLineWidth(sep, GameFont12, 1);
+	std::vector<std::string> texts;
+	std::vector<int> widths;
+	int total = 0;
+	for (const RetroEventBannerPart &part : Banner) {
+		texts.push_back(Small(part.text));
+		widths.push_back(GetLineWidth(texts.back(), GameFont12, 1));
+		total += widths.back();
+	}
+	total += sepW * static_cast<int>(texts.size() - 1);
+	const int avail = regionW - 24;
+	if (total > avail) { // le titre d'abord, puis chaque partie a la place qui reste
+		const int others = total - widths[0];
+		texts[0] = Fit(texts[0], std::max(24, avail - others));
+		total -= widths[0];
+		widths[0] = GetLineWidth(texts[0], GameFont12, 1);
+		total += widths[0];
+	}
+	const int y = BannerTop;
+	if (y < 0 || y + 13 > out.h()) return;
+	int cx = regionX + std::max(0, (regionW - std::min(total, avail)) / 2);
+	const int veilX = std::max(0, cx - 6), veilW = std::min(out.w() - veilX, std::min(total, avail) + 12);
+	HavenVeil(out, veilX, y, veilW, 13, 0);
+	const int right = regionX + regionW - 12;
+	for (size_t i = 0; i < texts.size() && cx < right; i++) {
+		if (i > 0) {
+			DrawString(out, sep, Rectangle { { cx, y }, Size { sepW + 2, 12 } }, { .flags = UiFlags::ColorGold | UiFlags::Outlined, .spacing = 1 });
+			cx += sepW;
+		}
+		const std::string text = cx + widths[i] > right ? Fit(texts[i], right - cx) : texts[i];
+		DrawString(out, text, Rectangle { { cx, y }, Size { right - cx + 2, 12 } }, { .flags = Banner[i].color | UiFlags::Outlined, .spacing = 1 });
+		cx += GetLineWidth(text, GameFont12, 1);
+	}
 }
 
 // Messages en bas a gauche (cible 204 du user, 11/12) : AUCUN cadre ni fond, le texte pose sur le jeu avec un contour
@@ -1586,7 +1700,8 @@ void DrawChat(const Surface &out)
 			rows.push_back({ k == 0 ? label : std::string(), parts[k], LabelColor(line.ch), bodyColor, labelW });
 	}
 	// Au-dessus du panneau ; au-dessus du bouton « Niveau superieur » du jeu tant qu'il est la (capture 187 du user).
-	const int bottom = GetMainPanel().position.y - (LevelUpShown() ? 64 : 8);
+	int bottom = GetMainPanel().position.y - (LevelUpShown() ? 64 : 8);
+	if (!Banner.empty()) bottom = std::min(bottom, BannerTop - 3); // au-dessus de la ligne de l'evenement (12/12)
 	int ly = bottom - static_cast<int>(rows.size()) * SmallPitch;
 	const int messagesTop = ly;
 	for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
@@ -1617,34 +1732,6 @@ void DrawChat(const Surface &out)
 }
 
 Rectangle QuickSelectorRect();
-
-// La liste des messages rapides ouverte par le selecteur MESSAGES (ou la fleche haut, ou la manette) : un cadre a elle,
-// pose sur le haut du panneau, a droite de la discussion ; 6 lignes visibles qui defilent, titre MESSAGES RAPIDES.
-void DrawQuickList(const Surface &out)
-{
-	if (!talkflag || !U.quickOpen) return;
-	// Assez large pour la plus longue ligne entiere (11/12, capture 187 : « Je peux rejoindre votre g.. » etait coupe).
-	int widest = GetLineWidth(T("quick_list"), GameFont12, 1);
-	for (int i = 0; i < QuickCount; i++) widest = std::max(widest, GetLineWidth(T("q" + std::to_string(i)), GameFont12, 1) + 14);
-	const int w = std::clamp(widest + 16, 230, out.w() - (6 + 300 + 4) - 4);
-	const int h = 4 + 14 + QuickVisible * 12 + 6;
-	const int x = std::clamp(QuickSelectorRect().position.x, 6 + 300 + 4, out.w() - w - 4);
-	const int y = GetMainPanel().position.y - 4 - h;
-	Frame(out, Rectangle { { x, y }, { w, h } }, true);
-	Line(out, T("quick_list"), { x + 6, y + 4 }, w - 12, UiFlags::ColorGold);
-	DrawHorizontalLine(out, { x + 4, y + 17 }, w - 8, GoldDark);
-	const int first = std::clamp(U.quickRow - (QuickVisible - 1), 0, QuickCount - QuickVisible);
-	if (first > 0) Line(out, "^", { x + w - 14, y + 4 }, 10, UiFlags::ColorGold);
-	int qy = y + 20;
-	for (int i = first; i < first + QuickVisible; i++) {
-		const bool focus = U.quickRow == i;
-		if (focus) Spinner(out, { x + 4, qy - 1 });
-		Line(out, T("q" + std::to_string(i)), { x + 20, qy }, w - 24, focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
-		U.quickRects.emplace_back(Rectangle { { x + 2, qy }, Size { w - 4, 12 } }, i);
-		qy += 12;
-	}
-	if (first + QuickVisible < QuickCount) Line(out, "v", { x + w - 14, qy - 12 }, 10, UiFlags::ColorGold);
-}
 
 // Bouton bulle de la discussion (maquette « discussion integree » du user, 10/12) : DANS le panneau natif, en bas a
 // droite de la zone de description, juste a gauche de l'orbe bleue ; toujours visible au havre (repliee ou depliee,
@@ -1682,16 +1769,24 @@ std::string SelectorLabel()
 	return T(Keys[static_cast<int>(U.tab)]);
 }
 
-// Saisie dans la zone de description (maquette, ecran 01) : selecteur de canal en haut, champ, aide en bas.
+// Saisie (12/12, user sur le 1249f, capture 213 : « l'interface de message rapide [doit etre] integree dans l'interface
+// du bas ; on voit l'ancienne interface derriere ») : elle occupe EXACTEMENT la zone centrale du panneau natif entre les
+// orbes, comme la saisie du multijoueur de Diablo : les selecteurs dans la loge de la ceinture (interieur 205-436 x 5-33,
+// mesure au banc), le champ, les listes et l'aide dans la boite d'info (interieur 170-475 x 40-109, coins hauts
+// arrondis : 191 a 457 en haut, toute la largeur des 68).
+constexpr int BeltX = 205, BeltY = 5, BeltW = 232, BeltH = 29;
+
 Rectangle ChannelSelectorRect()
 {
 	const Point panel = GetMainPanel().position;
-	const int width = std::clamp(GetLineWidth(SelectorLabel(), GameFont12, 1) + 28, 84, 150);
-	return Rectangle { panel + Displacement { 184, 7 }, Size { width, 18 } };
+	const int quickWidth = GetLineWidth(T("quick_selector"), GameFont12, 1) + 28;
+	const int room = BeltW - 10 - 8 - quickWidth;
+	const int width = std::clamp(GetLineWidth(SelectorLabel(), GameFont12, 1) + 28, std::min(84, room), std::max(84, room));
+	return Rectangle { panel + Displacement { BeltX + 5, BeltY + 5 }, Size { width, 18 } };
 }
 
-// Selecteur MESSAGES a droite du canal (10/12, retour du user : les messages rapides ne se voyaient pas) : il ouvre la
-// liste des 12 messages au-dessus du panneau, dans le cadre de la discussion.
+// Selecteur MESSAGES a droite du canal (10/12, retour du user : les messages rapides ne se voyaient pas) : il deroule la
+// liste des 12 messages DANS le panneau, a la place du champ (12/12).
 Rectangle QuickSelectorRect()
 {
 	const Rectangle channel = ChannelSelectorRect();
@@ -1711,7 +1806,7 @@ void DrawSelector(const Surface &out, Rectangle rect, const std::string &label, 
 Rectangle TalkFieldRect()
 {
 	const Point panel = GetMainPanel().position;
-	return Rectangle { panel + Displacement { 180, 29 }, Size { 270, 44 } };
+	return Rectangle { panel + Displacement { 189, 48 }, Size { 270, 44 } };
 }
 
 // Pierre des boutons du panneau (PERSO, QUETES...) en plus petit (10/12, retour du user : « vraiment comme les autres
@@ -1740,8 +1835,8 @@ void LoadBubbleStone()
 // Etat du micro (capture 193 du user, 11/12) : la BOUCHE du bouton de discussion du panneau multijoueur de Diablo
 // (ctrlpan\p8but2, image 0, 33 x 32 ; les levres et leur fond clair seulement, 22 x 16 a partir de 5, 10), lue des
 // donnees du jeu. Bouche seule = micro ouvert ; croix rouge = micro coupe ou vocal arrete. Simple indicateur : le
-// micro se bascule par HOTKEY + Y (l'API, 1.9.225), le coeur n'a pas de commande pour lui. Survolee a la souris, elle
-// dit l'etat en clair (VoiceLine).
+// micro se bascule par HOTKEY + Y (l'API, 1.9.225), le coeur n'a pas de commande pour lui. Survolee, elle ne dit rien
+// (12/12, user sur le 1249f : « Vocal : Ze... » etait coupe, « ne mets rien »).
 std::optional<OwnedSurface> MouthStone;
 bool MouthStoneTried = false;
 constexpr SDL_Rect MouthCrop { 5, 10, 22, 16 };
@@ -1752,23 +1847,6 @@ Rectangle VoiceMouthRect()
 {
 	const Point panel = GetMainPanel().position;
 	return Rectangle { panel + Displacement { 87, 90 }, Size { 33, 32 } };
-}
-
-// Le liseré doré des boutons du panneau (INV, SORTS), lu dans l'image du panneau (pBtmBuff) a gauche du bouton INV :
-// trois anneaux d'un pixel autour du bouton, de l'interieur vers l'exterieur, avec leurs couleurs exactes.
-void PanelGoldRing(const Surface &out, Rectangle rect)
-{
-	constexpr int InvX = 560, InvY = 9 + 16; // le bouton INV dans pBtmBuff (PanBtnPos[4])
-	for (int k = 1; k <= 3; k++) {
-		uint8_t color = k == 1 ? 0 : (k == 2 ? GoldDark : GoldLight);
-		if (pBtmBuff && pBtmBuff->w() > InvX && pBtmBuff->h() > InvY + 10) color = (*pBtmBuff)[{ InvX - k, InvY + 10 }];
-		const int x = rect.position.x - k, y = rect.position.y - k, w = rect.size.width + 2 * k, h = rect.size.height + 2 * k;
-		if (x < 0 || y < 0 || x + w > out.w() || y + h > out.h()) continue;
-		DrawHorizontalLine(out, { x, y }, w, color);
-		DrawHorizontalLine(out, { x, y + h - 1 }, w, color);
-		DrawVerticalLine(out, { x, y }, h, color);
-		DrawVerticalLine(out, { x + w - 1, y }, h, color);
-	}
 }
 
 void DrawVoiceMouth(const Surface &out)
@@ -1791,7 +1869,9 @@ void DrawVoiceMouth(const Surface &out)
 		out.BlitFrom(*MouthStone, SDL_Rect { 0, 0, std::min(MouthStone->w(), rect.size.width), std::min(MouthStone->h(), rect.size.height) }, { x, y });
 	else
 		FillRect(out, x, y, rect.size.width, rect.size.height, 0);
-	PanelGoldRing(out, rect);
+	// 12/12 (user sur le 1249f : « la bouche a un contour de trop ») : l'image 0 de p8but2 porte deja l'entourage des
+	// boutons du panneau (biseau dore, filet sombre, loge ; mesure au banc : memes couleurs que le cadre d'INV), aucun
+	// liseré ajoute autour.
 	const bool open = U.voiceChannel != "off" && !U.voiceChannel.empty() && U.voiceMic == "on";
 	if (!open) {
 		// Croix rouge de 2 pixels, ombre noire d'un pixel (comme le texte des boutons).
@@ -1805,13 +1885,6 @@ void DrawVoiceMouth(const Surface &out)
 				FillRect(out, x0 + (MouthCrop.w - 8) - dx + d, y0 + i + d, 2, 1, color);
 			}
 		}
-	}
-	if (rect.contains(MousePosition)) {
-		const std::string label = VoiceLine();
-		const int lw = GetLineWidth(label, GameFont12, 1) + 10;
-		const int lx = std::max(2, x), ly = y - 19;
-		DrawHalfTransparentRectTo(out, lx, ly, lw, 14);
-		Line(out, label, { lx + 5, ly + 1 }, lw - 10, UiFlags::ColorWhitegold);
 	}
 }
 
@@ -1844,6 +1917,31 @@ const std::vector<uint8_t> &EngraveColors(bool pushed)
 	return ramp.rows;
 }
 
+// Teinte unique de la gravure (12/12) : la couleur la plus frequente de la rampe du « I » (le corps de la lettre, pas son
+// contour), la plus claire a egalite ; sans rampe, un gris (or si la discussion est ouverte).
+uint8_t EngraveTint(bool pushed, bool open)
+{
+	const std::vector<uint8_t> &ramp = EngraveColors(pushed);
+	if (ramp.empty()) return open ? PAL16_YELLOW + 1 : PAL16_GRAY + 3;
+	std::array<int, 256> count {};
+	for (uint8_t c : ramp) count[c]++;
+	uint8_t best = ramp[ramp.size() / 2];
+	for (int c = 0; c < 256; c++) {
+		if (count[c] < count[best]) continue;
+		if (count[c] > count[best]) { best = static_cast<uint8_t>(c); continue; }
+		const SDL_Color &a = logical_palette[c], &b = logical_palette[best];
+		if (a.r + a.g + a.b > b.r + b.g + b.b) best = static_cast<uint8_t>(c);
+	}
+	static bool logged[2] = {};
+	if (!logged[pushed ? 1 : 0]) {
+		logged[pushed ? 1 : 0] = true;
+		std::string list;
+		for (uint8_t c : ramp) list += std::to_string(c) + " ";
+		RetroCoreLogInfo("Haven UI: bubble engraving " + std::string(pushed ? "pushed" : "face") + " ramp " + list + "-> " + std::to_string(best) + ".");
+	}
+	return best;
+}
+
 // Le bouton de discussion comme les boutons du panneau (11/12, capture 197 : « encore trop different ») : la loge et la
 // plaque de pierre du bouton INV telles que le panneau les a dessinees (pBtmBuff, 71 x 20, ses 19 colonnes de gauche
 // puis ses 19 de droite : les lettres sont au milieu), la crasse sous l'icone (data\dirtybuc.clx, comme sous les
@@ -1860,15 +1958,18 @@ void DrawChatBubble(const Surface &out)
 	const int x = rect.position.x, y = rect.position.y, w = rect.size.width, h = rect.size.height;
 	const bool open = U.chatShown || talkflag;
 	const bool down = SDL_GetTicks() < U.bubbleDownUntil;
-	constexpr int InvX = 560, InvY = 9 + 16, BoxW = 71; // le bouton INV dans pBtmBuff (PanBtnPos[4], DrawCtrlBtns)
+	// 12/12 (user sur le 1249f : « le contour ne correspond pas aux contours des autres boutons ») : le bouton INV est copie
+	// AVEC son entourage tel que le panneau l'a dessine (3 pixels autour : biseau dore clair en haut et a gauche, sombre en
+	// bas et a droite, ombre dessous), au lieu d'un liseré uniforme aux couleurs du seul bord gauche.
+	constexpr int InvX = 560, InvY = 9 + 16, BoxW = 71, Ring = 3; // le bouton INV dans pBtmBuff (PanBtnPos[4], DrawCtrlBtns)
 	const int half = w / 2;
-	if (pBtmBuff && pBtmBuff->w() >= InvX + BoxW && pBtmBuff->h() >= InvY + h) {
-		out.BlitFrom(*pBtmBuff, SDL_Rect { InvX, InvY, half, h }, { x, y });
-		out.BlitFrom(*pBtmBuff, SDL_Rect { InvX + BoxW - (w - half), InvY, w - half, h }, { x + half, y });
+	if (pBtmBuff && InvY >= Ring && pBtmBuff->w() >= InvX + BoxW + Ring && pBtmBuff->h() >= InvY + h + Ring && x >= Ring && y >= Ring
+	    && x + w + Ring <= out.w() && y + h + Ring <= out.h()) {
+		out.BlitFrom(*pBtmBuff, SDL_Rect { InvX - Ring, InvY - Ring, half + Ring, h + 2 * Ring }, { x - Ring, y - Ring });
+		out.BlitFrom(*pBtmBuff, SDL_Rect { InvX + BoxW - (w - half), InvY - Ring, w - half + Ring, h + 2 * Ring }, { x + half, y - Ring });
 	} else {
 		FillRect(out, x, y, w, h, 0);
 	}
-	PanelGoldRing(out, rect); // 11/12 (agent maitre) : le liseré doré des autres boutons
 	LoadBubbleStone();
 	const int plateW = w - 8, plateH = h - 1; // la plaque dans la loge : 4 pixels de loge de chaque cote, 1 en haut
 	if (down && BubbleStone[1] && BubbleStone[1]->w() >= plateW && BubbleStone[1]->h() >= plateH) {
@@ -1885,7 +1986,9 @@ void DrawChatBubble(const Surface &out)
 	const OptionalOwnedClxSpriteList &grime = ButtonGrime[down ? 1 : 0];
 	if (grime && ClxSpriteList(*grime).numSprites() > 0) // la crasse sous les lettres, coupee a la largeur de l'icone (DrawButtonOnPanel : plaque + 7, enfoncee + 9)
 		RenderClxSprite(out.subregion(bx, y + 1 + (down ? 9 : 7), bw, h - 1 - (down ? 9 : 7)), (*grime)[std::min<uint32_t>(1, ClxSpriteList(*grime).numSprites() - 1)], { 0, 0 });
-	// La bulle : rangee par rangee (r = 0 a 11), ses points creuses ; ombre noire 1 pixel plus bas, puis la gravure.
+	// La bulle : rangee par rangee (r = 0 a 11), ses points creuses ; ombre noire 1 pixel plus bas, puis la gravure D'UNE
+	// SEULE teinte (12/12, user sur le 1249f : « le haut de l'icone a l'air d'une autre couleur » : les premieres rangees de
+	// la rampe du « I » sont son contour brun) : la couleur la plus frequente de la rampe, le corps des lettres.
 	auto inside = [&](int c, int r) {
 		if (r == 0 || r == 8) return c >= 1 && c < bw - 1;
 		if (r >= 1 && r <= 7) return !(r >= 3 && r <= 4 && c >= 3 && c < 15 && (c - 3) % 4 < 2);
@@ -1894,16 +1997,14 @@ void DrawChatBubble(const Surface &out)
 		if (r == 11) return c == 3;
 		return false;
 	};
-	const std::vector<uint8_t> &ramp = EngraveColors(down);
+	const uint8_t tint = EngraveTint(down, open);
 	for (int pass = 0; pass < 2; pass++)
 		for (int r = 0; r < bh; r++)
 			for (int c = 0; c < bw; c++) {
 				if (!inside(c, r)) continue;
 				const int px = bx + c, py = by + r + (pass == 0 ? 1 : 0);
 				if (px < 0 || py < 0 || px >= out.w() || py >= out.h()) continue;
-				uint8_t color = 0;
-				if (pass == 1) color = ramp.empty() ? (open ? PAL16_YELLOW + 1 : PAL16_GRAY + 3) : ramp[std::min<size_t>(ramp.size() - 1, r * ramp.size() / bh)];
-				out[{ px, py }] = color;
+				out[{ px, py }] = pass == 1 ? tint : 0;
 			}
 	// Non lus (discussion repliee) : un petit compteur rouge sur l'angle haut gauche du bouton.
 	if (!open && U.unread > 0) {
@@ -2160,6 +2261,49 @@ void CycleTab(int step)
 	const int count = RetroTaverneHeroChannelKind().empty() ? 4 : 5;
 	const int current = std::min(static_cast<int>(U.tab), count - 1);
 	U.tab = static_cast<Tab>((current + step + count) % count);
+}
+
+int ChannelCount()
+{
+	return RetroTaverneHeroChannelKind().empty() ? 4 : 5; // comme CycleTab
+}
+
+std::string ChannelLabel(int i)
+{
+	static constexpr const char *Keys[] = { "tab_all", "tab_zone", "tab_party", "tab_private" };
+	if (i == static_cast<int>(Tab::Private) && !PrivateTarget().empty()) return Upper(Tf("talk_to", PrivateTargetName()));
+	if (i == static_cast<int>(Tab::Table)) return TableTabLabel();
+	return T(Keys[std::clamp(i, 0, 3)]);
+}
+
+// Liste deroulee DANS la boite d'info, a la place du champ (12/12) : 4 lignes visibles qui defilent, la ligne choisie
+// encadree d'or avec le pentacle ; ^ et v quand il y a plus haut ou plus bas.
+constexpr int TalkListRows = 4;
+
+void DrawTalkList(const Surface &out, int count, int selected, const std::function<std::string(int)> &label,
+    std::vector<std::pair<Rectangle, int>> &rects)
+{
+	const Point panel = GetMainPanel().position;
+	FillRect(out, panel.x + 189, panel.y + 47, 270, 49, 0); // le champ et le texte tape, caches
+	rects.clear();
+	const int first = std::clamp(selected - (TalkListRows - 1), 0, std::max(0, count - TalkListRows));
+	int y = panel.y + 48;
+	for (int i = first; i < std::min(count, first + TalkListRows); i++) {
+		const bool focus = i == selected;
+		const Rectangle row { { panel.x + 191, y - 1 }, Size { 266, 12 } };
+		if (focus) {
+			DrawHorizontalLine(out, row.position, row.size.width, GoldDark);
+			DrawHorizontalLine(out, row.position + Displacement { 0, row.size.height - 1 }, row.size.width, GoldDark);
+			DrawVerticalLine(out, row.position, row.size.height, GoldDark);
+			DrawVerticalLine(out, row.position + Displacement { row.size.width - 1, 0 }, row.size.height, GoldDark);
+			Spinner(out, { panel.x + 194, y - 1 });
+		}
+		Line(out, label(i), { panel.x + 212, y }, 232, focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
+		rects.emplace_back(row, i);
+		y += 12;
+	}
+	if (first > 0) Line(out, "^", { panel.x + 447, panel.y + 48 }, 10, UiFlags::ColorGold);
+	if (first + TalkListRows < count) Line(out, "v", { panel.x + 447, y - 12 }, 10, UiFlags::ColorGold);
 }
 
 // Le joueur revient (B, Echap, « Je reviens ») : au menu d'ou le dialogue s'est ouvert, s'il y en a un.
@@ -2741,6 +2885,12 @@ struct HailShow {
 	std::string place;
 	uint32_t placeSince = 0;
 	std::set<std::string> silentLogged; // un salut muet n'est journalise qu'une fois
+	// 12/12 (user sur le 1249f : « Wirt m'a interpelle deux fois avec deux voix differentes ») : UNE interpellation par
+	// habitant et par approche (il ne reparle qu'apres que le heros s'est eloigne a plus de HailReach + 2 cases), et la
+	// voix du salut en cours, coupee si le dialogue de l'habitant s'ouvre.
+	std::set<std::string> hailedNear;
+	SfxID voice = SfxID::None;
+	std::string voiceNpc;
 };
 HailShow Hail;
 
@@ -2749,16 +2899,36 @@ HailShow Hail;
 // (state.rappel.<pnj> : le jour de l'horloge commune ; le jour ou la quete est prise ne compte pas).
 void UpdateHails(uint32_t now)
 {
+	// Le dialogue (boutique, texte de quete, choix du havre) s'ouvre pendant un salut : le salut s'arrete.
+	if (Hail.voice != SfxID::None) {
+		if (!effect_is_playing(Hail.voice)) {
+			Hail.voice = SfxID::None;
+		} else if (stextflag != TalkID::None || qtextflag || U.dialog) {
+			stream_stop();
+			RetroCoreLogInfo("Haven UI: hail of " + Hail.voiceNpc + " cut, a dialogue opened.");
+			Hail.voice = SfxID::None;
+		}
+	}
 	const std::string place = RetroHavenPlaceId();
 	if (place != Hail.place) {
 		Hail.place = place;
 		Hail.placeSince = now;
+		Hail.hailedNear.clear();
+	}
+	// Un habitant deja interpelle reparle seulement apres que le heros s'est eloigne (ou qu'il n'est plus la).
+	if (MyPlayer != nullptr && !Hail.hailedNear.empty()) {
+		const Point at = MyPlayer->position.tile;
+		std::set<std::string> still;
+		for (const HavenFolkAt &folk : RetroHavenFolkAround())
+			if (Hail.hailedNear.count(folk.id) != 0 && std::max(std::abs(folk.tile.x - at.x), std::abs(folk.tile.y - at.y)) <= HailReach + 2) still.insert(folk.id);
+		Hail.hailedNear = std::move(still);
 	}
 	if (now - Hail.placeSince < 2500 || (Hail.last != 0 && now - Hail.last < 12000)) return;
 	if (MyPlayer == nullptr || stextflag != TalkID::None || qtextflag || U.dialog || RetroStreamPlaying()) return;
 	const Point hero = MyPlayer->position.tile;
 	for (const HavenFolkAt &folk : RetroHavenFolkAround()) {
 		if (std::max(std::abs(folk.tile.x - hero.x), std::abs(folk.tile.y - hero.y)) > HailReach) continue;
+		if (Hail.hailedNear.count(folk.id) != 0) continue; // une fois par approche
 		const std::vector<RetroFolkQuestLine> topics = RetroHavenTopicsOf(folk.id);
 		const RetroFolkQuestLine *chosen = nullptr;
 		char kind = 0;
@@ -2802,6 +2972,9 @@ void UpdateHails(uint32_t now)
 		RetroHavenSetState(memoryKey, memory);
 		PlaySfxLoc(voice, folk.tile, false);
 		Hail.last = now;
+		Hail.hailedNear.insert(folk.id);
+		Hail.voice = voice;
+		Hail.voiceNpc = folk.id;
 		RetroCoreLogInfo("Haven UI: hail " + folk.id + " " + std::string(1, kind) + " " + chosen->quest + " (" + lineKey + ", voice).");
 		return;
 	}
@@ -2840,6 +3013,7 @@ void OpenTyping(bool pad)
 	U.chatUserSet = true;
 	U.quickOpen = pad;
 	U.quickRow = 0;
+	U.channelOpen = false;
 	RetroCoreLogInfo(std::string("Haven UI: chat open for typing") + (pad ? " (pad, quick messages)." : "."));
 }
 
@@ -2849,6 +3023,7 @@ void FoldChat()
 	U.chatShown = false;
 	U.chatUserSet = true;
 	U.quickOpen = false;
+	U.channelOpen = false;
 	RetroCoreLogInfo("Haven UI: chat folded.");
 }
 
@@ -2867,6 +3042,19 @@ void SendQuick(int row)
 	RetroCoreLogInfo("Haven UI: quick message " + std::to_string(row) + " sent.");
 }
 
+// Canal choisi dans la liste du selecteur (12/12) : le meme effet que L/R jusqu'a lui.
+void ChooseChannel(int row)
+{
+	U.tab = static_cast<Tab>(std::clamp(row, 0, ChannelCount() - 1));
+	U.channelOpen = false;
+	RetroCoreLogInfo("Haven UI: channel " + std::to_string(row) + " chosen.");
+}
+
+void MoveChannel(int step)
+{
+	U.channelRow = std::clamp(U.channelRow + step, 0, ChannelCount() - 1);
+}
+
 void MoveQuick(int step)
 {
 	if (!U.quickOpen) {
@@ -2883,24 +3071,58 @@ void MoveQuick(int step)
 constexpr int TrackMax = 3;
 constexpr const char *TrackKey = "state.suivi";
 
-std::vector<std::string> TrackedIds(const std::vector<JournalEntry> &entries)
+// 12/12 (user, « si je trouve un ingredient, la quete remonte ? » : comme WoW) : l'ORDRE de la cle est celui de l'ecran,
+// la plus recente en tete ; une quete entree d'elle-meme parce qu'elle a avance est notee « ~id » (non epinglee), une
+// quete choisie par Y (et toutes celles des valeurs d'avant le 1249g) est epinglee : « id ».
+struct TrackItem {
+	std::string id;
+	bool pinned;
+};
+
+std::vector<TrackItem> TrackedItems(const std::vector<JournalEntry> &entries)
 {
-	std::vector<std::string> ids;
+	std::vector<TrackItem> items;
 	const std::string value = RetroHavenStateValue(TrackKey);
 	if (value.empty()) {
 		for (const JournalEntry &e : entries)
-			if (!e.done && ids.size() < static_cast<size_t>(TrackMax)) ids.push_back(e.id);
-		return ids;
+			if (!e.done && items.size() < static_cast<size_t>(TrackMax)) items.push_back({ e.id, false });
+		return items;
 	}
 	size_t start = 0;
 	while (start < value.size()) {
 		size_t end = value.find(',', start);
 		if (end == std::string::npos) end = value.size();
-		const std::string id = value.substr(start, end - start);
-		if (!id.empty() && id != "0" && ids.size() < static_cast<size_t>(TrackMax)) ids.push_back(id);
+		std::string id = value.substr(start, end - start);
+		const bool pinned = id.empty() || id[0] != '~';
+		if (!pinned) id.erase(0, 1);
+		if (!id.empty() && id != "0" && items.size() < static_cast<size_t>(TrackMax)) items.push_back({ id, pinned });
 		start = end + 1;
 	}
+	return items;
+}
+
+std::vector<std::string> TrackedIds(const std::vector<JournalEntry> &entries)
+{
+	std::vector<std::string> ids;
+	for (const TrackItem &item : TrackedItems(entries)) ids.push_back(item.id);
 	return ids;
+}
+
+std::string SaveTracked(const std::vector<TrackItem> &items)
+{
+	std::string value;
+	for (const TrackItem &item : items) value += (value.empty() ? "" : ",") + std::string(item.pinned ? "" : "~") + item.id;
+	if (value.empty()) value = "0";
+	RetroHavenSetState(TrackKey, value);
+	return value;
+}
+
+// Les quetes suivies terminees depuis liberent leur place.
+void DropFinished(std::vector<TrackItem> &items, const std::vector<JournalEntry> &entries)
+{
+	items.erase(std::remove_if(items.begin(), items.end(), [&](const TrackItem &item) {
+		return std::none_of(entries.begin(), entries.end(), [&](const JournalEntry &e) { return e.id == item.id && !e.done; });
+	}), items.end());
 }
 
 bool IsTracked(const std::vector<std::string> &ids, const std::string &id)
@@ -2914,27 +3136,33 @@ uint32_t JournalNoteUntil = 0;
 void ToggleTrack(const std::vector<JournalEntry> &entries, const JournalEntry &entry)
 {
 	if (entry.done || entry.id.empty()) return;
-	std::vector<std::string> ids = TrackedIds(entries);
-	// Une quete suivie terminee depuis libere sa place.
-	ids.erase(std::remove_if(ids.begin(), ids.end(), [&](const std::string &id) {
-		return std::none_of(entries.begin(), entries.end(), [&](const JournalEntry &e) { return e.id == id && !e.done; });
-	}), ids.end());
-	auto it = std::find(ids.begin(), ids.end(), entry.id);
-	if (it != ids.end()) {
-		ids.erase(it);
-	} else if (ids.size() >= static_cast<size_t>(TrackMax)) {
-		JournalNote = T("jl_track_full");
-		JournalNoteUntil = SDL_GetTicks() + 2500;
-		PlaySFX(SfxID::MenuMove);
-		return;
+	std::vector<TrackItem> items = TrackedItems(entries);
+	DropFinished(items, entries);
+	auto it = std::find_if(items.begin(), items.end(), [&](const TrackItem &item) { return item.id == entry.id; });
+	bool tracked = false;
+	if (it != items.end() && it->pinned) {
+		items.erase(it); // Y sur une quete epinglee : elle sort du suivi
+	} else if (it != items.end()) {
+		it->pinned = true; // entree d'elle-meme : Y l'epingle
+		tracked = true;
 	} else {
-		ids.push_back(entry.id);
+		if (items.size() >= static_cast<size_t>(TrackMax)) {
+			// Plein : la plus ancienne non epinglee (en bas) cede sa place ; trois epinglees : refus.
+			auto loose = std::find_if(items.rbegin(), items.rend(), [](const TrackItem &item) { return !item.pinned; });
+			if (loose == items.rend()) {
+				JournalNote = T("jl_track_full");
+				JournalNoteUntil = SDL_GetTicks() + 2500;
+				PlaySFX(SfxID::MenuMove);
+				return;
+			}
+			items.erase(std::next(loose).base());
+		}
+		items.push_back({ entry.id, true });
+		tracked = true;
 	}
-	std::string value;
-	for (const std::string &id : ids) value += (value.empty() ? "" : ",") + id;
-	RetroHavenSetState(TrackKey, value.empty() ? "0" : value);
+	const std::string value = SaveTracked(items);
 	PlaySFX(SfxID::MenuSelect);
-	RetroCoreLogInfo("Haven UI: quest " + entry.id + (IsTracked(ids, entry.id) ? " tracked" : " untracked") + " (" + (value.empty() ? "0" : value) + ").");
+	RetroCoreLogInfo("Haven UI: quest " + entry.id + (tracked ? " tracked" : " untracked") + " (" + value + ").");
 }
 
 // Icone du genre de la quete (couleurs deja decidees : or histoire, bleu quetes, violet classe, vert journaliere, orange
@@ -3014,6 +3242,60 @@ std::string SmallFit(const std::string &text, int width)
 // puis en retrait l'etape en cours et son compte (« Déchus tués 3/8 ») ; le compte n'est jamais coupe.
 constexpr int TrackWidth = 200;
 
+// Une quete active avance (objet ramasse, monstre tue, etape franchie ; 12/12, comme WoW) : elle passe EN TETE du suivi ;
+// hors suivi, elle y entre et la plus ancienne NON epinglee sort (trois epinglees : elle n'entre pas, rien ne sort) ; sa
+// ligne d'etape s'eclaire 2 s. L'avancement se lit dans l'etape en cours (texte, compte, a rendre), relu 4 fois par
+// seconde : une quete qui vient d'etre prise n'avance pas encore.
+std::map<std::string, std::string> StepSeen;
+bool StepSeenPrimed = false;
+std::string FlashId;
+uint32_t FlashUntil = 0;
+
+void PromoteTracked(const std::vector<JournalEntry> &entries, const std::string &id)
+{
+	std::vector<TrackItem> items = TrackedItems(entries);
+	DropFinished(items, entries);
+	auto it = std::find_if(items.begin(), items.end(), [&](const TrackItem &item) { return item.id == id; });
+	TrackItem item { id, false };
+	if (it != items.end()) {
+		item = *it;
+		items.erase(it);
+	} else if (items.size() >= static_cast<size_t>(TrackMax)) {
+		auto loose = std::find_if(items.rbegin(), items.rend(), [](const TrackItem &i) { return !i.pinned; });
+		if (loose == items.rend()) {
+			RetroCoreLogInfo("Haven UI: quest " + id + " advanced, three pinned quests: not tracked.");
+			return;
+		}
+		RetroCoreLogInfo("Haven UI: quest " + loose->id + " leaves the tracker.");
+		items.erase(std::next(loose).base());
+	}
+	items.insert(items.begin(), item);
+	const std::string value = SaveTracked(items);
+	RetroCoreLogInfo("Haven UI: quest " + id + " advanced, first in the tracker (" + value + ").");
+}
+
+void UpdateTrackProgress(uint32_t now)
+{
+	const std::vector<JournalEntry> entries = JournalEntries();
+	std::map<std::string, std::string> seen;
+	for (const JournalEntry &e : entries) {
+		if (e.done || e.id.empty()) continue;
+		const Step step = CurrentStep(e);
+		seen[e.id] = step.text + "|" + step.count + (e.toReturn ? "|R" : "");
+	}
+	if (StepSeenPrimed) {
+		for (const auto &[id, sig] : seen) {
+			const auto before = StepSeen.find(id);
+			if (before == StepSeen.end() || before->second == sig) continue;
+			PromoteTracked(entries, id);
+			FlashId = id;
+			FlashUntil = now + 2000;
+		}
+	}
+	StepSeen = std::move(seen);
+	StepSeenPrimed = true;
+}
+
 void DrawTracker(const Surface &out, int top)
 {
 	const std::vector<JournalEntry> entries = JournalEntries();
@@ -3030,7 +3312,10 @@ void DrawTracker(const Surface &out, int top)
 		const Step step = CurrentStep(*it);
 		const int countW = step.count.empty() ? 0 : SmallWidth(step.count) + 5;
 		const std::string text = SmallFit(step.text, width - 19 - countW);
-		const UiFlags stepColor = it->toReturn ? UiFlags::ColorGold : UiFlags::ColorWhitegold;
+		// Etape qui vient d'avancer : en blanc, clignotante (4 fois par seconde) pendant 2 s.
+		const uint32_t now = SDL_GetTicks();
+		const bool flash = it->id == FlashId && now < FlashUntil && ((FlashUntil - now) / 250) % 2 == 0;
+		const UiFlags stepColor = flash ? UiFlags::ColorWhite : it->toReturn ? UiFlags::ColorGold : UiFlags::ColorWhitegold;
 		DrawString(out, text, Rectangle { { x + 19, y }, Size { width - 19, 12 } }, { .flags = stepColor | UiFlags::Outlined, .spacing = 1 });
 		if (!step.count.empty())
 			DrawString(out, Small(step.count), Rectangle { { x + 19 + GetLineWidth(text, GameFont12, 1) + 5, y }, Size { countW, 12 } },
@@ -3048,8 +3333,15 @@ std::vector<std::pair<Rectangle, int>> JournalRowRects;     // lignes visibles d
 Rectangle JournalTrackButton {}, JournalBackButton {};      // boutons de la fiche
 int JournalScroll = 0;
 
-// Vide le panneau (le cadre de pierre natif reste) : 257 x 300 a partir de (32, 26) du panneau, comme le journal natif.
-constexpr int JX = 32, JTop = 22, JHeight = 306, JWidth = 257;
+// Vide le panneau (le cadre de pierre natif reste) : 257 de large a partir de x 32 du panneau, comme le journal natif.
+// 12/12 (user sur le 1249f, captures 211 et 212 : « c'est colle en haut et en bas ») : l'interieur noir du cadre va de
+// y 25 a 326 (mesure au banc) ; le titre commence a 28 (ses lettres a 30, 5 px d'air) et l'aide finit a 322 (ses
+// lettres a 320, 6 px d'air), au lieu de 22 et 318 (lettres sur le filet dore).
+constexpr int JX = 32, JTop = 28, JHeight = 294, JWidth = 257;
+// Intertitre (OBJECTIFS, RECOMPENSE, categories de la liste ; 12/12, captures 211 et 212 : « les separateurs sont colles
+// au texte », titres « tranches par le filet » et « plus petits que le reste ») : 3 px d'air, le titre a la taille du
+// texte (police 12, pas la petite), le filet 3 px sous le bas des lettres, 4 px avant la ligne suivante.
+constexpr int HeaderH = 22;
 
 Point JP(int x, int y)
 {
@@ -3058,9 +3350,8 @@ Point JP(int x, int y)
 
 void JournalHeader(const Surface &out, const std::string &text, int y)
 {
-	SmallLine(out, text, JP(JX + 2, y), JWidth - 4, UiFlags::ColorGold);
-	const Point a = JP(JX + 2, y + 11);
-	DrawHorizontalLine(out, a, JWidth - 6, GoldDark);
+	DrawString(out, Fit(text, JWidth - 4), Rectangle { JP(JX + 2, y + 3), Size { JWidth - 4, 12 } }, { .flags = UiFlags::ColorGold, .spacing = 1 });
+	DrawHorizontalLine(out, JP(JX + 2, y + 3 + 14), JWidth - 6, GoldDark);
 }
 
 // Colonne d'avancement de la liste : assez large pour « 12/20 » et pour « a rendre » dans la langue du jeu (12/12).
@@ -3094,8 +3385,8 @@ void DrawJournalList(const Surface &out, const std::vector<JournalEntry> &entrie
 	for (int i = 0; i < count; i++) {
 		if (entries[i].category != category) {
 			category = entries[i].category;
-			visuals.push_back({ -1, category, y, 15 });
-			y += 15;
+			visuals.push_back({ -1, category, y, HeaderH });
+			y += HeaderH;
 		}
 		visuals.push_back({ i, category, y, 13 });
 		y += 13;
@@ -3104,7 +3395,7 @@ void DrawJournalList(const Surface &out, const std::vector<JournalEntry> &entrie
 	int selectedY = 0;
 	for (const Visual &v : visuals)
 		if (v.entry == JournalSelected) selectedY = v.y;
-	if (selectedY < JournalScroll) JournalScroll = std::max(0, selectedY - 15);
+	if (selectedY < JournalScroll) JournalScroll = std::max(0, selectedY - HeaderH);
 	if (selectedY + 13 > JournalScroll + listHeight) JournalScroll = selectedY + 13 - listHeight;
 	JournalScroll = std::clamp(JournalScroll, 0, std::max(0, y - listHeight));
 	const std::vector<std::string> tracked = TrackedIds(entries);
@@ -3113,7 +3404,7 @@ void DrawJournalList(const Surface &out, const std::vector<JournalEntry> &entrie
 		const int vy = listTop + v.y - JournalScroll;
 		if (vy < listTop || vy + v.h > listTop + listHeight + 1) continue;
 		if (v.entry < 0) {
-			JournalHeader(out, T("jl_cat" + std::to_string(v.category)), vy + 1);
+			JournalHeader(out, T("jl_cat" + std::to_string(v.category)), vy);
 			continue;
 		}
 		const JournalEntry &e = entries[v.entry];
@@ -3176,8 +3467,16 @@ void DrawJournalSheet(const Surface &out, const std::vector<JournalEntry> &entri
 	DrawString(out, Fit(e.title, w), Rectangle { JP(x, y), Size { w, 14 } }, { .flags = UiFlags::ColorWhite, .spacing = 1 });
 	y += 15;
 	if (!e.giverName.empty()) {
-		SmallLine(out, e.place.empty() ? Tf("jl_given_short", e.giverName) : Tf("jl_given", e.giverName, e.place), JP(x, y), w, UiFlags::ColorWhitegold);
-		y += 13;
+		// Le lieu n'est jamais coupe (12/12, capture 211 : « Cabane d'Adr.. ») : trop long, il passe a la ligne.
+		const std::string given = e.place.empty() ? Tf("jl_given_short", e.giverName) : Tf("jl_given", e.giverName, e.place);
+		if (e.place.empty() || SmallWidth(given) <= w) {
+			SmallLine(out, given, JP(x, y), w, UiFlags::ColorWhitegold);
+			y += 13;
+		} else {
+			SmallLine(out, Tf("jl_given_short", e.giverName), JP(x, y), w, UiFlags::ColorWhitegold);
+			SmallLine(out, e.place, JP(x, y + 11), w, UiFlags::ColorWhitegold);
+			y += 24;
+		}
 	}
 	const auto split = [](const std::string &wrap) {
 		std::vector<std::string> parts;
@@ -3218,10 +3517,10 @@ void DrawJournalSheet(const Surface &out, const std::vector<JournalEntry> &entri
 		if (!e.after.empty())
 			for (const std::string &part : split(WordWrapString(e.after, w, GameFont12, 1))) lines.push_back({ 3, part, {}, false, UiFlags::ColorWhitegold });
 	}
-	// Zone qui defile : du haut du contenu aux boutons ; une ligne = 12 pixels (intertitre 15).
+	// Zone qui defile : du haut du contenu aux boutons ; une ligne = 12 pixels (intertitre HeaderH).
 	const int buttonsY = JTop + JHeight - 34;
 	const int areaTop = y, areaBottom = buttonsY - 2;
-	const auto heightOf = [](const SheetLine &l) { return l.kind == 0 ? 15 : l.kind == 3 && l.text.empty() ? 4 : 12; };
+	const auto heightOf = [](const SheetLine &l) { return l.kind == 0 ? HeaderH : l.kind == 3 && l.text.empty() ? 4 : 12; };
 	SheetLines = static_cast<int>(lines.size());
 	// Lignes visibles depuis SheetScroll ; le defilement s'arrete quand la derniere ligne est visible.
 	int lastStart = SheetLines - 1;
@@ -3523,6 +3822,7 @@ void RetroHavenUiUpdate()
 	ReadChat();
 	ReadInspect();
 	ReadRecapFile();
+	UpdateTrackProgress(now);
 	// L'invitation expiree est declinee par la borne qui l'a recue (contrat 5.7).
 	const int64_t epoch = EpochMs();
 	for (auto it = U.invites.begin(); it != U.invites.end();) {
@@ -3565,6 +3865,7 @@ void RetroHavenUiDraw(const Surface &out)
 		DrawDialog(view);
 		return;
 	}
+	LayEventBanner();
 	// Panneaux natifs a gauche (personnage, quetes) ou a droite (inventaire, sorts) : on s'efface de ce cote.
 	const bool leftBusy = chrflag || QuestLogIsOpen || IsStashOpen;
 	const bool rightBusy = invflag || sbookflag;
@@ -3587,10 +3888,10 @@ void RetroHavenUiDraw(const Surface &out)
 	}
 	if (!leftBusy) {
 		DrawChat(view);
-		DrawQuickList(view);
 		if (U.vote.present && U.vote.state == "open" && FindChoice(U.vote.id) != nullptr && !U.social)
-			SmallLine(view, T("vote_running"), { 8, view.h() - 14 }, 300, UiFlags::ColorGold);
+			SmallLine(view, T("vote_running"), { 8, Banner.empty() ? view.h() - 14 : BannerTop - 14 }, 300, UiFlags::ColorGold);
 	}
+	DrawEventBanner(view, leftBusy, rightBusy);
 }
 
 // Apres le panneau natif (sinon il recouvre le bouton : la bulle du 1112c etait invisible).
@@ -3620,13 +3921,27 @@ bool RetroHavenUiPanelClick(Point mouse)
 		return true;
 	}
 	if (talkflag && ChannelSelectorRect().contains(mouse)) {
-		// Le selecteur passe TOUS, ZONE, GROUPE, PRIVE (filtre du cadre et canal d'envoi ; TOUS envoie en ZONE), comme L/R.
-		CycleTab(1);
+		// Le selecteur deroule TOUS, ZONE, GROUPE, PRIVE (et TABLE) dans le panneau (12/12) ; L/R les parcourent toujours.
+		U.channelOpen = !U.channelOpen;
+		U.channelRow = static_cast<int>(U.tab);
+		U.quickOpen = false;
 		return true;
 	}
 	if (talkflag && QuickSelectorRect().contains(mouse)) {
 		U.quickOpen = !U.quickOpen;
+		U.channelOpen = false;
 		return true;
+	}
+	if (talkflag && U.channelOpen) {
+		for (const auto &[rect, row] : U.channelRects) {
+			if (!rect.contains(mouse)) continue;
+			ChooseChannel(row);
+			return true;
+		}
+		if (!ChatBubbleRect().contains(mouse)) {
+			U.channelOpen = false;
+			return true;
+		}
 	}
 	if (talkflag && U.quickOpen) {
 		for (const auto &[rect, row] : U.quickRects) {
@@ -3719,14 +4034,16 @@ bool RetroHavenUiPadButton(ControllerButton button, bool up)
 		switch (b) {
 		case ControllerButton_BUTTON_LEFTSHOULDER: CycleTab(-1); return consume();
 		case ControllerButton_BUTTON_RIGHTSHOULDER: CycleTab(1); return consume();
-		case ControllerButton_BUTTON_DPAD_UP: MoveQuick(-1); return consume();
-		case ControllerButton_BUTTON_DPAD_DOWN: MoveQuick(1); return consume();
+		case ControllerButton_BUTTON_DPAD_UP: if (U.channelOpen) MoveChannel(-1); else MoveQuick(-1); return consume();
+		case ControllerButton_BUTTON_DPAD_DOWN: if (U.channelOpen) MoveChannel(1); else MoveQuick(1); return consume();
 		case ControllerButton_BUTTON_B:
-			if (U.quickOpen) U.quickOpen = false;
+			if (U.channelOpen) U.channelOpen = false;
+			else if (U.quickOpen) U.quickOpen = false;
 			else FoldChat();
 			return consume();
 		case ControllerButton_BUTTON_A:
-			if (U.quickOpen) SendQuick(U.quickRow);
+			if (U.channelOpen) ChooseChannel(U.channelRow);
+			else if (U.quickOpen) SendQuick(U.quickRow);
 			else control_presskeys(SDLK_RETURN);
 			return consume();
 		default: return false;
@@ -3813,17 +4130,26 @@ int RetroHavenUiTalkKey(SDL_Keycode key, bool empty)
 	if (!RetroHavenActive() || !U.started || !talkflag) return 0;
 	switch (key) {
 	case SDLK_ESCAPE:
-		if (U.quickOpen) U.quickOpen = false;
+		if (U.channelOpen) U.channelOpen = false;
+		else if (U.quickOpen) U.quickOpen = false;
 		else FoldChat();
 		return 1;
 	case SDLK_UP:
 	case SDLK_DOWN:
+		if (U.channelOpen) {
+			MoveChannel(key == SDLK_UP ? -1 : 1);
+			return 1;
+		}
 		// Fleche haut dans un champ vide : la liste des messages rapides ; liste ouverte : on la parcourt.
 		if (!U.quickOpen && !empty) return 0; // l'historique natif des messages tapes
 		MoveQuick(key == SDLK_UP ? -1 : 1);
 		return 1;
 	case SDLK_RETURN:
 	case SDLK_KP_ENTER:
+		if (U.channelOpen) {
+			ChooseChannel(U.channelRow);
+			return 1;
+		}
 		if (U.quickOpen && empty) {
 			SendQuick(U.quickRow);
 			return 1;
@@ -3896,22 +4222,36 @@ bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &
 {
 	if (!RetroHavenActive()) return false;
 	const Point panel = GetMainPanel().position;
-	// La zone de description devient le poste de saisie (maquette du user, ecran 01) : fond noir, puis le selecteur
-	// de canal en haut, le champ au milieu, l'aide en bas ; la bulle (RetroHavenUiDrawPanel) reste en bas a droite.
-	FillRect(out, panel.x + 176, panel.y + 5, 290, 116, 0);
-	DrawSelector(out, ChannelSelectorRect(), SelectorLabel(), true);
+	// La zone centrale devient le poste de saisie (12/12, capture 213 du user). DrawTalkPan vient de poser le panneau de
+	// saisie du multijoueur de Diablo (ctrlpan\talkpanl : grand cadre de texte, trois boutons VOICE et trois lignes des
+	// joueurs, plus large que la boite d'info : 170 a 480) : c'est « l'ancienne interface » qui se voyait autour de
+	// l'ancien fond noir (176-466 x 5-121) ; on remet le panneau ORDINAIRE de toute cette zone, puis on vide la loge de la
+	// ceinture (les selecteurs) ; la boite d'info native, deja noire, recoit le champ et l'aide. Rien ne deborde.
+	if (pBtmBuff && pBtmBuff->w() >= 481 && pBtmBuff->h() >= 16 + 4 + 116)
+		out.BlitFrom(*pBtmBuff, SDL_Rect { 170, 16 + 4, 311, 116 }, panel + Displacement { 170, 4 });
+	FillRect(out, panel.x + BeltX, panel.y + BeltY, BeltW, BeltH, 0);
+	DrawSelector(out, ChannelSelectorRect(), SelectorLabel(), !U.channelOpen);
 	DrawSelector(out, QuickSelectorRect(), T("quick_selector"), U.quickOpen);
-	// Rien a droite du selecteur (maquette, ecran 01 ; demande de l'agent maitre du 10/12 : les destinataires etaient
-	// tronques). Le destinataire du prive se lit dans le cadre de la discussion.
 	const Rectangle field = TalkFieldRect();
-	Frame(out, field, true);
-	// L'aide en entier (sans « .. ») : espacement serre plutot que coupe.
-	DrawString(out, T("talk_hint_panel"), Rectangle { panel + Displacement { 184, 104 }, Size { 236, 12 } }, // la bulle suit (la bouche est a gauche, 11/12)
+	if (!U.quickOpen && !U.channelOpen) Frame(out, field, true);
+	// L'aide en entier (sans « .. ») : espacement serre plutot que coupe ; la bulle suit a droite.
+	const char *hint = U.channelOpen ? "talk_hint_channel" : U.quickOpen ? "talk_hint_quick" : "talk_hint_panel";
+	DrawString(out, T(hint), Rectangle { panel + Displacement { 189, 96 }, Size { 228, 12 } },
 	    { .flags = UiFlags::ColorGold | UiFlags::KerningFitSpacing, .spacing = 0 });
 	text = field.position + Displacement { 6, 4 };
 	textWidth = field.size.width - 12;
 	textHeight = field.size.height - 6;
 	return true;
+}
+
+void RetroHavenUiDrawTalkOver(const Surface &out)
+{
+	if (!RetroHavenActive() || !talkflag) return;
+	if (U.channelOpen) {
+		DrawTalkList(out, ChannelCount(), std::clamp(U.channelRow, 0, ChannelCount() - 1), ChannelLabel, U.channelRects);
+	} else if (U.quickOpen) {
+		DrawTalkList(out, QuickCount, U.quickRow, [](int i) { return T("q" + std::to_string(i)); }, U.quickRects);
+	}
 }
 
 bool RetroHavenUiPortal(int firstLevel)

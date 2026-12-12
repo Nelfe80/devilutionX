@@ -1519,6 +1519,11 @@ void DrawTalkPan(const Surface &out)
 		// peints dans l'image de saisie : on y remet le panneau ordinaire (maquette « discussion integree »).
 		DrawPanelBox(out, MakeSdlRect(84, 16 + 86, 42, 38), mainPanelPosition + Displacement { 84, 86 });
 		DrawPanelBox(out, MakeSdlRect(522, 16 + 86, 42, 38), mainPanelPosition + Displacement { 522, 86 });
+		RetroHavenUiDrawTalkOver(out); // NelfePlay : listes (messages rapides, canaux) deroulees dans le panneau, sur le champ
+		// Les deux orbes et leur cadre restent TOUJOURS au premier plan (12/12, user) : redessines tels quels par-dessus la
+		// saisie, ses listes et ses voiles (le panneau de saisie natif et la remise du panneau ordinaire les recouvraient).
+		DrawLifeFlaskLower(out);
+		DrawManaFlaskLower(out);
 		return;
 	}
 #endif

@@ -40,6 +40,12 @@ int VilleJourSoftTop(int day);
 void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &lit, int level,
     std::array<uint8_t, 256> &trn);
 
+// The monsters of an event in the town by day (12/12, user on the 1249f package: "a colour problem"): the same aim
+// (their colour in the sun, at half the level, 0.85 of the hue), but found ONLY among their own colours (128-254): the
+// table of the people sent the dark ramps of a Fallen One to light colours of the town (pale yellow, the shading
+// lost: 73 % of its pixels went to 1-127). Here each colour stays on a ramp of the sprites, a lighter shade of it.
+void VilleJourMonsterTrn(const std::array<SDL_Color, 256> &night, int level, std::array<uint8_t, 256> &trn);
+
 // The table of the half transparency (text boxes, menus, labels) remade on the
 // palette as lit now: made on the night palette, it gave by day a dark colour of
 // the night to half the pixels and a lit one to the others (dotted boxes, user,

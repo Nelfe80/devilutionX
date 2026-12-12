@@ -886,9 +886,18 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
 		const ClxSprite sprite = corpse.spritesForDirection(static_cast<Direction>((bDead >> 5) & 7))[corpse.frame];
 		if (corpse.translationPaletteIndex != 0) {
 			const uint8_t *trn = Monsters[corpse.translationPaletteIndex - 1].uniqueMonsterTRN.get();
+#ifdef DEVILUTIONX_LIBRETRO
+			// NelfePlay haven: a corpse in the town takes the light of the hour, like the living monsters (12/12).
+			if (leveltype == DTYPE_TOWN) trn = VillageDayTrnOver(trn);
+#endif
 			ClxDrawTRN(out, position, sprite, trn);
 		} else {
-			ClxDrawLight(out, position, sprite);
+#ifdef DEVILUTIONX_LIBRETRO
+			if (const uint8_t *dayTrn = leveltype == DTYPE_TOWN ? VillageDayMonsterTrn() : nullptr; dayTrn != nullptr)
+				ClxDrawTRN(out, position, sprite, dayTrn);
+			else
+#endif
+				ClxDrawLight(out, position, sprite);
 		}
 	}
 
@@ -1431,8 +1440,7 @@ void DrawView(const Surface &out, Point startPosition)
 #endif
 		DrawPlrMsg(out);
 #ifdef DEVILUTIONX_LIBRETRO
-	RetroHavenUiDraw(out); // NelfePlay : interfaces du havre (groupe, proches, invitation, discussion, dialogue)
-	RetroEventsDraw(out); // NelfePlay lot L5 : bandeau de l'evenement du village
+	RetroHavenUiDraw(out); // NelfePlay : interfaces du havre (groupe, proches, invitation, discussion, dialogue, ligne de l'evenement du village)
 #endif
 	gmenu_draw(out);
 	doom_draw(out);

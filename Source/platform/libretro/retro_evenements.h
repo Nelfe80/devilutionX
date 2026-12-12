@@ -21,6 +21,9 @@
 #pragma once
 
 #include <string>
+#include <vector>
+
+#include "DiabloUI/ui_flags.hpp"
 
 #include "engine/point.hpp"
 
@@ -58,7 +61,12 @@ bool RetroEventsNoLoot(const Monster &monster);
 bool RetroEventsDrawMonster(const Surface &out, Point position, const Monster &monster);
 // The name shown for an event monster (the unique renamed), empty: its own.
 std::string RetroEventsMonsterName(int monsterId);
-// The frame of the event over the view (title, cows, time left), and nothing outside an event.
-void RetroEventsDraw(const Surface &out);
+// The line of the event (12/12): its parts in order (title in the colour of its kind, cows, time left, presence),
+// empty outside an event. The haven UI draws them on one line above the panel (retro_havre_ui.cpp).
+struct RetroEventBannerPart {
+	std::string text;
+	UiFlags color;
+};
+std::vector<RetroEventBannerPart> RetroEventsBanner();
 
 } // namespace devilution
