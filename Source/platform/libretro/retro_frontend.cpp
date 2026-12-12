@@ -211,6 +211,14 @@ void PushMouseEvent(SDL_Event event)
 	if (KeyboardEvents.size() < 64) KeyboardEvents.push_back(event);
 }
 
+// NelfePlay (1249h, 12/12, capture 217 du user : une main grise par terre au pied de l'escalier) : le curseur du jeu ne
+// se montre que si la souris a vraiment servi (un deplacement, un clic) depuis la derniere entree de la manette. Une
+// touche du clavier (saisie du chat du havre, touche d'un panneau d'arcade) passe le jeu en mode clavier et souris, qui
+// dessinait le curseur a la derniere position connue de la souris, immobile, comme un objet pose au sol.
+std::atomic<uint64_t> InputUseCounter { 0 };
+std::atomic<uint64_t> MouseUse { 0 };
+std::atomic<uint64_t> PadUse { 0 };
+
 void PollMouse()
 {
 	static int lastX = -1, lastY = -1;
@@ -230,6 +238,7 @@ void PollMouse()
 			motion.motion.y = y;
 			motion.motion.xrel = lastX < 0 ? 0 : x - lastX;
 			motion.motion.yrel = lastY < 0 ? 0 : y - lastY;
+			if (lastX >= 0) MouseUse = ++InputUseCounter; // la premiere position lue n'est pas un deplacement
 			PushMouseEvent(motion);
 			lastX = x;
 			lastY = y;
@@ -241,6 +250,7 @@ void PollMouse()
 	for (int i = 0; i < 2; i++) {
 		if (buttons[i].first == *last[i]) continue;
 		*last[i] = buttons[i].first;
+		if (buttons[i].first) MouseUse = ++InputUseCounter;
 		SDL_Event click {};
 		click.type = buttons[i].first ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
 		click.button.button = buttons[i].second;
@@ -670,6 +680,12 @@ void RetroCoreResetInputAfterState()
 void RetroCoreWake() { FrameCondition.notify_all(); }
 
 void RetroCoreLogInfo(const std::string &message) { QueueLog(RETRO_LOG_INFO, message); }
+
+bool RetroCoreMouseInUse()
+{
+	const uint64_t mouse = MouseUse.load();
+	return mouse != 0 && mouse > PadUse.load();
+}
 
 bool RetroCoreFrontendButton(unsigned id)
 {
@@ -1124,8 +1140,13 @@ RETRO_API void retro_run()
 					input.axes[stick * 2 + axis] = InputState(0, RETRO_DEVICE_ANALOG, stick, axis);
 			}
 		}
-		if (InputState != nullptr)
+		if (InputState != nullptr) {
+			bool pad = false;
+			for (const bool button : input.buttons) pad = pad || button;
+			for (const int16_t axis : input.axes) pad = pad || axis > 0x2000 || axis < -0x2000;
+			if (pad) PadUse = ++InputUseCounter;
 			PollMouse();
+		}
 		{
 			const std::lock_guard<std::mutex> lock(StateMutex);
 			PendingInput = input;
