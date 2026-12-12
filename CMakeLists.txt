@@ -353,6 +353,7 @@ if(DEVILUTIONX_LIBRETRO)
     Source/platform/libretro/retro_evenements_core.cpp
     Source/platform/libretro/retro_evenements.cpp
     Source/platform/libretro/retro_havre_ui.cpp
+    Source/platform/libretro/retro_recap_ui.cpp
     Source/platform/libretro/retro_expedition.cpp
     Source/platform/libretro/retro_coffre.cpp
     Source/platform/libretro/retro_taverne.cpp
