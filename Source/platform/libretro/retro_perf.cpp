@@ -23,12 +23,12 @@ namespace devilution {
 
 namespace {
 
-constexpr size_t Window = 600;
 constexpr const char *Names[PerfSlots] = { "haven_update", "ui_update", "live_group", "game_loop", "draw", "ui_draw", "ini_read",
 	"present", "floor", "tiles", "names", "blit" };
 
 struct Perf {
 	bool on = false;
+	size_t window = 600; // images par releve (NELFEPLAY_PERF=<n>, 10 au moins ; 1 : 600)
 	std::array<uint64_t, PerfSlots> ns {};
 	std::array<uint32_t, PerfSlots> calls {};
 	std::array<std::vector<uint64_t>, PerfSlots + 1> frames; // dernier : l'image entiere du moteur
@@ -48,7 +48,8 @@ Perf &P()
 	static Perf perf = [] {
 		Perf p;
 		const char *env = std::getenv("NELFEPLAY_PERF");
-		p.on = env != nullptr && env[0] == '1';
+		p.on = env != nullptr && env[0] >= '1' && env[0] <= '9';
+		if (p.on && std::atoi(env) >= 10) p.window = static_cast<size_t>(std::atoi(env));
 #ifdef _WIN32
 		if (p.on) { // cycles du compteur de temps par nanoseconde (QueryThreadCycleTime compte en cycles de ce compteur)
 			const auto t0 = std::chrono::steady_clock::now();
@@ -147,7 +148,7 @@ void RetroPerfMainEnd()
 	p.mainFrames[PerfMainSlots].push_back(RetroPerfNow() - p.mainBegin);
 	for (int i = 0; i < PerfMainSlots; i++) p.mainFrames[i].push_back(p.mainNs[i]);
 	p.mainBegin = 0;
-	if (p.mainFrames[PerfMainSlots].size() >= Window) ReportMain();
+	if (p.mainFrames[PerfMainSlots].size() >= p.window) ReportMain();
 }
 
 bool RetroPerfOn() { return P().on; }
@@ -184,7 +185,7 @@ void RetroPerfEngineFrameDone()
 	}
 	p.ns.fill(0);
 	p.calls.fill(0);
-	if (p.frames[PerfSlots].size() >= Window) Report();
+	if (p.frames[PerfSlots].size() >= p.window) Report();
 }
 
 void RetroPerfEngineResumed()

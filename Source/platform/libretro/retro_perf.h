@@ -1,6 +1,7 @@
 #pragma once
 // NelfePlay (12/12, mesure des ralentissements du havre) : sonde du temps par image du moteur, INERTE sauf si la variable
-// d'environnement NELFEPLAY_PERF=1 est posee avant le chargement du coeur (bancs seulement). Toutes les 600 images du moteur,
+// d'environnement NELFEPLAY_PERF=1 (ou =<n>, n >= 10 images par releve) est posee avant le chargement du coeur (bancs
+// seulement). Toutes les 600 images du moteur (ou n),
 // une ligne « Perf: » par poste au journal du coeur : moyenne, p95 et pire en millisecondes par image, et le nombre
 // d'appels par image pour les compteurs. Aucun fichier ecrit, aucun cout sans la variable (un booleen lu une fois).
 
