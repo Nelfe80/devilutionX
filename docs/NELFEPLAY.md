@@ -402,6 +402,21 @@ Un niveau intérieur du havre, chargé comme les niveaux fixes du moteur
     remonté à sa hauteur d'accroche. Tenu par objet (`TavernObjectOffset`,
     remis à zéro à chaque chargement de niveau) et appliqué dans `DrawObject`
     (`RetroHavenObjectOffset`) ; zéro hors des intérieurs.
+  - Point d'appui d'un sprite (lu dans le code, 12/12) : `DrawObject` dessine
+    le canevas à `targetBufferPosition + getRenderingOffset + offset`, et
+    `getRenderingOffset` (objects.h) vaut `{-largeur/2, 0}` : le BAS du canevas
+    se pose sur la pointe basse du losange de la case, centré en x. Le point
+    (largeur/2, hauteur-16) du canevas tombe donc au centre de la case, quelle
+    que soit la place du dessin dans le canevas (l'encodeur CEL garde toutes
+    les lignes, aucune marge n'est rognée) ; `width` = largeur du canevas.
+    Un sprite dont le pied n'est pas dessiné sur ce point (marges, extrait
+    d'une planche, meuble à adosser) prend son `offset` dans la table de
+    calibrage du labo (`calibrage.json`, `calibrer_png.py` : pose seul, au
+    centre ou contre le mur nord-ouest ou nord-est), jamais un offset à l'œil
+    ni celui d'un autre sprite : taverne v2 du 12/12, coffre de l'étage posé
+    avec l'offset [-18, -19] d'un autre coffre (pied 15 px au-dessus du sol,
+    « en lévitation »), étagère du mur ouest à [-10, -5] au lieu de [-27, -6]
+    (20 px du mur, « au milieu du sol »).
   - Murs de devant COUPÉS dans les intérieurs : le moteur dessine en
     transparence tramée (`TransList`) les murs sud et est de la pièce où se
     tient le héros ; ces murs sont dessinés APRÈS les objets de la rangée qui
