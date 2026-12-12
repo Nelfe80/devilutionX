@@ -2681,6 +2681,9 @@ std::vector<int> FlameFrame;
 // Screens of the view: the pieces their tiles show when off (read at entry), and whether each one is on.
 std::vector<std::vector<uint16_t>> ScreenBase;
 std::vector<bool> ScreenOn;
+// (1249h) Each tile of a screen is on or off by itself: the screen says WHEN (a "when" tile), the tile says WHETHER it
+// stands in front of the place that triggers it (ScreenTileHides).
+std::vector<std::vector<bool>> ScreenTileOn;
 std::vector<int> FlameLights;
 // Lines of the grid that block in the interior loaded (layout "edges"): bit 1
 // the line east of the tile, bit 2 the line south of it.
@@ -2799,6 +2802,16 @@ void FollowTheHour(const InteriorLayout &room)
 	RetroCoreLogInfo("Haven: light of the hour " + std::to_string(day) + "/64 in the room (ambient " + std::to_string(HourAmbient(room, day)) + ").");
 }
 
+// (1249h) A tile of a screen stands in front of a hero (or a seat) at `at` when its piece can cover him: it is drawn
+// after him, 1 to 9 rows of 16 px further down the screen (a piece is 160 px high), in his column or a neighbouring one
+// (a piece is 64 px wide, one column is 32 px, the hero about 48 px wide).
+bool ScreenTileHides(Point tile, Point at)
+{
+	const int rows = (tile.x + tile.y) - (at.x + at.y);
+	const int columns = (tile.x - tile.y) - (at.x - at.y);
+	return rows >= 1 && rows <= 9 && columns >= -1 && columns <= 1;
+}
+
 // Every game frame in an interior with a view: the flames play their loop
 // (the pieces of their tiles change), the light around each flame flickers
 // one level with it, and the hero takes the light of his tile.
@@ -2828,17 +2841,42 @@ void UpdateViewLight(uint32_t now)
 			seatedTiles.push_back(room->tables[H.seatTable].seats[H.seatNumber - 1]);
 		for (const Ghost &ghost : H.ghosts)
 			if (ghost.seated && ghost.place == CurrentPlace()) seatedTiles.push_back({ ghost.targetX, ghost.targetY });
+		// 12/12 soir (1249h, capture 219 du user : « quand je passe derriere le poteau pres de Tremain, la lumiere
+		// s'eteint un instant ») : une trame groupe TOUS les supports d'une classe (cathedrale : les quatre piliers est, de
+		// 49,42 pres de Tremain a 49,51 pres de l'entree). Passer derriere le pilier 49,42 mettait aussi en trame le pilier
+		// 49,45 au milieu de la vue, eclaire en orange par le brasier et le halo du heros : la moitie de ses pixels laissait
+		// voir le sol sombre, la lumiere semblait s'eteindre. Desormais chaque case d'une trame ne passe en trame que si
+		// elle est DEVANT la place qui la declenche (ScreenTileHides) ; les autres restent pleines.
+		bool anyChange = false;
 		for (size_t i = 0; i < room->screens.size(); i++) {
 			const InteriorLayout::Screen &screen = room->screens[i];
-			bool on = std::find(screen.when.begin(), screen.when.end(), here) != screen.when.end()
-			    || std::find(screen.when.begin(), screen.when.end(), next) != screen.when.end();
+			std::vector<Point> triggers;
+			if (std::find(screen.when.begin(), screen.when.end(), here) != screen.when.end()) triggers.push_back(here);
+			if (next != here && std::find(screen.when.begin(), screen.when.end(), next) != screen.when.end()) triggers.push_back(next);
 			for (const Point seat : seatedTiles)
-				if (!on && std::find(screen.whenSeated.begin(), screen.whenSeated.end(), seat) != screen.whenSeated.end()) on = true;
-			if (on == ScreenOn[i]) continue;
-			ScreenOn[i] = on;
-			for (size_t k = 0; k < screen.tiles.size(); k++)
+				if (std::find(screen.whenSeated.begin(), screen.whenSeated.end(), seat) != screen.whenSeated.end()) triggers.push_back(seat);
+			// Une place dont aucune case n'est devant elle (cas du dessin, ex. etage de la taverne 21,23 : le heros sous
+			// le support) garde l'ancienne regle : toute la trame.
+			bool whole = false;
+			for (const Point trigger : triggers) {
+				bool one = false;
+				for (const Point tile : screen.tiles) one = one || ScreenTileHides(tile, trigger);
+				whole = whole || !one;
+			}
+			bool any = false;
+			for (size_t k = 0; k < screen.tiles.size() && k < ScreenTileOn[i].size(); k++) {
+				bool on = whole;
+				for (const Point trigger : triggers) on = on || ScreenTileHides(screen.tiles[k], trigger);
+				any = any || on;
+				if (on == ScreenTileOn[i][k]) continue;
+				ScreenTileOn[i][k] = on;
 				dPiece[screen.tiles[k].x][screen.tiles[k].y] = on ? screen.pieces[k] : ScreenBase[i][k];
+				anyChange = true;
+			}
+			ScreenOn[i] = any;
 		}
+		// Une case de flamme rendue a sa piece de depart : la flamme y remet son image du moment au tour suivant.
+		if (anyChange) std::fill(FlameFrame.begin(), FlameFrame.end(), -1);
 	}
 	if (FlameFrame.size() != room->flames.size()) return;
 	for (size_t i = 0; i < room->flames.size(); i++) {
@@ -2850,8 +2888,9 @@ void UpdateViewLight(uint32_t now)
 		for (size_t k = 0; k < flame.tiles.size(); k++) {
 			// A partition seen through holds the tile: the flame waits there.
 			bool screened = false;
-			for (size_t i2 = 0; i2 < room->screens.size() && i2 < ScreenOn.size() && !screened; i2++)
-				screened = ScreenOn[i2] && std::find(room->screens[i2].tiles.begin(), room->screens[i2].tiles.end(), flame.tiles[k]) != room->screens[i2].tiles.end();
+			for (size_t i2 = 0; i2 < room->screens.size() && i2 < ScreenTileOn.size() && !screened; i2++)
+				for (size_t k2 = 0; k2 < room->screens[i2].tiles.size() && k2 < ScreenTileOn[i2].size() && !screened; k2++)
+					screened = ScreenTileOn[i2][k2] && room->screens[i2].tiles[k2] == flame.tiles[k];
 			if (!screened) dPiece[flame.tiles[k].x][flame.tiles[k].y] = flame.frames[frame][k];
 		}
 		// The light of the flame breathes with its loop (radius one tile larger
@@ -3206,6 +3245,7 @@ void RetroHavenInteriorTiles()
 	FlameLights.clear();
 	ScreenBase.clear();
 	ScreenOn.clear();
+	ScreenTileOn.clear();
 	if (EdgesActive) {
 		for (auto &column : EdgeLines) column.fill(0);
 		EdgesActive = false;
@@ -3362,6 +3402,8 @@ void RetroHavenLoadInterior()
 			ScreenBase.push_back(std::move(base));
 		}
 		ScreenOn.assign(layout.screens.size(), false);
+		ScreenTileOn.clear();
+		for (const InteriorLayout::Screen &screen : layout.screens) ScreenTileOn.emplace_back(screen.tiles.size(), false);
 	}
 	// Partitions and railings stand on the lines of the grid, between two
 	// walkable tiles: they block there (RetroHavenEdgeBlocks).
