@@ -499,6 +499,7 @@ void StopEngine()
 	FrameCondition.notify_all();
 	if (EngineThread.joinable())
 		EngineThread.join();
+	RetroHavenStopWriter(); // the haven's writer thread (me.json) ends before the DLL can be unloaded
 	Loaded = false;
 	FlushLogs();
 }

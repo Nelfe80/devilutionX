@@ -183,6 +183,8 @@ std::string RetroHavenStateValue(const std::string &key); // cle de la session (
 // Numero qui change a chaque cle de l'etat du heros posee et a chaque relecture de player.ini (12/12) : un calcul tire de
 // l'etat (journal, suivi des quetes) se refait seulement quand il change.
 uint64_t RetroHavenStateVersion();
+// Ecrit le dernier me.json en attente et arrete le fil qui l'ecrit (fin de partie, StopEngine) ; sans effet s'il ne tourne pas.
+void RetroHavenStopWriter();
 std::vector<RetroHavenGhostView> RetroHavenGhostsHere(); // fantomes du meme lieu que le heros
 // Portrait de classe (sprite du jeu, debout, vers le sud) dans un carre ; false : rien dessine.
 bool RetroHavenDrawPortrait(const Surface &out, Point topLeft, int size, int heroClass, int gfx, int headDrop);

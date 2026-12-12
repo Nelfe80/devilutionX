@@ -22,6 +22,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -30,6 +31,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <SDL.h>
@@ -461,6 +463,83 @@ bool QuickAtomicWrite(const std::filesystem::path &path, const std::string &text
 	} catch (const std::exception &) {
 		return false;
 	}
+}
+
+// me.json (4 times a second) is written by a small writer thread (12/12, slowdowns of the haven): the engine thread only
+// hands the text over. Its atomic write (temporary file, then rename) held the engine thread 3 ms at each write and up to
+// 60 ms now and then (busy disk, antivirus), a hitch of several frames. Only the last text waits; it is written before
+// the thread stops (RetroHavenStopWriter: end of the game, StopEngine). Never destroyed (a joinable std::thread in a
+// static at the unloading of the DLL would end the process).
+struct MeWriter {
+	std::mutex lock;
+	std::condition_variable wake;
+	std::thread thread;
+	std::filesystem::path path;
+	std::string text;
+	bool pending = false;
+	bool stop = false;
+};
+
+MeWriter &Writer()
+{
+	static MeWriter *writer = new MeWriter();
+	return *writer;
+}
+
+void WriterLoop()
+{
+	MeWriter &w = Writer();
+	std::unique_lock<std::mutex> guard(w.lock);
+	while (true) {
+		w.wake.wait(guard, [&] { return w.pending || w.stop; });
+		if (w.pending) {
+			const std::filesystem::path path = w.path;
+			const std::string text = std::move(w.text);
+			w.pending = false;
+			guard.unlock();
+			QuickAtomicWrite(path, text);
+			guard.lock();
+		} else {
+			return;
+		}
+	}
+}
+
+void PostMe(const std::filesystem::path &path, std::string text)
+{
+	MeWriter &w = Writer();
+	{
+		const std::lock_guard<std::mutex> guard(w.lock);
+		w.path = path;
+		w.text = std::move(text);
+		w.pending = true;
+		if (!w.thread.joinable()) {
+			w.stop = false;
+			try {
+				w.thread = std::thread(WriterLoop);
+			} catch (const std::exception &) {
+				w.pending = false; // no thread: written here, as before
+				QuickAtomicWrite(w.path, w.text);
+				return;
+			}
+		}
+	}
+	w.wake.notify_one();
+}
+
+void StopWriter()
+{
+	MeWriter &w = Writer();
+	{
+		const std::lock_guard<std::mutex> guard(w.lock);
+		if (!w.thread.joinable()) return;
+		w.stop = true;
+	}
+	w.wake.notify_one();
+	w.thread.join();
+	const std::lock_guard<std::mutex> guard(w.lock);
+	w.thread = std::thread();
+	w.stop = false;
 }
 
 // Reads without blocking the launcher's replace of the file.
@@ -1416,13 +1495,15 @@ void WriteMe(uint32_t now)
 	if (const InteriorLayout *room = Here(); room != nullptr)
 		json += RetroTaverneMeJson(CurrentPlace(), H.seatTable >= 0 ? room->tables[H.seatTable].id : std::string(), H.seated, player.position.tile);
 	json += "}\n";
-	if (QuickAtomicWrite(H.root / "me.json", json)) H.lastMe = now;
+	PostMe(H.root / "me.json", std::move(json));
+	H.lastMe = now;
 }
 
 } // namespace
 
 void RetroHavenConfigure(const std::string &savePath, bool active)
 {
+	StopWriter();
 	H = HavenState {};
 	RetroAnimSocialesReset();
 	for (InteriorLayout &layout : Interiors) layout = InteriorLayout {};
@@ -1972,8 +2053,14 @@ void RetroHavenUpdate()
 	CheckHeroChange(now);
 }
 
+void RetroHavenStopWriter()
+{
+	StopWriter();
+}
+
 void RetroHavenGameEnded()
 {
+	StopWriter(); // me.json written, the writer thread ended
 	RetroPartySoloHeroExit(); // expedition solo relancee : hero.out a la fin de la partie
 	RetroMusiqueGameEnded();
 	if (!H.active) return;
