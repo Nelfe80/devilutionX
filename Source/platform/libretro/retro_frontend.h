@@ -30,6 +30,9 @@ bool RetroCoreReadOnly();
 bool RetroCoreRunPassiveView();
 // Current frontend state of a RetroPad button on port 1 (RETRO_DEVICE_ID_JOYPAD_*).
 bool RetroCoreFrontendButton(unsigned id);
+// NelfePlay (1249h) : la souris a servi (deplacement, clic) apres la derniere entree de la manette. Le curseur du jeu
+// ne se montre en mode clavier et souris que dans ce cas (une touche seule ne le montre plus).
+bool RetroCoreMouseInUse();
 // Frontend log line (INFO), from any thread.
 void RetroCoreLogInfo(const std::string &message);
 // Engine thread (nelfeplay.7). A banner drawn over the top of every presented

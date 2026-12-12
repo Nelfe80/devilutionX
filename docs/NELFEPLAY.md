@@ -107,6 +107,13 @@ Quand la création de personnage est pilotée à la manette, DevilutionX propose
 un nom prérempli que l'on peut valider avec les boutons. Un nom personnalisé
 nécessite un clavier ; le core transmet les événements clavier de RetroArch.
 
+Curseur de la souris (1249h, 12/12) : une touche du clavier passe le moteur en
+mode clavier et souris ; le curseur (la main grise de Diablo) ne s'y dessine que
+si la souris a vraiment servi (déplacement ou clic, la première position lue ne
+compte pas) APRÈS la dernière entrée de la manette (`RetroCoreMouseInUse`,
+`retro_frontend.cpp`). Avant, une saisie du chat du havre au clavier laissait le
+curseur immobile à la dernière position de la souris, comme un objet posé au sol.
+
 Le frontend utilise un rendu logiciel 640 × 480 et une sortie sonore stéréo
 44 100 Hz. Il ne crée pas une fenêtre de jeu indépendante de RetroArch.
 
@@ -673,6 +680,18 @@ toutes facultatives (une disposition sans elles garde les règles d'avant) :
   remplit et pose la chope (plateaux `plateau_comptoir_1..3` convertis, non
   posés), danse sur la table, danses des habitants, applaudir ; pose assise du
   héros (il reste debout sur sa place, comme avant).
+- Retours du user sur le 1249g (1249h, 12/12, assets du paquet seulement, hors du
+  bar) : un sprite posé dans une vue prend la lumière de sa case par les tables
+  de `ViewLightTables` (couleur la plus proche du gris assombri) ; il doit donc
+  être peint aux couleurs des meubles de la salle à pleine lumière. Les trois
+  sprites du pack (étagères, pile de tonneaux) étaient deux fois trop saturés
+  (chroma 34 à 41 contre 16 à 23) : ramenés en Lab. Une ombre peinte opaque sous
+  un meuble posé au milieu de la salle se lit comme une plaque noire : celle de
+  la table ronde est tramée (un pixel sur deux, comme les ombres de Diablo). Les
+  tonneaux (20,26) et l'étagère du fond (23,20) bloquent le passage ; l'étagère
+  haute (20,25) reste traversable : c'est la case `return` du cellier et le
+  passage vers sa trappe (21,26). Tabourets et chaise rapprochés de leur table,
+  `offset` du meuble = `seat_offsets` de sa place.
 
 #### Comptoir sans tabourets (branche `feat/comptoir-biere-9e`, 12/12)
 
