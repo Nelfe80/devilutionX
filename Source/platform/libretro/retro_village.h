@@ -94,6 +94,12 @@ int VillageDayLevel();
 // healer, witch, gillian) stands in the town in front of its door (2 tiles at
 // most): the hero does not enter, he talks to the owner. Other places: false.
 bool VillageOwnerAtDoor(const char *interior, Point door);
+// The counter of the tavern (12/12, retro_comptoir.cpp): the person `id` stops (at the end of its step) and turns to this
+// tile for `ms` (its gestures take that direction); ms 0 gives it back to its day.
+void VillageAttend(const std::string &id, Point tile, uint32_t ms);
+// Where the person `id` was last drawn in an interior (screen, top middle of its sprite, as drawn: zoom not applied);
+// false when it was not drawn lately.
+bool VillageDrawnAt(const std::string &id, Point &head);
 
 // Talk of our own townspeople (Tremain, Garda), like those of the game (user,
 // 09/12): their menu (TalkID::NelfeFolk), Gossip, a line picked each time

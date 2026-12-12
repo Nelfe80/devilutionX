@@ -91,6 +91,17 @@ struct VillageState {
 	int speed = 1;
 	std::string talkingId;
 	uint32_t talkUntil = 0;
+	// The counter of the tavern (12/12): a person who serves the hero stops and turns to him until attendUntil.
+	std::string attendId;
+	Point attendTile { -1, -1 };
+	uint32_t attendUntil = 0;
+	// Where each person of the hero's interior was drawn this frame (top middle of its sprite), for the bubble of its line.
+	struct Head {
+		std::string id;
+		Point at;
+		uint32_t when = 0;
+	};
+	std::vector<Head> drawnHeads;
 	std::string hoverId; // outlined (under the cursor or the gamepad target)
 	bool heroBoxed = false; // the hero has no free tile around him (this frame)
 	// Day light of the town: the palette of the file (night) and the level laid on it.
@@ -1116,7 +1127,11 @@ void VillageUpdate(const char *place)
 	for (Live &live : V.live) {
 		live.towner = inTown ? TownerOf(live.actor->id) : -1;
 		live.talking = !V.talkingId.empty() && V.talkingId == live.actor->id;
+		const bool attends = !V.attendId.empty() && V.attendId == live.actor->id && static_cast<int32_t>(V.attendUntil - SDL_GetTicks()) > 0;
+		if (attends) live.talking = true; // it stops at the end of its step, like for a talk
 		Advance(live, now, dt, place);
+		if (attends && !live.pose.walking && live.pose.place == place)
+			live.pose.dir = village::DirectionOf(V.attendTile.x - live.pose.tile.x, V.attendTile.y - live.pose.tile.y);
 		if (live.talking && MyPlayer != nullptr) live.faceHero = village::DirectionOf(MyPlayer->position.tile.x - live.pose.tile.x, MyPlayer->position.tile.y - live.pose.tile.y);
 		if (live.pose.place == place && !live.spritesTried) LoadSprites(live);
 		if (inTown) SyncTowner(live);
@@ -1146,6 +1161,12 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 		if (!sprite) continue;
 		// Hauteur d'une animation sociale (Gillian qui danse sur la table : +25 px, livraison du 11/12).
 		const Point at = target + Displacement { -CalculateWidth2(96), -RetroAnimSocialeHauteurHabitant(live.actor->id) } + Slide(live.pose) + DataOffset(live);
+		{
+			const Point head = at + Displacement { sprite->width() / 2, -sprite->height() };
+			auto it = std::find_if(V.drawnHeads.begin(), V.drawnHeads.end(), [&](const VillageState::Head &h) { return h.id == live.actor->id; });
+			if (it == V.drawnHeads.end()) V.drawnHeads.push_back({ live.actor->id, head, SDL_GetTicks() });
+			else *it = { live.actor->id, head, SDL_GetTicks() };
+		}
 		if (V.hoverId == live.actor->id) ClxDrawOutlineSkipColorZero(out, RetroHavenUiOutline(live.actor->id, 166), at, *sprite);
 		if (live.hasTrn) {
 			// Its colours, then the light of the room (like a unique monster).
@@ -1309,6 +1330,27 @@ bool VillageTalkTo(const char *place, const std::string &id, Point hero)
 		else RetroFolkOpen(id);
 		return true;
 	}
+	return false;
+}
+
+void VillageAttend(const std::string &id, Point tile, uint32_t ms)
+{
+	if (ms == 0) {
+		if (V.attendId == id) V.attendId.clear();
+		return;
+	}
+	V.attendId = id;
+	V.attendTile = tile;
+	V.attendUntil = SDL_GetTicks() + ms;
+}
+
+bool VillageDrawnAt(const std::string &id, Point &head)
+{
+	for (const VillageState::Head &h : V.drawnHeads)
+		if (h.id == id && SDL_GetTicks() - h.when <= 250) {
+			head = h.at;
+			return true;
+		}
 	return false;
 }
 

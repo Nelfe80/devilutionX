@@ -36,7 +36,8 @@ struct Layer {
 	int fps = 8;
 	std::optional<ClxSpriteList> clx;
 	int host = -1;               // index de l'objet porteur, a l'entree dans la salle
-	bool ok() const { return clx.has_value() && host >= 0; }
+	Point at { -1, -1 };         // (12/12) ou une CASE : calque pose sur la case (le comptoir peint), sans meuble porteur
+	bool ok() const { return clx.has_value() && (host >= 0 || at.x >= 0); }
 };
 // Le service d'une place : assiette, chope pleine, chope vide (chacun absent si "").
 struct Service {
@@ -47,6 +48,7 @@ struct TableCfg {
 	std::string channel; // "table", "bar", "friends"
 	int visible = 0;     // places visibles (0 : toutes)
 	bool ordered = false;
+	bool stand = false;  // (12/12) places debout au comptoir : la chope du heros local vient du barman (retro_comptoir.cpp)
 	std::vector<Service> service; // par place (index = place - 1)
 	std::vector<Layer> free;      // par place : la place libre qui invite
 	std::vector<Displacement> seatOffsets; // par place : decalage de dessin du tabouret ecarte et de qui s'y assied
@@ -184,6 +186,7 @@ void RetroTaverneParse(size_t interior, const JsonValue &root)
 			if (t.channel != "table" && t.channel != "bar" && t.channel != "friends") continue;
 			t.visible = std::clamp(NumberOr(item, "visible", 0), 0, 8);
 			t.ordered = TextOr(item, "fill") == "order" || t.channel == "friends";
+			if (const JsonValue *stand = item.Get("stand"); stand != nullptr && stand->kind == JsonValue::Bool) t.stand = stand->boolean;
 			if (const JsonValue *service = item.Get("service"); service != nullptr && service->kind == JsonValue::Array) {
 				for (const JsonValue &s : service->items) {
 					Service sv;
@@ -193,6 +196,9 @@ void RetroTaverneParse(size_t interior, const JsonValue &root)
 						sv.plate = LayerOf(s, "plate", on, off);
 						sv.mug = LayerOf(s, "mug", on, off);
 						sv.mugEmpty = LayerOf(s, "mug_empty", on, off);
+						// "at": [x, y] (12/12) : calques poses sur une case (le comptoir peint devant une place debout).
+						if (const JsonValue *at = s.Get("at"); at != nullptr && on.empty())
+							if (Point tile; JsonPoint(*at, tile)) sv.plate.at = sv.mug.at = sv.mugEmpty.at = tile;
 					}
 					t.service.push_back(std::move(sv));
 				}
@@ -279,7 +285,13 @@ void RetroTaverneEnter(size_t interior, const std::vector<std::pair<std::string,
 	Config &c = Configs[interior];
 	int loaded = 0, missing = 0;
 	EachLayer(c, [&](Layer &l) {
-		if (l.sprite.empty() || l.on.empty()) return;
+		if (l.sprite.empty() || (l.on.empty() && l.at.x < 0)) return;
+		if (l.at.x >= 0) { // pose sur une case : aucun meuble porteur
+			l.clx = load(l.sprite, l.width);
+			if (l.clx) loaded++;
+			else missing++;
+			return;
+		}
 		for (const auto &[id, index] : furnitureObjects)
 			if (id == l.on) l.host = index;
 		if (l.host < 0) {
@@ -379,18 +391,28 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 		int seatedCount = 0;
 		for (size_t s = 0; s < runs.size(); s++) {
 			SeatRun &r = runs[s];
-			bool occupied = false;
+			bool occupied = false, mine = false;
 			for (const RetroTaverneSitter &p : sitters)
-				if (p.seated && p.table == table.id && p.seat == static_cast<int>(s) + 1) occupied = true;
+				if (p.seated && p.table == table.id && p.seat == static_cast<int>(s) + 1) {
+					occupied = true;
+					mine = mine || p.mine;
+				}
 			if (occupied) seatedCount++;
 			if (occupied && !r.occupied) {
 				r = SeatRun {};
 				r.occupied = true;
 				r.since = std::max<uint32_t>(1, now);
-				r.viaServer = RetroTaverneServeurPrend(table.id, static_cast<int>(s) + 1);
+				// Comptoir (12/12) : le heros local est servi par le barman (RetroTaverneServed a la pose de la chope) ;
+				// un fantome au comptoir l'est par la minuterie, comme aux tables.
+				r.viaServer = (table.stand && mine) || RetroTaverneServeurPrend(table.id, static_cast<int>(s) + 1);
 			} else if (!occupied && r.occupied) {
 				r.occupied = false;
 				r.leftAt = std::max<uint32_t>(1, now);
+				// La chope du comptoir disparait quand on s'en va (demande du user, 12/12).
+				if (table.stand && r.served) {
+					r.served = false;
+					RetroCoreLogInfo(fmt::format("Haven: tavern v2: cleared {} {} (left the counter).", table.id, s + 1));
+				}
 			}
 			// Minuterie : servi, chope bue, nouvelle tournee ; debarrasse apres le depart.
 			if (r.occupied && !r.served && !r.viaServer && now - r.since >= ServeDelayMs) {
@@ -453,6 +475,18 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 	LastAtBar = atBar;
 }
 
+void RetroTaverneDrawTile(const Surface &out, Point tile, Point targetBufferPosition)
+{
+	if (Visible.empty()) return;
+	for (const Layer *l : Visible) {
+		if (l->host >= 0 || l->at != tile) continue;
+		const uint32_t count = std::min<uint32_t>(static_cast<uint32_t>(l->frames), l->clx->numSprites());
+		const uint32_t frame = count > 1 ? (SDL_GetTicks() * static_cast<uint32_t>(l->fps) / 1000) % count : 0;
+		// Meme regle d'appui qu'un objet : (w/2, h-16) du canevas = centre de la case, puis "offset".
+		ClxDrawLight(out, targetBufferPosition + Displacement { -(l->width - 64) / 2, 0 } + l->offset, (*l->clx)[frame]);
+	}
+}
+
 void RetroTaverneDrawLayers(const Surface &out, const Object &object, Point screenPosition)
 {
 	const ptrdiff_t index = &object - &Objects[0];
@@ -460,7 +494,7 @@ void RetroTaverneDrawLayers(const Surface &out, const Object &object, Point scre
 	Draws[static_cast<size_t>(index)]++;
 	if (Visible.empty()) return;
 	for (const Layer *l : Visible) {
-		if (l->host != index) continue;
+		if (l->host != index || l->host < 0) continue;
 		const uint32_t count = std::min<uint32_t>(static_cast<uint32_t>(l->frames), l->clx->numSprites());
 		const uint32_t frame = count > 1 ? (SDL_GetTicks() * static_cast<uint32_t>(l->fps) / 1000) % count : 0;
 		const ClxSprite sprite = (*l->clx)[frame];

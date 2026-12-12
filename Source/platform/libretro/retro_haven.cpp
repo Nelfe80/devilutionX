@@ -17,6 +17,7 @@
 #include "platform/libretro/retro_json.hpp"
 #include "platform/libretro/retro_live_group.h"
 #include "platform/libretro/retro_taverne.h"
+#include "platform/libretro/retro_comptoir.h"
 
 #include <algorithm>
 #include <array>
@@ -130,6 +131,13 @@ struct InteriorTable {
 	std::string id;
 	Point center { -1, -1 };
 	std::vector<Point> seats;
+	// (12/12, comptoir sans tabourets, demande du user) "stand": true : places DEBOUT contre un comptoir. "face" : [dx, dy]
+	// vers le comptoir (le heros s'y tourne) ; "approach" : cases proches cote salle ou le heros qui s'arrete est mene seul
+	// a la place libre la plus proche (UpdateCounterApproach). Les places gardent leur table et leur numero (canal BAR,
+	// vocal de proximite, me.json : "seated" vrai = a sa place au comptoir).
+	bool stand = false;
+	Displacement face { 0, 0 };
+	std::vector<Point> approach;
 };
 // A piece of furniture drawn with our own sprite (nelfeplay/.../objects).
 // Three ways to stand, chosen by the tile "at":
@@ -375,6 +383,13 @@ struct HavenState {
 	int seatNumber = 0;
 	bool seated = false;
 	uint32_t seatReservedAt = 0;
+	// Comptoir (12/12) : le heros arrete sur une case d'approche est mene a une place libre, seulement s'il est arme : il
+	// l'est hors des cases du comptoir, desarme quand il quitte une place (un seul geste le libere, jamais repris en
+	// passant par les cases voisines) ; immobile depuis counterStillSince sur counterStillTile.
+	bool counterArmed = true;
+	Point counterStillTile { -1, -1 };
+	uint32_t counterStillSince = 0;
+	bool counterFullLogged = false;
 	// Gillian's gallery (lot 10b): skeleton captains on the map at this visit (-1: not there yet), those
 	// killed at earlier visits (taken off the map), the most killed in all.
 	int galleryPlaced = -1;
@@ -995,6 +1010,18 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 						if (PointFrom(&seat, tile)) table.seats.push_back(tile);
 					}
 				}
+				if (const JsonValue *stand = item.Get("stand"); stand != nullptr && stand->kind == JsonValue::Bool) table.stand = stand->boolean;
+				if (const JsonValue *face = item.Get("face"); face != nullptr && face->kind == JsonValue::Array && face->items.size() >= 2
+				    && face->items[0].kind == JsonValue::Number && face->items[1].kind == JsonValue::Number)
+					table.face = { std::clamp(static_cast<int>(std::lround(face->items[0].number)), -1, 1),
+						std::clamp(static_cast<int>(std::lround(face->items[1].number)), -1, 1) };
+				if (const JsonValue *approach = item.Get("approach"); approach != nullptr && approach->kind == JsonValue::Array) {
+					for (const auto &at : approach->items) {
+						Point tile;
+						if (PointFrom(&at, tile)) table.approach.push_back(tile);
+					}
+				}
+				if (table.stand && table.face == Displacement { 0, 0 }) table.stand = false; // sans "face", une table ordinaire
 				if (!table.id.empty() && !table.seats.empty()) layout.tables.push_back(std::move(table));
 			}
 		}
@@ -1287,6 +1314,9 @@ void ReleaseSeat(bool standUp = false)
 		RetroCoreLogInfo("Haven: seat released (" + room->tables[H.seatTable].id + " " + std::to_string(H.seatNumber) + ").");
 	else if (H.seatTable >= 0)
 		RetroCoreLogInfo("Haven: seat released.");
+	// Une place du comptoir quittee : pas de nouvelle approche avant d'etre sorti des cases du comptoir (12/12).
+	if (H.seatTable >= 0 && room != nullptr && H.seatTable < static_cast<int>(room->tables.size()) && room->tables[H.seatTable].stand)
+		H.counterArmed = false;
 	H.seatTable = -1;
 	H.seatNumber = 0;
 	H.seated = false;
@@ -1313,6 +1343,20 @@ void UpdateSeat(uint32_t now)
 	const InteriorTable &table = room->tables[H.seatTable];
 	const Point tile = table.seats[H.seatNumber - 1];
 	if (!H.seated) {
+		if (table.stand && player.position.tile == tile && player._pmode == PM_STAND) {
+			// Comptoir (12/12) : debout a sa place, tourne vers le comptoir, au repos (aucune feuille « accoude » livree) ;
+			// pas de message : le service du barman suit (retro_comptoir.cpp).
+			H.seated = true;
+			StartStand(player, GetDirection(tile, tile + table.face));
+			RetroCoreLogInfo("Haven: at the counter (" + table.id + " " + std::to_string(H.seatNumber) + ").");
+			return;
+		}
+		if (table.stand && player.position.tile != tile && player._pmode == PM_STAND && player.walkpath[0] == WALK_NONE
+		    && now - H.seatReservedAt > 400) {
+			// Le joueur a pris la main pendant la marche vers le comptoir : la place est rendue tout de suite.
+			ReleaseSeat();
+			return;
+		}
 		if (player.position.tile == tile && player._pmode == PM_STAND) {
 			H.seated = true;
 			if (table.center.x >= 0) StartStand(player, GetDirection(tile, table.center));
@@ -1348,6 +1392,84 @@ void Sit(const InteriorLayout &room, int table, int seat)
 	RetroCoreLogInfo("Haven: seat reserved (" + room.tables[table].id + " " + std::to_string(seat) + ").");
 }
 
+// Comptoir (12/12, demande du user : « quand on sera sur une tuile proche du bar, on s'avancera vers le bar et on restera
+// la ») : le heros qui s'ARRETE sur une case d'approche d'une table "stand" (ou sur une de ses places libres) y est mene
+// seul, a la place libre la plus proche (a egalite la plus droite). Seulement s'il est arme (venu de plus loin) et immobile
+// depuis 350 ms, sans menu ouvert ni marche commandee. Le geste de depart le libere (UpdateSeat) et le desarme.
+void UpdateCounterApproach(const InteriorLayout &room, uint32_t now)
+{
+	if (MyPlayer == nullptr || H.seatTable >= 0) return;
+	const Player &player = *MyPlayer;
+	const Point hero = player.position.tile;
+	int table = -1;
+	for (size_t t = 0; t < room.tables.size() && table < 0; t++) {
+		const InteriorTable &candidate = room.tables[t];
+		if (!candidate.stand) continue;
+		if (std::find(candidate.approach.begin(), candidate.approach.end(), hero) != candidate.approach.end()
+		    || std::find(candidate.seats.begin(), candidate.seats.end(), hero) != candidate.seats.end())
+			table = static_cast<int>(t);
+	}
+	if (table < 0) {
+		if (!H.counterArmed) RetroCoreLogInfo("Haven: counter approach armed again.");
+		H.counterArmed = true;
+		H.counterFullLogged = false;
+		H.counterStillTile = { -1, -1 };
+		return;
+	}
+	if (!H.counterArmed) return;
+	const bool still = player._pmode == PM_STAND && player.walkpath[0] == WALK_NONE && player.destAction == ACTION_NONE
+	    && stextflag == TalkID::None && !qtextflag && H.pendingTalk.empty() && !RetroHavenUiModal();
+	if (!still) {
+		H.counterStillTile = { -1, -1 };
+		return;
+	}
+	if (H.counterStillTile != hero) {
+		H.counterStillTile = hero;
+		H.counterStillSince = now;
+		return;
+	}
+	if (now - H.counterStillSince < 350) return;
+	const InteriorTable &counter = room.tables[table];
+	int best = 0;
+	long long bestKey = 1LL << 60;
+	for (size_t s = 0; s < counter.seats.size(); s++) {
+		if (SeatTaken(room, table, static_cast<int>(s) + 1)) continue;
+		const Point seat = counter.seats[s];
+		const int dx = seat.x - hero.x, dy = seat.y - hero.y;
+		const long long key = TileDistance(hero, seat) * 1000LL + dx * dx + dy * dy;
+		if (key < bestKey) {
+			bestKey = key;
+			best = static_cast<int>(s) + 1;
+		}
+	}
+	if (best == 0) {
+		if (!H.counterFullLogged) RetroCoreLogInfo("Haven: counter " + counter.id + " full, no place for the hero.");
+		H.counterFullLogged = true;
+		return;
+	}
+	RetroCoreLogInfo("Haven: counter approach from " + std::to_string(hero.x) + "," + std::to_string(hero.y) + " -> " + counter.id + " "
+	    + std::to_string(best) + ".");
+	Sit(room, table, best);
+}
+
+// La place du comptoir tenue par le heros local (table "stand", atteinte), nullptr sinon.
+const InteriorTable *HeroCounter()
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr || !H.seated || H.seatTable < 0 || H.seatTable >= static_cast<int>(room->tables.size())) return nullptr;
+	const InteriorTable &table = room->tables[H.seatTable];
+	return table.stand ? &table : nullptr;
+}
+
+bool StandTableHere(const std::string &id)
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr) return false;
+	for (const InteriorTable &table : room->tables)
+		if (table.id == id) return table.stand;
+	return false;
+}
+
 // Taverne v2 (11/12) : qui est assis ou (fantomes du lieu et heros local), moderateur present dans la salle, table des
 // amis rejointe en virtuel ; retro_taverne.cpp en tire les couverts, la place libre et le signal du moderateur.
 void UpdateTaverne(uint32_t now)
@@ -1370,6 +1492,16 @@ void UpdateTaverne(uint32_t now)
 		sitters.push_back({ room->tables[H.seatTable].id, H.seatNumber, H.seated, true });
 	RetroTaverneUpdate(now, sitters, moderator, moderatorName);
 	RetroTaverneHeroMoved(MyPlayer->position.tile);
+	// Comptoir (12/12) : le barman sert le heros arrive a sa place (chope et petite phrase, retro_comptoir.cpp).
+	RetroComptoirPlace counter;
+	if (const InteriorTable *table = HeroCounter(); table != nullptr) {
+		counter.at = true;
+		counter.table = table->id;
+		counter.seat = H.seatNumber;
+		counter.hero = MyPlayer->position.tile;
+		counter.counter = counter.hero + table->face;
+	}
+	RetroComptoirUpdate(now, place, counter);
 }
 
 // The hero leaves an interior as if from the door of its house: exported heroes
@@ -1994,6 +2126,7 @@ void RetroHavenUpdate()
 	if (H.place != CurrentPlace()) {
 		H.place = CurrentPlace();
 		ReleaseSeat();
+		RetroComptoirUpdate(now, H.place.c_str(), {}); // le service en cours s'arrete (barman rendu a sa journee, bulle retiree)
 		RetroTaverneLeaveVirtual();
 		RetroCoreLogInfo("Haven: hero in " + H.place + ".");
 		if (RetroExpeditionUnderway()) RetroExpeditionBackInHaven();
@@ -2001,6 +2134,7 @@ void RetroHavenUpdate()
 	if (Here() != nullptr) {
 		const RetroPerfScope perf(PerfHvSiege);
 		UpdateSeat(now);
+		UpdateCounterApproach(*Here(), now);
 		UpdateViewLight(now);
 		UpdateTaverne(now);
 	}
@@ -2234,7 +2368,9 @@ void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBu
 		ClxSprite sprite = list[frame];
 		// Animations sociales (11/12) : assis a une table, ou la pose annoncee par l'API ; jamais en marche.
 		if (!ghost.walking) {
-			if (const std::optional<ClxSprite> social = RetroAnimSocialeSpriteFantome(ghost.id, ghost.heroClass, model->_pgfxnum, ghost.shownDir & 7, ghost.seated, ghost.anim, ghost.table == "bar")) sprite = *social;
+			// Au comptoir sans tabourets (table "stand", 12/12) : debout, l'allure native (ou la pose annoncee).
+			const bool sits = ghost.seated && !StandTableHere(ghost.table);
+			if (const std::optional<ClxSprite> social = RetroAnimSocialeSpriteFantome(ghost.id, ghost.heroClass, model->_pgfxnum, ghost.shownDir & 7, sits, ghost.anim, ghost.table == "bar")) sprite = *social;
 		}
 		const float fx = ghost.x - static_cast<float>(tileX);
 		const float fy = ghost.y - static_cast<float>(tileY);
@@ -2270,6 +2406,7 @@ void RetroHavenDrawNames(const Surface &out, bool zoomed)
 			    { .flags = UiFlags::AlignCenter | UiFlags::ColorRed | UiFlags::Outlined });
 	}
 	H.labels.clear();
+	RetroComptoirDrawBubble(out, zoomed); // la petite phrase du barman, au-dessus de lui (12/12)
 }
 
 bool RetroHavenInInterior()
@@ -3566,6 +3703,25 @@ const FolkSpot *FacedFolkSeated(const std::vector<FolkSpot> &folk, Point hero)
 	return nullptr;
 }
 
+// Au comptoir (12/12) : la personne de l'autre cote du comptoir (du cote de "face"), a deux cases au plus, la plus proche.
+const FolkSpot *CounterFolk(const std::vector<FolkSpot> &folk, Point hero)
+{
+	const InteriorTable *counter = HeroCounter();
+	if (counter == nullptr) return nullptr;
+	const FolkSpot *best = nullptr;
+	int bestKey = 1 << 30;
+	for (const FolkSpot &f : folk) {
+		const int dx = f.tile.x - hero.x, dy = f.tile.y - hero.y;
+		if (TileDistance(hero, f.tile) > 2 || dx * counter->face.deltaX + dy * counter->face.deltaY <= 0) continue;
+		const int key = TileDistance(hero, f.tile) * 100 + dx * dx + dy * dy;
+		if (key < bestKey) {
+			bestKey = key;
+			best = &f;
+		}
+	}
+	return best;
+}
+
 bool ObjectAtHand(Point hero)
 {
 	return ObjectUnderCursor != nullptr && ObjectUnderCursor->_oSelFlag != 0 && TileDistance(hero, ObjectUnderCursor->position) <= 1;
@@ -3582,6 +3738,7 @@ void RetroHavenHoverFolkGamepad()
 	// where he stands, else (no free seat at hand, not seated) the nearest within
 	// 6 tiles, to whom he will walk like to a townsperson.
 	const FolkSpot *best = H.seated ? FacedFolkSeated(folk, hero) : TalkableFolk(folk, hero);
+	if (best == nullptr && HeroCounter() != nullptr) best = CounterFolk(folk, hero); // au comptoir : qui le tient (12/12)
 	// Un objet voisin ou une place libre a portee garde la visee, sauf si le heros regarde l'habitant (12/12).
 	// Regle unique (1249f) : de meme un objet voisin (le coffre) ne laisse pas viser un habitant plus loin.
 	if (best != nullptr && !FacesFolk(hero, best->tile) && (ObjectAtHand(hero) || (!H.seated && SeatAtHand(*room, hero)))) return;
@@ -3814,6 +3971,15 @@ bool RetroHavenInteriorAction()
 		if (const FolkSpot *f = FacedFolkSeated(folk, hero); f != nullptr) {
 			const FolkSpot chosen = *f;
 			return TalkToFolk(chosen.id, chosen.tile);
+		}
+		// Au comptoir (12/12) : debout, rien a « lever » ; A parle a qui tient le comptoir en face (Ogden, deux cases au
+		// plus), sinon l'action ordinaire. On part par un geste de deplacement.
+		if (HeroCounter() != nullptr) {
+			if (const FolkSpot *f = CounterFolk(folk, hero); f != nullptr) {
+				const FolkSpot chosen = *f;
+				return TalkToFolk(chosen.id, chosen.tile);
+			}
+			return false;
 		}
 		ReleaseSeat(true);
 		InitDiabloMsg(_("You stand up."));

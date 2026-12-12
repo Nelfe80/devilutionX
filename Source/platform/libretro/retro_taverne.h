@@ -8,7 +8,9 @@
 //   s'asseoir), "friends" (table des amis) ; "visible" : places visibles (3) ; "fill": "order" : places 1, 2, 3 dans l'ordre
 //   d'arrivee (la premiere libre, jamais la plus proche) ;
 // - table "service" : par place, les calques poses quand quelqu'un s'attable (assiette, chope pleine puis vide), accroches
-//   a un meuble ("on" = son id) avec un decalage de dessin ;
+//   a un meuble ("on" = son id) avec un decalage de dessin, ou poses sur une case ("at", 12/12 : le comptoir peint) ;
+// - table "stand" (12/12) : places debout au comptoir ; la chope du heros local vient du barman (retro_comptoir.cpp,
+//   RetroTaverneServed), celle d'un fantome de la minuterie ; elle disparait des qu'on quitte la place ;
 // - table "free" : par place, le calque de la PLACE LIBRE qui invite (table des amis), pose a la prochaine place libre tant
 //   que la table n'est pas pleine ;
 // - "tavern" : "folk_walkthrough" (Ogden et les gens de la salle se traversent), "zones" (cuisine, bar, salle : la zone du
@@ -58,6 +60,9 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 
 // scrollrt.cpp, DrawObject : les calques du meuble (couverts, chope, place libre), dessines juste apres lui, au meme point.
 void RetroTaverneDrawLayers(const Surface &out, const Object &object, Point screenPosition);
+// scrollrt.cpp, DrawDungeon (12/12) : les calques poses sur une CASE (service "at" : la chope du comptoir sans tabourets),
+// dessines apres la case et avant les personnages qui s'y tiennent.
+void RetroTaverneDrawTile(const Surface &out, Point tile, Point targetBufferPosition);
 
 // Les gens de la salle (Ogden...) se traversent (decision du user du 11/12, taverne seulement).
 bool RetroTaverneFolkWalkthrough();

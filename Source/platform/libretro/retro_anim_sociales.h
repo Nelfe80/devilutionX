@@ -56,6 +56,9 @@ int RetroAnimSocialeHauteurHabitant(std::string_view habitant);
 // Image en cours (comptee a partir de 1, comme INTEGRATION.md) du geste ou de la pose de l'habitant, 0 sans animation sociale.
 // Evenements de la livraison du 11/12 : gillian serve image 5 (couvert pose), ogden set_mug_table image 5 (chope sur la table).
 int RetroAnimSocialeImageHabitant(std::string_view habitant);
+// Duree en ms du geste `nom` de l'habitant joue une fois a la cadence par defaut (100 ms par image), 0 si la feuille manque
+// (12/12, service du comptoir : enchainer remplir la chope puis la tendre, poser la chope au bon moment).
+uint32_t RetroAnimSocialeDureeHabitant(std::string_view habitant, std::string_view nom);
 
 // Figurant : un personnage dessine seulement (aucun objet, aucune collision, rien sur le reseau) dans un lieu (« town »
 // ou l'id d'un interieur), feuille d'habitant `feuille` (« celia_walk », « villageoise_idle »...). de == a : il reste sur
