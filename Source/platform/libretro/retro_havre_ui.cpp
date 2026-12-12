@@ -3270,7 +3270,9 @@ void PromoteTracked(const std::vector<JournalEntry> &entries, const std::string 
 
 void UpdateTrackProgress(uint32_t now)
 {
-	const std::vector<JournalEntry> entries = JournalEntries();
+	// (integration 1249g) Meme liste que le suivi affiche (JournalEntriesNow, refaite au changement de l'etat ou toutes
+	// les 250 ms) : plus de seconde reconstruction complete a chaque releve. PromoteTracked n'en relit pas d'autre.
+	const std::vector<JournalEntry> &entries = JournalEntriesNow();
 	std::map<std::string, std::string> seen;
 	for (const JournalEntry &e : entries) {
 		if (e.done || e.id.empty()) continue;
