@@ -67,6 +67,7 @@
 #include "platform/libretro/retro_taverne.h"
 #include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_perf.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ville_jour.h"
 #endif
@@ -1431,7 +1432,10 @@ void DrawView(const Surface &out, Point startPosition)
 #endif
 		DrawPlrMsg(out);
 #ifdef DEVILUTIONX_LIBRETRO
-	RetroHavenUiDraw(out); // NelfePlay : interfaces du havre (groupe, proches, invitation, discussion, dialogue)
+	{
+		const RetroPerfScope perf(PerfUiDraw);
+		RetroHavenUiDraw(out); // NelfePlay : interfaces du havre (groupe, proches, invitation, discussion, dialogue)
+	}
 	RetroEventsDraw(out); // NelfePlay lot L5 : bandeau de l'evenement du village
 #endif
 	gmenu_draw(out);
@@ -1823,6 +1827,9 @@ void DrawAndBlit()
 	if (!gbRunGame || HeadlessMode) {
 		return;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	const RetroPerfScope perf(PerfDraw);
+#endif
 
 	int hgt = 0;
 	bool drawHealth = IsRedrawComponent(PanelDrawComponent::Health);

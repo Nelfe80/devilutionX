@@ -2,6 +2,7 @@
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_anim_sociales.h"
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_perf.h"
 #include "platform/libretro/retro_expedition.h"
 #include "platform/libretro/retro_quetes.h"
 #include "platform/libretro/retro_checkpoint_store.h"
@@ -2201,6 +2202,7 @@ namespace {
 // A value of haven/player.ini ("key=value" lines), empty if missing.
 std::string HavenIniValue(const std::string &key)
 {
+	const RetroPerfScope perf(PerfIni);
 	std::error_code error;
 	const auto ini = H.root / "player.ini";
 	if (!std::filesystem::is_regular_file(ini, error)) return {};

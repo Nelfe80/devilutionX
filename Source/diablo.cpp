@@ -13,6 +13,7 @@
 #include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_live_group.h"
+#include "platform/libretro/retro_perf.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ville_jour.h"
 #include "platform/libretro/retro_runtime.h"
@@ -888,9 +889,18 @@ void RunGameLoop(interface_mode uMsg, bool restoredState = false)
 	while (gbRunGame) {
 #ifdef DEVILUTIONX_LIBRETRO
 		RetroCheckpointUpdate();
-		RetroHavenUpdate();
-		RetroHavenUiUpdate(); // NelfePlay : interfaces du havre
-		RetroLiveGroupUpdate(); // NelfePlay : groupe du havre par le netplay a chaud
+		{
+			const RetroPerfScope perf(PerfHavenUpdate);
+			RetroHavenUpdate();
+		}
+		{
+			const RetroPerfScope perf(PerfUiUpdate);
+			RetroHavenUiUpdate(); // NelfePlay : interfaces du havre
+		}
+		{
+			const RetroPerfScope perf(PerfLiveGroup);
+			RetroLiveGroupUpdate(); // NelfePlay : groupe du havre par le netplay a chaud
+		}
 #endif
 
 #ifdef _DEBUG
@@ -3364,6 +3374,9 @@ void LoadGameLevel(bool firstflag, lvl_entry lvldir)
 
 bool game_loop(bool bStartup)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	const RetroPerfScope perf(PerfGameLoop);
+#endif
 	uint16_t wait = bStartup ? sgGameInitInfo.nTickRate * 3 : 3;
 
 	for (unsigned i = 0; i < wait; i++) {
