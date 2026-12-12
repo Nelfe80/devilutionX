@@ -27,6 +27,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -2199,13 +2200,46 @@ bool RetroHavenTownLike()
 
 namespace {
 
-// A value of haven/player.ini ("key=value" lines), empty if missing.
-std::string HavenIniValue(const std::string &key)
+// haven/player.ini ("key=value" lines) read once, then again only when it changes on the disk (12/12, slowdowns of the
+// haven: the tracker, the journal and the signals of the townsfolk asked it 30 to 60 times a frame, each time opening
+// and reading the file). Its date and size are looked at most every IniCheckMs; the first line of a key wins, as before.
+constexpr uint32_t IniCheckMs = 250;
+uint64_t StateVersion = 1; // changes with any key of the hero (RetroHavenStateVersion)
+
+struct IniCache {
+	std::filesystem::path path;
+	bool loaded = false;
+	bool exists = false;
+	std::filesystem::file_time_type time {};
+	uintmax_t size = 0;
+	uint32_t checkedAt = 0;
+	std::map<std::string, std::string, std::less<>> values;
+};
+
+IniCache &PlayerIni()
 {
-	const RetroPerfScope perf(PerfIni);
-	std::error_code error;
+	static IniCache cache;
 	const auto ini = H.root / "player.ini";
-	if (!std::filesystem::is_regular_file(ini, error)) return {};
+	const uint32_t now = SDL_GetTicks();
+	if (cache.loaded && cache.path == ini && now - cache.checkedAt < IniCheckMs) return cache;
+	cache.checkedAt = now;
+	std::error_code error;
+	const bool exists = std::filesystem::is_regular_file(ini, error);
+	std::filesystem::file_time_type time {};
+	uintmax_t size = 0;
+	if (exists) {
+		time = std::filesystem::last_write_time(ini, error);
+		size = std::filesystem::file_size(ini, error);
+	}
+	if (cache.loaded && cache.path == ini && cache.exists == exists && cache.time == time && cache.size == size) return cache;
+	cache.loaded = true;
+	cache.path = ini;
+	cache.exists = exists;
+	cache.time = time;
+	cache.size = size;
+	cache.values.clear();
+	StateVersion++;
+	if (!exists) return cache;
 	try {
 		const Bytes bytes = checkpoint::ReadFile(ini, 16384);
 		const std::string text(bytes.begin(), bytes.end());
@@ -2215,12 +2249,25 @@ std::string HavenIniValue(const std::string &key)
 			if (end == std::string::npos) end = text.size();
 			std::string line = text.substr(start, end - start);
 			while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-			if (line.size() > key.size() && line.compare(0, key.size(), key) == 0 && line[key.size()] == '=') return line.substr(key.size() + 1);
+			if (const size_t equal = line.find('='); equal != std::string::npos && equal > 0)
+				cache.values.emplace(line.substr(0, equal), line.substr(equal + 1)); // the first line of a key wins
 			start = end + 1;
 		}
 	} catch (const std::exception &) {
+		cache.values.clear();
 	}
-	return {};
+	return cache;
+}
+
+// A value of haven/player.ini ("key=value" lines), empty if missing.
+std::string HavenIniValue(const std::string &key)
+{
+	const RetroPerfScope perf(PerfIni);
+	static std::mutex lock; // the engine thread reads it; the lock keeps any other reader safe
+	const std::lock_guard<std::mutex> guard(lock);
+	const IniCache &ini = PlayerIni();
+	const auto it = ini.values.find(key);
+	return it != ini.values.end() ? it->second : std::string();
 }
 
 // The state of an interior for this visit: player.ini "state.<id>=<name>" when
@@ -3603,6 +3650,7 @@ void RetroHavenSetState(const std::string &key, const std::string &value)
 	if (value.empty() ? it == H.ownedKeys.end() : (it != H.ownedKeys.end() && it->second == value)) return;
 	if (value.empty()) H.ownedKeys.erase(it);
 	else H.ownedKeys[key] = value;
+	StateVersion++;
 	if (key.rfind("state.", 0) == 0) H.sessionStates[key.substr(6)] = value;
 	std::string json = "{\"t\":" + std::to_string(EpochMs()) + ",\"keys\":{";
 	bool first = true;
@@ -3845,6 +3893,12 @@ bool RetroHavenInteriorAction()
 // Acces en lecture pour les cadres du groupe et des proches : le dossier
 // d'echange, le lieu du heros, les fantomes du meme lieu, et un portrait de
 // classe dessine avec le sprite du jeu (aucun art ajoute).
+uint64_t RetroHavenStateVersion()
+{
+	if (H.active) HavenIniValue({}); // looks at player.ini (at most every IniCheckMs)
+	return StateVersion;
+}
+
 std::string RetroHavenStateValue(const std::string &key)
 {
 	if (!H.active) return {};
