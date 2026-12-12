@@ -2917,15 +2917,62 @@ void KindIcon(const Surface &out, Point at, const JournalEntry &e)
 	}
 }
 
+// L'etape en cours d'une quete (12/12, revue du maitre) : UN texte et UN compte. Livraison (plusieurs destinataires d'un
+// objet chacun) : le premier destinataire restant et « servis/total » ; sinon le premier objectif non fait et son compte ;
+// a rendre : « Retourner voir X ».
+struct Step {
+	std::string text, count;
+};
+
+Step CurrentStep(const JournalEntry &e)
+{
+	if (e.done) return { T("jl_done"), {} };
+	if (e.toReturn) return { e.giverName.empty() ? T("jl_return") : Tf("jl_back_to", e.giverName), {} };
+	const std::vector<RetroQuetesObjective> &ob = e.objectives;
+	const bool delivery = ob.size() > 1 && std::all_of(ob.begin(), ob.end(), [](const RetroQuetesObjective &o) { return o.need == 1; });
+	if (delivery) {
+		const int served = static_cast<int>(std::count_if(ob.begin(), ob.end(), [](const RetroQuetesObjective &o) { return o.done; }));
+		auto next = std::find_if(ob.begin(), ob.end(), [](const RetroQuetesObjective &o) { return !o.done; });
+		return { next != ob.end() ? next->text : e.objective, std::to_string(served) + "/" + std::to_string(ob.size()) };
+	}
+	for (const RetroQuetesObjective &o : ob)
+		if (!o.done && o.need > 0) return { o.text, std::to_string(std::min(o.have, o.need)) + "/" + std::to_string(o.need) };
+	for (const RetroQuetesObjective &o : ob)
+		if (!o.done) return { o.text, {} };
+	return { e.objective, {} };
+}
+
+// La valeur de la colonne d'avancement de la liste : « à rendre », « terminée », ou le compte de l'etape en cours.
 std::string ShortProgress(const JournalEntry &e)
 {
 	if (e.done) return T("jl_done");
 	if (e.toReturn) return T("jl_return");
-	return e.progress;
+	return CurrentStep(e).count;
+}
+
+// Couleur du titre selon le genre (or histoire, bleu quetes, orange evenement ; la police n'a ni violet ni vert : classe
+// en blanc, journaliere en jaune, l'icone garde la vraie couleur du genre).
+UiFlags KindColor(const JournalEntry &e)
+{
+	if (e.native >= 0) return UiFlags::ColorWhitegold;
+	switch (e.kind) {
+	case HavenQuestKind::Story: return UiFlags::ColorGold;
+	case HavenQuestKind::Class: return UiFlags::ColorWhite;
+	case HavenQuestKind::Daily: return UiFlags::ColorYellow;
+	case HavenQuestKind::Event: return UiFlags::ColorOrange;
+	default: return UiFlags::ColorBlue;
+	}
+}
+
+// Texte de petite police raccourci avec « .. » pour tenir dans width.
+std::string SmallFit(const std::string &text, int width)
+{
+	return Fit(Small(text), width);
 }
 
 // Suivi en haut a droite (sous PROCHES s'il y a du monde, sinon a sa place) : petite police, sans cadre, aligne a
-// gauche, trois quetes au plus (« Les remèdes de Pepin - Farnham 3/4 »).
+// gauche, trois quetes au plus, DEUX lignes par quete comme WoW (12/12, revue du maitre) : le titre (couleur du genre),
+// puis en retrait l'etape en cours et son compte (« Déchus tués 3/8 ») ; le compte n'est jamais coupe.
 constexpr int TrackWidth = 200;
 
 void DrawTracker(const Surface &out, int top)
@@ -2939,10 +2986,17 @@ void DrawTracker(const Surface &out, int top)
 		auto it = std::find_if(entries.begin(), entries.end(), [&](const JournalEntry &e) { return e.id == id && !e.done; });
 		if (it == entries.end()) continue;
 		KindIcon(out, { x, y + 3 }, *it);
-		const std::string progress = ShortProgress(*it);
-		const std::string text = progress.empty() ? it->title : it->title + " - " + progress;
-		SmallLine(out, text, { x + 11, y }, width - 11, it->toReturn ? UiFlags::ColorGold : UiFlags::ColorWhite);
-		y += SmallPitch + 1;
+		SmallLine(out, it->title, { x + 11, y }, width - 11, KindColor(*it));
+		y += SmallPitch;
+		const Step step = CurrentStep(*it);
+		const int countW = step.count.empty() ? 0 : SmallWidth(step.count) + 5;
+		const std::string text = SmallFit(step.text, width - 19 - countW);
+		const UiFlags stepColor = it->toReturn ? UiFlags::ColorGold : UiFlags::ColorWhitegold;
+		DrawString(out, text, Rectangle { { x + 19, y }, Size { width - 19, 12 } }, { .flags = stepColor | UiFlags::Outlined, .spacing = 1 });
+		if (!step.count.empty())
+			DrawString(out, Small(step.count), Rectangle { { x + 19 + GetLineWidth(text, GameFont12, 1) + 5, y }, Size { countW, 12 } },
+			    { .flags = UiFlags::ColorWhite | UiFlags::Outlined, .spacing = 1 });
+		y += SmallPitch + 3;
 	}
 }
 
@@ -2969,6 +3023,10 @@ void JournalHeader(const Surface &out, const std::string &text, int y)
 	const Point a = JP(JX + 2, y + 11);
 	DrawHorizontalLine(out, a, JWidth - 6, GoldDark);
 }
+
+constexpr int ProgressColumn = 52; // colonne d'avancement de la liste (« à rendre », « terminée », « 12/20 »)
+int SheetScroll = 0;               // fiche : premiere ligne visible
+int SheetLines = 0, SheetRoom = 0; // fiche : lignes du contenu, lignes visibles
 
 void DrawJournalList(const Surface &out, const std::vector<JournalEntry> &entries)
 {
@@ -3025,17 +3083,18 @@ void DrawJournalList(const Surface &out, const std::vector<JournalEntry> &entrie
 			for (int r = 0; r < 4; r++) DrawVerticalLine(out, c + Displacement { r, r }, 7 - 2 * r, GoldLight);
 		}
 		KindIcon(out, JP(JX + 10, vy + 2), e);
+		// (12/12, revue du maitre) UNE valeur d'avancement, alignee a droite dans une colonne FIXE ; la coche du suivi juste
+		// avant elle ; le titre coupe avec « .. » avant la coche, jamais dessous.
 		const std::string progress = ShortProgress(e);
-		const int progressW = progress.empty() ? 0 : SmallWidth(progress) + 4;
 		const bool isTracked = !e.done && IsTracked(tracked, e.id);
 		const UiFlags titleColor = e.done ? UiFlags::ColorWhitegold : marked ? UiFlags::ColorWhite : UiFlags::ColorWhitegold;
-		SmallLine(out, e.title, JP(JX + 21, vy), JWidth - 21 - progressW - (isTracked ? 10 : 0), titleColor);
+		SmallLine(out, e.title, JP(JX + 21, vy), JWidth - 21 - ProgressColumn - 12, titleColor);
 		if (!progress.empty())
-			DrawString(out, Small(progress), Rectangle { JP(JX + JWidth - progressW - 2, vy), Size { progressW, 12 } },
+			DrawString(out, SmallFit(progress, ProgressColumn), Rectangle { JP(JX + JWidth - ProgressColumn - 2, vy), Size { ProgressColumn, 12 } },
 			    { .flags = (e.toReturn ? UiFlags::ColorGold : UiFlags::ColorWhitegold) | UiFlags::AlignRight | UiFlags::Outlined, .spacing = 1 });
 		if (isTracked) {
-			// Suivie : une coche doree avant l'avancement.
-			const Point k = JP(JX + JWidth - progressW - 11, vy + 4);
+			// Suivie : une coche doree avant la colonne d'avancement.
+			const Point k = JP(JX + JWidth - ProgressColumn - 11, vy + 4);
 			for (int t = 0; t < 3; t++) out[k + Displacement { t, 2 + t }] = GoldLight;
 			for (int t = 0; t < 5; t++) out[k + Displacement { 2 + t, 4 - t }] = GoldLight;
 		}
@@ -3058,6 +3117,14 @@ void CheckBox(const Surface &out, Point at, bool checked)
 	for (int t = 0; t < 5; t++) out[at + Displacement { 3 + t, 5 - t - 1 }] = GoldLight;
 }
 
+// Fiche (12/12, revue du maitre) : tout le texte se lit ; ce qui depasse defile (croix haut/bas, fleches ^ v).
+struct SheetLine {
+	int kind; // 0 intertitre, 1 objectif (case), 2 suite d'objectif, 3 texte
+	std::string text, count;
+	bool done = false;
+	UiFlags color = UiFlags::ColorWhitegold;
+};
+
 void DrawJournalSheet(const Surface &out, const std::vector<JournalEntry> &entries, const JournalEntry &e)
 {
 	int y = JTop;
@@ -3068,71 +3135,92 @@ void DrawJournalSheet(const Surface &out, const std::vector<JournalEntry> &entri
 		SmallLine(out, e.place.empty() ? Tf("jl_given_short", e.giverName) : Tf("jl_given", e.giverName, e.place), JP(x, y), w, UiFlags::ColorWhitegold);
 		y += 13;
 	}
-	JournalHeader(out, T("jl_objectives"), y);
-	y += 15;
+	const auto split = [](const std::string &wrap) {
+		std::vector<std::string> parts;
+		size_t start = 0;
+		while (start <= wrap.size()) {
+			size_t end = wrap.find('\n', start);
+			if (end == std::string::npos) end = wrap.size();
+			parts.push_back(wrap.substr(start, end - start));
+			start = end + 1;
+		}
+		return parts;
+	};
+	std::vector<SheetLine> lines;
+	lines.push_back({ 0, T("jl_objectives") });
 	std::vector<RetroQuetesObjective> objectives = e.objectives;
 	if (objectives.empty() && !e.objective.empty()) objectives.push_back(Objective(e.objective, 0, 0, e.done));
 	if (!e.giverName.empty() && e.haven) objectives.push_back(Objective(Tf("jl_back_to", e.giverName), 0, 0, e.done));
 	for (const RetroQuetesObjective &o : objectives) {
-		if (y > JTop + JHeight - 90) break;
-		CheckBox(out, JP(x, y + 2), o.done);
 		const std::string count = o.need > 0 ? std::to_string(std::min(o.have, o.need)) + "/" + std::to_string(o.need) : std::string();
 		const int countW = count.empty() ? 0 : SmallWidth(count) + 4;
-		// Objectif sans compteur (texte long d'une quete sans fiche) : sur plusieurs lignes.
-		if (o.need == 0 && SmallWidth(o.text) > w - 12) {
-			const std::string wrap = WordWrapString(Small(o.text), w - 12, GameFont12, 1);
-			const int n = std::min(4, static_cast<int>(std::count(wrap.begin(), wrap.end(), '\n')) + 1);
-			DrawString(out, wrap, Rectangle { JP(x + 11, y), Size { w - 12, n * SmallPitch } },
-			    { .flags = (o.done ? UiFlags::ColorWhitegold : UiFlags::ColorWhite) | UiFlags::Outlined, .spacing = 1, .lineHeight = SmallPitch });
-			y += n * SmallPitch + 2;
-			continue;
-		}
-		SmallLine(out, o.text, JP(x + 11, y), w - 12 - countW, o.done ? UiFlags::ColorWhitegold : UiFlags::ColorWhite);
-		if (!count.empty())
-			DrawString(out, Small(count), Rectangle { JP(x + w - countW, y), Size { countW, 12 } },
-			    { .flags = (o.done ? UiFlags::ColorGold : UiFlags::ColorWhite) | UiFlags::AlignRight | UiFlags::Outlined, .spacing = 1 });
-		y += 13;
+		const std::vector<std::string> parts = split(WordWrapString(Small(o.text), w - 12 - countW, GameFont12, 1));
+		for (size_t k = 0; k < parts.size(); k++)
+			lines.push_back({ k == 0 ? 1 : 2, parts[k], k == 0 ? count : std::string(), o.done, o.done ? UiFlags::ColorWhitegold : UiFlags::ColorWhite });
 	}
-	// Recompense en bas, recit entre les deux (coupe s'il manque de place).
+	if (!e.story.empty()) {
+		lines.push_back({ 3, std::string() });
+		for (const std::string &part : split(WordWrapString("\xC2\xAB " + e.story + " \xC2\xBB", w, GameFont12, 1)))
+			lines.push_back({ 3, part, {}, false, UiFlags::ColorWhitegold });
+	}
 	std::string reward;
 	if (e.gold > 0) reward += Tf("jl_gold", e.gold);
 	if (e.xp > 0) reward += (reward.empty() ? "" : ", ") + Tf("jl_xp", e.xp);
 	if (!e.rewardItem.empty()) reward += (reward.empty() ? "" : ", ") + e.rewardItem;
-	const std::string rewardWrap = reward.empty() ? std::string() : WordWrapString(reward, w, GameFont12, 1);
-	const std::string afterWrap = e.after.empty() ? std::string() : WordWrapString(e.after, w, GameFont12, 1);
-	const auto lines = [](const std::string &t) { return t.empty() ? 0 : static_cast<int>(std::count(t.begin(), t.end(), '\n')) + 1; };
-	const int rewardH = reward.empty() && e.after.empty() ? 0 : 16 + (lines(rewardWrap) + lines(afterWrap)) * 12 + 2;
+	if (!reward.empty() || !e.after.empty()) {
+		lines.push_back({ 0, T("jl_reward") });
+		if (!reward.empty())
+			for (const std::string &part : split(WordWrapString(reward, w, GameFont12, 1))) lines.push_back({ 3, part, {}, false, UiFlags::ColorGold });
+		if (!e.after.empty())
+			for (const std::string &part : split(WordWrapString(e.after, w, GameFont12, 1))) lines.push_back({ 3, part, {}, false, UiFlags::ColorWhitegold });
+	}
+	// Zone qui defile : du haut du contenu aux boutons ; une ligne = 12 pixels (intertitre 15).
 	const int buttonsY = JTop + JHeight - 34;
-	if (!e.story.empty()) {
-		y += 3;
-		const std::string story = "\xC2\xAB " + e.story + " \xC2\xBB";
-		const std::string wrap = WordWrapString(story, w, GameFont12, 1);
-		const int room = std::max(0, (buttonsY - rewardH - 4 - y) / 12);
-		int n = std::min(room, lines(wrap));
-		std::string shown = wrap;
-		if (n < lines(wrap)) {
-			size_t pos = 0;
-			for (int k = 0; k < n && pos != std::string::npos; k++) pos = shown.find('\n', pos + (k == 0 ? 0 : 1));
-			if (pos != std::string::npos) shown.resize(pos);
-			shown += "..";
+	const int areaTop = y, areaBottom = buttonsY - 2;
+	const auto heightOf = [](const SheetLine &l) { return l.kind == 0 ? 15 : l.kind == 3 && l.text.empty() ? 4 : 12; };
+	SheetLines = static_cast<int>(lines.size());
+	// Lignes visibles depuis SheetScroll ; le defilement s'arrete quand la derniere ligne est visible.
+	int lastStart = SheetLines - 1;
+	for (int used = 0; lastStart >= 0; lastStart--) {
+		used += heightOf(lines[lastStart]);
+		if (used > areaBottom - areaTop) {
+			lastStart++;
+			break;
 		}
-		if (n > 0) DrawString(out, shown, Rectangle { JP(x, y), Size { w, n * 12 } }, { .flags = UiFlags::ColorWhitegold, .spacing = 1, .lineHeight = 12 });
-		y += n * 12;
 	}
-	if (rewardH > 0) {
-		int ry = buttonsY - rewardH;
-		JournalHeader(out, T("jl_reward"), ry);
-		ry += 16;
-		if (!rewardWrap.empty()) {
-			DrawString(out, rewardWrap, Rectangle { JP(x, ry), Size { w, lines(rewardWrap) * 12 } }, { .flags = UiFlags::ColorGold, .spacing = 1, .lineHeight = 12 });
-			ry += lines(rewardWrap) * 12;
+	lastStart = std::max(lastStart, 0);
+	SheetScroll = std::clamp(SheetScroll, 0, lastStart);
+	SheetRoom = lastStart; // > 0 : il y a a defiler
+	int ly = areaTop;
+	int shown = SheetScroll;
+	for (int i = SheetScroll; i < SheetLines; i++) {
+		const SheetLine &l = lines[i];
+		const int h = heightOf(l);
+		if (ly + h > areaBottom) break;
+		if (l.kind == 0) {
+			JournalHeader(out, l.text, ly);
+		} else if (l.kind == 1 || l.kind == 2) {
+			if (l.kind == 1) CheckBox(out, JP(x, ly + 2), l.done);
+			DrawString(out, l.text, Rectangle { JP(x + 11, ly), Size { w - 12, 12 } }, { .flags = l.color | UiFlags::Outlined, .spacing = 1 });
+			if (!l.count.empty())
+				DrawString(out, Small(l.count), Rectangle { JP(x + w - 40, ly), Size { 40, 12 } },
+				    { .flags = (l.done ? UiFlags::ColorGold : UiFlags::ColorWhite) | UiFlags::AlignRight | UiFlags::Outlined, .spacing = 1 });
+		} else if (!l.text.empty()) {
+			DrawString(out, l.text, Rectangle { JP(x, ly), Size { w, 12 } }, { .flags = l.color, .spacing = 1 });
 		}
-		if (!afterWrap.empty()) DrawString(out, afterWrap, Rectangle { JP(x, ry), Size { w, lines(afterWrap) * 12 } }, { .flags = UiFlags::ColorWhitegold, .spacing = 1, .lineHeight = 12 });
+		ly += h;
+		shown = i + 1;
 	}
+	if (SheetScroll > 0) Line(out, "^", JP(JX + JWidth - 10, areaTop - 2), 10, UiFlags::ColorGold);
+	if (shown < SheetLines) Line(out, "v", JP(JX + JWidth - 10, areaBottom - 10), 10, UiFlags::ColorGold);
+	// Boutons a la largeur de leur texte (« NE PLUS SUIVRE », « DEJAR DE SEGUIR »...), jamais tronques.
 	const bool tracked = IsTracked(TrackedIds(entries), e.id);
-	JournalTrackButton = Rectangle { JP(JX + 8, buttonsY + 4), Size { 120, 16 } };
-	JournalBackButton = Rectangle { JP(JX + JWidth - 8 - 100, buttonsY + 4), Size { 100, 16 } };
-	if (!e.done) Button(out, JournalTrackButton, T(tracked ? "jl_untrack" : "jl_track"), false, true);
+	const std::string trackText = T(tracked ? "jl_untrack" : "jl_track");
+	const int trackW = std::max(GetLineWidth(T("jl_untrack"), GameFont12, 1), GetLineWidth(T("jl_track"), GameFont12, 1)) + 14;
+	const int backW = GetLineWidth(T("jl_back"), GameFont12, 1) + 20;
+	JournalTrackButton = Rectangle { JP(JX + 6, buttonsY + 4), Size { std::min(trackW, JWidth - backW - 18), 16 } };
+	JournalBackButton = Rectangle { JP(JX + JWidth - 6 - backW, buttonsY + 4), Size { backW, 16 } };
+	if (!e.done) Button(out, JournalTrackButton, trackText, false, true);
 	Button(out, JournalBackButton, T("jl_back"), false, true);
 	const bool note = SDL_GetTicks() < JournalNoteUntil;
 	DrawString(out, Small(note ? JournalNote : T("jl_hint_sheet")), Rectangle { JP(JX, JTop + JHeight - 12), Size { JWidth, 12 } },
@@ -3151,6 +3239,7 @@ void JournalOpenSheet(const std::vector<JournalEntry> &entries)
 {
 	if (JournalSelected < 0 || JournalSelected >= static_cast<int>(entries.size())) return;
 	JournalSheet = entries[JournalSelected].id;
+	SheetScroll = 0;
 	PlaySFX(SfxID::MenuSelect);
 }
 
@@ -3361,10 +3450,27 @@ bool RetroHavenUiChatAvailable()
 	return RetroHavenActive();
 }
 
+// Le panneau n'est recopie a l'ecran que quand le jeu le redessine (BlitScreen par morceaux) : un changement de la
+// bouche (micro), du bouton (enfonce, ouvert) ou du compteur ne se voyait qu'a moitie (banc k13 du 11/12, croix a
+// moitie effacee). L'etat change : tout est redessine a l'image suivante. 12/12 (revue v10 du maitre) : la demande se
+// fait ICI, dans la boucle du jeu, avant DrawAndBlit ; faite pendant le dessin du panneau, elle etait effacee par le
+// RedrawComplete() de la fin du meme DrawAndBlit, et la bouche restait barree tant que la saisie etait ouverte.
+static void RedrawPanelWhenChanged()
+{
+	const bool mic = U.voiceChannel != "off" && !U.voiceChannel.empty() && U.voiceMic == "on";
+	const int key = (mic ? 1 : 0) | (SDL_GetTicks() < U.bubbleDownUntil ? 2 : 0) | (U.chatShown || talkflag ? 4 : 0) | (std::min(U.unread, 99) << 3);
+	static int lastKey = -1;
+	if (key != lastKey) {
+		lastKey = key;
+		RedrawEverything();
+	}
+}
+
 void RetroHavenUiUpdate()
 {
 	if (!RetroHavenActive() || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
 	if (!U.started) Start();
+	RedrawPanelWhenChanged();
 	const uint32_t now = SDL_GetTicks();
 	if (now - U.lastPoll < PollMs) return;
 	U.lastPoll = now;
@@ -3398,6 +3504,7 @@ void RetroHavenUiUpdate()
 	}
 	if (U.chatShown || talkflag) U.unread = 0;
 	UpdateHails(now);
+	RedrawPanelWhenChanged(); // micro ou compteur lus a l'instant : redessin des cette image
 }
 
 void RetroHavenUiDraw(const Surface &out)
@@ -3447,16 +3554,6 @@ void RetroHavenUiDrawPanel(const Surface &out)
 {
 	if (!RetroHavenActive() || !U.started || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
 	DrawChatBubble(out);
-	// Le panneau n'est recopie a l'ecran que quand le jeu le redessine (BlitScreen par morceaux) : un changement de
-	// la bouche (micro), du bouton (enfonce, ouvert) ou du compteur ne se voyait qu'a moitie (banc k13 du 11/12, croix
-	// a moitie effacee). L'etat change : tout est redessine a l'image suivante.
-	const bool mic = U.voiceChannel != "off" && !U.voiceChannel.empty() && U.voiceMic == "on";
-	const int key = (mic ? 1 : 0) | (SDL_GetTicks() < U.bubbleDownUntil ? 2 : 0) | (U.chatShown || talkflag ? 4 : 0) | (std::min(U.unread, 99) << 3);
-	static int lastKey = -1;
-	if (key != lastKey) {
-		lastKey = key;
-		RedrawEverything();
-	}
 }
 
 bool RetroHavenUiChatOpen()
@@ -3935,7 +4032,11 @@ bool RetroHavenUiDrawQuestLog(const Surface &out)
 bool RetroHavenUiQuestlogMove(int step)
 {
 	if (!RetroHavenActive()) return false;
-	if (!JournalSheet.empty()) return true; // la fiche : rien a parcourir
+	if (!JournalSheet.empty()) {
+		// La fiche : la croix fait defiler le texte qui depasse (12/12).
+		if (SheetRoom > 0) SheetScroll = std::clamp(SheetScroll + step, 0, SheetRoom);
+		return true;
+	}
 	const int count = static_cast<int>(JournalEntries().size());
 	if (count == 0) return true;
 	JournalSelected = (std::max(JournalSelected, 0) + step + count) % count;

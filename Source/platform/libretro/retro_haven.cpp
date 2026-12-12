@@ -3243,6 +3243,18 @@ bool RetroHavenHoverFolkAt(Point cursorTile)
 	return false;
 }
 
+// (12/12, decision du user) Une PLACE libre a portee ou un OBJET voisin (le coffre du heros) passe avant l'habitant a
+// cote : le clic ou A agit sur eux ; pour parler a l'habitant, on le vise (le heros tourne vers lui).
+bool FacesFolk(Point hero, Point tile)
+{
+	return MyPlayer != nullptr && hero + MyPlayer->_pdir == tile;
+}
+
+bool ObjectAtHand(Point hero)
+{
+	return ObjectUnderCursor != nullptr && ObjectUnderCursor->_oSelFlag != 0 && TileDistance(hero, ObjectUnderCursor->position) <= 1;
+}
+
 void RetroHavenHoverFolkGamepad()
 {
 	RetroHavenClearFolkHover();
@@ -3254,6 +3266,8 @@ void RetroHavenHoverFolkGamepad()
 	// where he stands, else (no free seat at hand, not seated) the nearest within
 	// 6 tiles, to whom he will walk like to a townsperson.
 	const FolkSpot *best = TalkableFolk(folk, hero);
+	// Un objet voisin ou une place libre a portee garde la visee, sauf si le heros regarde l'habitant (12/12).
+	if (best != nullptr && !FacesFolk(hero, best->tile) && (ObjectAtHand(hero) || (!H.seated && SeatAtHand(*room, hero)))) return;
 	if (best == nullptr && !H.seated && !SeatAtHand(*room, hero)) {
 		int bestWeight = 1 << 30;
 		for (const FolkSpot &f : folk) {
@@ -3485,15 +3499,22 @@ bool RetroHavenInteriorAction()
 	// within 2 tiles, then a seat 2 tiles away ; else the ordinary action
 	// (an object further away, an attack in a combat room).
 	// A townsperson right next to the hero is spoken to before the seat at hand (09/12: Cain at the hearth).
-	if (const FolkSpot *f = TalkableFolk(FolkHere(), hero); f != nullptr) {
-		const FolkSpot chosen = *f;
+	// (12/12, decision du user) la place libre a portee et l'objet voisin passent AVANT l'habitant d'a cote, sauf si le
+	// heros le regarde (on vise l'habitant pour lui parler) ; avant, l'habitant passait d'abord (Cain au foyer, 09/12).
+	const std::vector<FolkSpot> folkHere = FolkHere();
+	const FolkSpot *talkable = TalkableFolk(folkHere, hero);
+	const bool seatAtHand = bestTable >= 0 && bestDistance <= 1;
+	if (talkable != nullptr && (FacesFolk(hero, talkable->tile) || (!seatAtHand && !ObjectAtHand(hero)))) {
+		const FolkSpot chosen = *talkable;
 		return TalkToFolk(chosen.id, chosen.tile);
 	}
-	if (bestTable >= 0 && bestDistance <= 1) {
+	if (ObjectAtHand(hero) && FindObjectAtPosition(hero + MyPlayer->_pdir) == ObjectUnderCursor) // l'objet regarde avant la place
+		return false;
+	if (seatAtHand) {
 		Sit(*room, bestTable, bestSeat);
 		return true;
 	}
-	if (ObjectUnderCursor != nullptr && ObjectUnderCursor->_oSelFlag != 0 && TileDistance(hero, ObjectUnderCursor->position) <= 1)
+	if (ObjectAtHand(hero))
 		return false;
 	// An item on the floor chosen by the gamepad: the ordinary action picks it up (08/12).
 	if (pcursitem != -1)
