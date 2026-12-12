@@ -10,6 +10,7 @@
 #include "platform/libretro/retro_json.hpp"
 #include "platform/libretro/retro_quetes.h"
 #include "platform/libretro/retro_party_codec.h"
+#include "platform/libretro/retro_taverne.h"
 
 #include <algorithm>
 #include <array>
@@ -133,6 +134,11 @@ constexpr Text Texts[] = {
 	{ "tab_zone", "ZONE", "ZONE", "ZONA" },
 	{ "tab_party", "PARTY", "GROUPE", "GRUPO" },
 	{ "tab_private", "WHISPER", "PRIVÉ", "PRIVADO" },
+	// Taverne v2 (11/12) : canal de la table ou le heros est assis (TABLE, BAR, AMIS), present seulement a une table.
+	{ "tab_table", "TABLE", "TABLE", "MESA" },
+	{ "tab_bar", "BAR", "BAR", "BARRA" },
+	{ "tab_friends", "FRIENDS", "AMIS", "AMIGOS" },
+	{ "not_at_table", "You are not seated at a table.", "Vous n'êtes assis à aucune table.", "No estás sentado a ninguna mesa." },
 	{ "voice_off", "VOICE: OFF", "VOCAL : COUPÉ", "VOZ: APAGADA" },
 	{ "voice_line", "VOICE: {} - {}", "VOCAL : {} - {}", "VOZ: {} - {}" },
 	{ "voice_zone", "ZONE", "ZONE", "ZONA" },
@@ -526,7 +532,7 @@ struct Watched {
 };
 
 enum class Section { Invite, Exped, Group, Near, Chat };
-enum class Tab { All, Zone, Party, Private };
+enum class Tab { All, Zone, Party, Private, Table };
 
 struct CommandLog {
 	const char *file;
@@ -789,10 +795,18 @@ void AddSystemLine(const std::string &text)
 // Nom d'un heros connu (groupe, proches), sinon son identifiant.
 std::string NameOf(const std::string &heroId);
 
+// Taverne v2 : libelle du canal de la table du heros (TABLE, BAR, AMIS) ; TABLE par defaut.
+std::string TableTabLabel()
+{
+	const std::string kind = RetroTaverneHeroChannelKind();
+	return T(kind == "bar" ? "tab_bar" : (kind == "friends" ? "tab_friends" : "tab_table"));
+}
+
 UiFlags ChannelColor(const std::string &ch)
 {
 	if (ch == "party") return UiFlags::ColorBlue;
 	if (ch == "private") return UiFlags::ColorOrange;
+	if (ch == "table") return UiFlags::ColorYellow;
 	if (ch == "system") return UiFlags::ColorGold;
 	return UiFlags::ColorWhitegold;
 }
@@ -805,6 +819,7 @@ std::string ChannelPrefix(const ChatLine &line)
 		return "[" + T("tab_private") + "] ";
 	}
 	if (line.ch == "system") return "";
+	if (line.ch == "table") return "[" + TableTabLabel() + "] ";
 	return "[" + T("tab_zone") + "] ";
 }
 
@@ -1480,6 +1495,7 @@ bool TabShows(Tab tab, const ChatLine &line)
 	case Tab::Zone: return line.ch == "zone";
 	case Tab::Party: return line.ch == "party";
 	case Tab::Private: return line.ch == "private";
+	case Tab::Table: return line.ch == "table";
 	}
 	return true;
 }
@@ -1662,6 +1678,7 @@ std::string SelectorLabel()
 	// TOUS affiche tout et envoie dans la zone (comme WoW) ; en prive, le destinataire (« A ELORA ») s'il est connu.
 	static constexpr const char *Keys[] = { "tab_all", "tab_zone", "tab_party", "tab_private" };
 	if (U.tab == Tab::Private && !PrivateTarget().empty()) return Upper(Tf("talk_to", PrivateTargetName()));
+	if (U.tab == Tab::Table) return TableTabLabel();
 	return T(Keys[static_cast<int>(U.tab)]);
 }
 
@@ -2114,6 +2131,7 @@ std::string CurrentChannel()
 	switch (U.tab) {
 	case Tab::Party: return "party";
 	case Tab::Private: return "private";
+	case Tab::Table: return "table";
 	default: return "zone";
 	}
 }
@@ -2129,13 +2147,19 @@ void SendToCurrent(const std::string &text)
 		AddSystemLine(T("not_in_party"));
 		return;
 	}
+	if (ch == "table" && RetroTaverneHeroChannelKind().empty()) {
+		AddSystemLine(T("not_at_table"));
+		return;
+	}
 	SendSay(ch, text, ch == "private" ? PrivateTarget() : std::string());
 }
 
 void CycleTab(int step)
 {
-	const int next = (static_cast<int>(U.tab) + step + 4) % 4;
-	U.tab = static_cast<Tab>(next);
+	// Taverne v2 : un cinquieme canal, celui de la table, tant que le heros y est assis (ou la rejoint en virtuel).
+	const int count = RetroTaverneHeroChannelKind().empty() ? 4 : 5;
+	const int current = std::min(static_cast<int>(U.tab), count - 1);
+	U.tab = static_cast<Tab>((current + step + count) % count);
 }
 
 // Le joueur revient (B, Echap, « Je reviens ») : au menu d'ou le dialogue s'est ouvert, s'il y en a un.
@@ -3829,6 +3853,11 @@ bool RetroHavenUiSendTyped(const char *typed)
 		const std::string body = text.substr(rest);
 		if (cmd == "z" || cmd == "zone" || cmd == "s") {
 			SendSay("zone", body, {});
+			return true;
+		}
+		if (cmd == "t" || cmd == "table" || cmd == "bar") {
+			if (RetroTaverneHeroChannelKind().empty()) AddSystemLine(T("not_at_table"));
+			else SendSay("table", body, {});
 			return true;
 		}
 		if (cmd == "g" || cmd == "p" || cmd == "party" || cmd == "groupe") {

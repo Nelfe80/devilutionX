@@ -12166,6 +12166,24 @@ msgstr "Ihr steht auf."
 msgid "This seat is taken."
 msgstr "Dieser Platz ist besetzt."
 
+msgid "A moderator is in the room and hears the bar: {:s}."
+msgstr "Ein Moderator ist im Raum und hört die Theke: {:s}."
+
+msgid "You leave the friends' table."
+msgstr "Du verlässt den Tisch der Freunde."
+
+msgid "The friends' table is full: you join it from here (chat and voice)."
+msgstr "Der Tisch der Freunde ist voll: du schließt dich von hier an (Text und Sprache)."
+
+msgid "This table is for the friends of its guests."
+msgstr "Dieser Tisch ist den Freunden seiner Gäste vorbehalten."
+
+msgid "This table is full."
+msgstr "Dieser Tisch ist voll."
+
+msgid "You sit down at the friends' table."
+msgstr "Du setzt dich an den Tisch der Freunde."
+
 msgid "{:s} is in your group."
 msgstr "{:s} ist in Eurer Gruppe."
 
