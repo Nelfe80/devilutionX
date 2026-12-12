@@ -34,6 +34,7 @@
 #include <fmt/format.h>
 
 #include "DiabloUI/ui_flags.hpp"
+#include "automap.h"
 #include "control.h"
 #include "controls/game_controls.h"
 #include "controls/plrctrls.h"
@@ -1365,6 +1366,8 @@ int DrawPlaceName(const Surface &out)
 {
 	const std::string name = PlaceName();
 	if (name.empty()) return 6;
+	// Plan ouvert (12/12, capture 222) : le plan ecrit lui-meme le nom du lieu, puis la difficulte ; on se range dessous.
+	if (AutomapActive) return std::max(22, AutomapTextBottom + 2);
 	DrawString(out, Fit(name, 300), Rectangle { { 8, 5 }, Size { 300, 14 } }, { .flags = UiFlags::ColorGold | UiFlags::Outlined, .spacing = 1 });
 	return 22;
 }
@@ -2254,32 +2257,58 @@ std::string ChannelLabel(int i)
 
 // Liste deroulee DANS la boite d'info, a la place du champ (12/12) : 4 lignes visibles qui defilent, la ligne choisie
 // encadree d'or avec le pentacle ; ^ et v quand il y a plus haut ou plus bas.
-constexpr int TalkListRows = 4;
+// Liste deroulee a la place du champ (messages rapides, canaux). 12/12 soir (1249h, captures 218 et 223 du user : « le
+// contour du texte selectionne n'est pas bien cale », l'aide ENTREE/ECHAP a retirer) : la police 12 pose ses lettres de
+// y+2 a y+11 sous le point d'ecriture y ; l'ancien cadre (y-1 a y+10) etait 3 px trop haut et les lettres en sortaient
+// par le bas, et il prenait toute la largeur de la zone (266 px) quelle que soit la ligne. Maintenant : 4 lignes au pas de
+// 14 depuis y 49 (l'aide retiree libere le bas de la zone noire, qui finit a 109), cadre de y a y+14 = 2 px d'air au-dessus
+// (y+1, et y+2 ou seuls quelques hauts de lettres montent) et au-dessous (y+12, y+13) des lettres (y+3 a y+11), de 2 px avant le pentagramme a 2 px apres la fin du texte. La 4e ligne passe devant la loge
+// de la bulle (x 425, y 95 a 118) : le texte s'arrete a x 418 sur toutes les lignes (espacement serre s'il le faut,
+// puis « .. ») ; le « v » du defilement est dans la colonne de droite, au-dessus de la bulle.
+constexpr int TalkListRows = 4, TalkListTop = 49, TalkListPitch = 14;
+constexpr int TalkListFrameX = 191, TalkListTextX = 209, TalkListTextRight = 418;
 
 void DrawTalkList(const Surface &out, int count, int selected, const std::function<std::string(int)> &label,
     std::vector<std::pair<Rectangle, int>> &rects)
 {
 	const Point panel = GetMainPanel().position;
-	FillRect(out, panel.x + 189, panel.y + 47, 270, 49, 0); // le champ et le texte tape, caches
+	// le champ, le texte tape et la place de l'aide, caches (la loge de la bulle reste)
+	FillRect(out, panel.x + 189, panel.y + 47, 270, 47, 0);
+	FillRect(out, panel.x + 189, panel.y + 94, 233, 16, 0);
 	rects.clear();
 	const int first = std::clamp(selected - (TalkListRows - 1), 0, std::max(0, count - TalkListRows));
-	int y = panel.y + 48;
+	const int room = TalkListTextRight - TalkListTextX;
 	for (int i = first; i < std::min(count, first + TalkListRows); i++) {
+		const int y = panel.y + TalkListTop + (i - first) * TalkListPitch;
 		const bool focus = i == selected;
-		const Rectangle row { { panel.x + 191, y - 1 }, Size { 266, 12 } };
-		if (focus) {
-			DrawHorizontalLine(out, row.position, row.size.width, GoldDark);
-			DrawHorizontalLine(out, row.position + Displacement { 0, row.size.height - 1 }, row.size.width, GoldDark);
-			DrawVerticalLine(out, row.position, row.size.height, GoldDark);
-			DrawVerticalLine(out, row.position + Displacement { row.size.width - 1, 0 }, row.size.height, GoldDark);
-			Spinner(out, { panel.x + 194, y - 1 });
+		std::string text = label(i);
+		int spacing = 1;
+		if (GetLineWidth(text, GameFont12, 1) > room) {
+			spacing = 0;
+			if (GetLineWidth(text, GameFont12, 0) > room) {
+				while (!text.empty() && GetLineWidth(text + "..", GameFont12, 0) > room) {
+					size_t end = text.size() - 1;
+					while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) end--;
+					text.resize(end);
+				}
+				text += "..";
+			}
 		}
-		Line(out, label(i), { panel.x + 212, y }, 232, focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold);
-		rects.emplace_back(row, i);
-		y += 12;
+		const int width = GetLineWidth(text, GameFont12, spacing);
+		if (focus) {
+			const Rectangle frame { { panel.x + TalkListFrameX, y }, Size { TalkListTextX - TalkListFrameX + width + 3, TalkListPitch + 1 } };
+			DrawHorizontalLine(out, frame.position, frame.size.width, GoldDark);
+			DrawHorizontalLine(out, frame.position + Displacement { 0, frame.size.height - 1 }, frame.size.width, GoldDark);
+			DrawVerticalLine(out, frame.position, frame.size.height, GoldDark);
+			DrawVerticalLine(out, frame.position + Displacement { frame.size.width - 1, 0 }, frame.size.height, GoldDark);
+			Spinner(out, { panel.x + TalkListFrameX + 3, y + 1 });
+		}
+		DrawString(out, text, Rectangle { { panel.x + TalkListTextX, y }, Size { room + 2, 12 } },
+		    { .flags = focus ? UiFlags::ColorWhite : UiFlags::ColorWhitegold, .spacing = spacing });
+		rects.emplace_back(Rectangle { { panel.x + TalkListFrameX, y }, Size { TalkListTextRight + 3 - TalkListFrameX, TalkListPitch } }, i);
 	}
-	if (first > 0) Line(out, "^", { panel.x + 447, panel.y + 48 }, 10, UiFlags::ColorGold);
-	if (first + TalkListRows < count) Line(out, "v", { panel.x + 447, y - 12 }, 10, UiFlags::ColorGold);
+	if (first > 0) Line(out, "^", { panel.x + 447, panel.y + TalkListTop }, 10, UiFlags::ColorGold);
+	if (first + TalkListRows < count) Line(out, "v", { panel.x + 447, panel.y + 79 }, 10, UiFlags::ColorGold);
 }
 
 // Le joueur revient (B, Echap, « Je reviens ») : au menu d'ou le dialogue s'est ouvert, s'il y en a un.
@@ -3735,6 +3764,12 @@ void RetroHavenUiDrawPanel(const Surface &out)
 	DrawChatBubble(out);
 }
 
+std::string RetroHavenUiAutomapPlace()
+{
+	if (!RetroHavenActive() || !U.started || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return {};
+	return PlaceName();
+}
+
 bool RetroHavenUiChatOpen()
 {
 	return RetroHavenActive() && U.started && (U.chatShown || talkflag);
@@ -4054,17 +4089,20 @@ bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &
 	// joueurs, plus large que la boite d'info : 170 a 480) : c'est « l'ancienne interface » qui se voyait autour de
 	// l'ancien fond noir (176-466 x 5-121) ; on remet le panneau ORDINAIRE de toute cette zone, puis on vide la loge de la
 	// ceinture (les selecteurs) ; la boite d'info native, deja noire, recoit le champ et l'aide. Rien ne deborde.
-	if (pBtmBuff && pBtmBuff->w() >= 481 && pBtmBuff->h() >= 16 + 4 + 116)
-		out.BlitFrom(*pBtmBuff, SDL_Rect { 170, 16 + 4, 311, 116 }, panel + Displacement { 170, 4 });
+	// 12/12 soir (1249h, capture 223 : « un contour d'une autre interface » en bas) : jusqu'au bas du panneau (124 lignes,
+	// 4 a 127), le filet dore du bas de talkpanl (lignes 120 et 121) restait sous l'ancienne copie de 116 lignes.
+	if (pBtmBuff && pBtmBuff->w() >= 481 && pBtmBuff->h() >= 16 + 128)
+		out.BlitFrom(*pBtmBuff, SDL_Rect { 170, 16 + 4, 311, 124 }, panel + Displacement { 170, 4 });
 	FillRect(out, panel.x + BeltX, panel.y + BeltY, BeltW, BeltH, 0);
 	DrawSelector(out, ChannelSelectorRect(), SelectorLabel(), !U.channelOpen);
 	DrawSelector(out, QuickSelectorRect(), T("quick_selector"), U.quickOpen);
 	const Rectangle field = TalkFieldRect();
 	if (!U.quickOpen && !U.channelOpen) Frame(out, field, true);
-	// L'aide en entier (sans « .. ») : espacement serre plutot que coupe ; la bulle suit a droite.
-	const char *hint = U.channelOpen ? "talk_hint_channel" : U.quickOpen ? "talk_hint_quick" : "talk_hint_panel";
-	DrawString(out, T(hint), Rectangle { panel + Displacement { 189, 96 }, Size { 228, 12 } },
-	    { .flags = UiFlags::ColorGold | UiFlags::KerningFitSpacing, .spacing = 0 });
+	// L'aide en entier (sans « .. ») : espacement serre plutot que coupe ; la bulle suit a droite. Pas d'aide quand une
+	// liste est deroulee (12/12 soir, capture 223 du user : « ne les affiche pas ») : la liste prend sa place.
+	if (!U.quickOpen && !U.channelOpen)
+		DrawString(out, T("talk_hint_panel"), Rectangle { panel + Displacement { 189, 96 }, Size { 228, 12 } },
+		    { .flags = UiFlags::ColorGold | UiFlags::KerningFitSpacing, .spacing = 0 });
 	text = field.position + Displacement { 6, 4 };
 	textWidth = field.size.width - 12;
 	textHeight = field.size.height - 6;

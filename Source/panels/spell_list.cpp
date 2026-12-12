@@ -31,10 +31,20 @@ void PrintSBookSpellType(const Surface &out, Point position, std::string_view te
 	DrawLargeSpellIconBorder(out, position, rectColorIndex);
 
 	// Align the spell type text with bottom of spell icon
-	position += Displacement { SPLICONLENGTH / 2 - GetLineWidth(text) / 2, (IsSmallFontTall() ? -19 : -15) };
+	const int width = GetLineWidth(text);
+	position += Displacement { SPLICONLENGTH / 2 - width / 2, (IsSmallFontTall() ? -19 : -15) };
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay (12/12, capture 221 du user) : sous l'icone la plus a droite de la liste, « Compétence » (85 px en
+	// francais, plus large que l'icone de 56) depassait le bord de l'ecran et la surcharge a point de DrawString passait
+	// son dernier « E » a la ligne. L'etiquette garde son centre sous l'icone tant qu'elle tient, sinon elle se pousse
+	// vers l'interieur de l'ecran ; sa zone a la largeur du mot (+2 pour le contour), jamais de retour a la ligne.
+	position.x = std::clamp(position.x, 1, std::max(1, out.w() - width - 2));
+	DrawString(out, text, Rectangle { position, Size { width + 2, 0 } }, { .flags = UiFlags::ColorWhite | UiFlags::Outlined });
+#else
 	// Then draw the text over the top
 	DrawString(out, text, position, { .flags = UiFlags::ColorWhite | UiFlags::Outlined });
+#endif
 }
 
 void PrintSBookHotkey(const Surface &out, Point position, const std::string_view text)

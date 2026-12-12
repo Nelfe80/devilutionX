@@ -30,6 +30,10 @@ enum MapExplorationType : uint8_t {
 
 /** Specifies whether the automap is enabled. */
 extern DVL_API_FOR_TEST bool AutomapActive;
+#ifdef DEVILUTIONX_LIBRETRO
+/** NelfePlay : bas des lignes de texte du plan (nom du lieu, difficulte), relu par l'interface du havre. */
+extern int AutomapTextBottom;
+#endif
 /** Tracks the explored areas of the map. */
 extern uint8_t AutomapView[DMAXX][DMAXY];
 /** Specifies the scale of the automap. */

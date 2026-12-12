@@ -1482,8 +1482,26 @@ void DrawAutomapText(const Surface &out)
 		linePosition.y += 15;
 	}
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay (12/12, capture 222 du user : « quand j'affiche le plan il y a un texte cache ») : au havre, le nom du
+	// lieu (« Tristram », « Taverne du Soleil Levant »...) est deja ecrit en haut a gauche par l'interface du havre, a la
+	// place exacte de la ligne du niveau du plan (« Ville ») : les deux se chevauchaient. Plan ouvert, le plan ecrit le
+	// nom du lieu du havre a la place du sien et l'interface du havre se range dessous (AutomapTextBottom).
+	const std::string havenPlace = RetroHavenUiAutomapPlace();
+	if (!havenPlace.empty()) {
+		DrawString(out, havenPlace, linePosition, { .flags = UiFlags::ColorGold | UiFlags::Outlined, .spacing = 1 });
+		linePosition.y += 15;
+		if (setlevel) {
+			AutomapTextBottom = linePosition.y;
+			return;
+		}
+	} else
+#endif
 	if (setlevel) {
 		DrawString(out, _(QuestLevelNames[setlvlnum]), linePosition);
+#ifdef DEVILUTIONX_LIBRETRO
+		AutomapTextBottom = linePosition.y + 15;
+#endif
 		return;
 	}
 
@@ -1503,8 +1521,14 @@ void DrawAutomapText(const Surface &out)
 		break;
 	}
 
+#ifdef DEVILUTIONX_LIBRETRO
+	if (havenPlace.empty()) {
+#endif
 	DrawString(out, description, linePosition);
 	linePosition.y += 15;
+#ifdef DEVILUTIONX_LIBRETRO
+	}
+#endif
 	std::string_view difficulty;
 	switch (sgGameInitInfo.nDifficulty) {
 	case DIFF_NORMAL:
@@ -1520,6 +1544,9 @@ void DrawAutomapText(const Surface &out)
 
 	std::string difficultyString = fmt::format(fmt::runtime(_(/* TRANSLATORS: {:s} means: Game Difficulty. */ "Difficulty: {:s}")), difficulty);
 	DrawString(out, difficultyString, linePosition);
+#ifdef DEVILUTIONX_LIBRETRO
+	AutomapTextBottom = linePosition.y + 15;
+#endif
 
 #ifdef _DEBUG
 	const TextRenderOptions debugTextOptions {
@@ -1578,6 +1605,9 @@ std::unique_ptr<AutomapTile[]> LoadAutomapData(size_t &tileCount)
 } // namespace
 
 bool AutomapActive;
+#ifdef DEVILUTIONX_LIBRETRO
+int AutomapTextBottom = 0;
+#endif
 AutomapType CurrentAutomapType = AutomapType::Opaque;
 uint8_t AutomapView[DMAXX][DMAXY];
 int AutoMapScale;
