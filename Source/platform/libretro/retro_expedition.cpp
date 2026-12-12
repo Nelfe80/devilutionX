@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <string>
 #include <tuple>
@@ -24,7 +25,9 @@
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_json.hpp"
 #include "platform/libretro/retro_party_codec.h"
+#include "platform/libretro/retro_quetes.h"
 #include "utils/language.h"
 
 #ifdef _WIN32
@@ -49,8 +52,15 @@ struct Snapshot {
 	int kills = 0;
 	std::set<ItemKey> items;
 	std::array<int, MAXQUESTS> quests {};
+	std::map<std::string, std::string> haven; // (12/12) quetes du havre : id -> etape (compte, a rendre, rendue)
 	uint64_t at = 0;
 };
+
+// (12/12, ecran de fin d'expedition) L'etape d'une quete du havre, pour voir celles qui ont avance pendant l'expedition.
+std::string HavenStep(const RetroQuetesJournalLine &line)
+{
+	return line.progress + (line.toReturn ? "|R" : "") + (line.done ? "|D" : "");
+}
 
 struct ExpeditionState {
 	int seq = 0;            // expeditions de la seance (1, 2...)
@@ -63,6 +73,7 @@ struct ExpeditionState {
 	bool fell = false;
 	Snapshot before;
 	uint64_t startedAt = 0;
+	std::vector<std::string> uniques; // (12/12) uniques tues pendant l'expedition, dans l'ordre
 };
 
 ExpeditionState E;
@@ -115,7 +126,22 @@ Snapshot Take()
 	for (const Item &item : player.SpdList) AddItem(s.items, item);
 	if (!player.HoldItem.isEmpty()) AddItem(s.items, player.HoldItem);
 	for (int i = 0; i < MAXQUESTS; i++) s.quests[i] = static_cast<int>(Quests[i]._qactive);
+	for (const RetroQuetesJournalLine &line : RetroQuetesJournal())
+		if (!line.id.empty()) s.haven[line.id] = HavenStep(line);
 	return s;
+}
+
+// (12/12) Les uniques qui meurent sous les yeux du heros (mode Death le temps de leur chute), une fois chacun.
+void NoteUniqueDeaths(std::vector<std::string> &uniques)
+{
+	for (size_t i = 0; i < ActiveMonsterCount; i++) {
+		const Monster &monster = Monsters[ActiveMonsters[i]];
+		if (!monster.isUnique() || (monster.mode != MonsterMode::Death && monster.hitPoints > 0)) continue;
+		const std::string name(monster.name());
+		if (name.empty() || std::find(uniques.begin(), uniques.end(), name) != uniques.end()) continue;
+		uniques.push_back(name);
+		RetroCoreLogInfo("Expedition: unique " + name + " slain.");
+	}
 }
 
 void NewItems(const Snapshot &before, RetroRecap &recap)
@@ -134,12 +160,34 @@ void NewItems(const Snapshot &before, RetroRecap &recap)
 		RetroRecapItem shown;
 		shown.name = std::string(item.getName().str());
 		shown.quality = item._iMagical == ITEM_QUALITY_UNIQUE ? 2 : item._iMagical == ITEM_QUALITY_MAGIC ? 1 : 0;
+		shown.curs = item._iCurs; // l'icone de l'inventaire (ecran de fin, 12/12)
 		recap.items.push_back(shown);
 	};
 	for (const Item &item : player.InvBody) consider(item);
 	for (int i = 0; i < player._pNumInv; i++) consider(player.InvList[i]);
 	for (const Item &item : player.SpdList) consider(item);
 	if (!player.HoldItem.isEmpty()) consider(player.HoldItem);
+}
+
+// (12/12) Objets du recapitulatif en JSON : nom, qualite et icone (`curs`, item_cursor_graphic de l'inventaire).
+std::string ItemsJson(const std::vector<RetroRecapItem> &items)
+{
+	static constexpr const char *Qualities[] = { "normal", "magic", "unique" };
+	std::string json = "[";
+	for (size_t i = 0; i < items.size(); i++) {
+		if (i > 0) json += ',';
+		json += "{\"name\":" + party::JsonText(items[i].name) + ",\"quality\":\"" + Qualities[std::clamp(items[i].quality, 0, 2)] + "\"";
+		if (items[i].curs >= 0) json += ",\"curs\":" + std::to_string(items[i].curs);
+		json += "}";
+	}
+	return json + "]";
+}
+
+std::string UniquesJson(const std::vector<std::string> &uniques)
+{
+	std::string json = "\"uniques\":[";
+	for (size_t i = 0; i < uniques.size(); i++) json += (i > 0 ? "," : "") + party::JsonText(uniques[i]);
+	return json + "]";
 }
 
 RetroRecap MakeRecap(const char *end)
@@ -171,6 +219,20 @@ RetroRecap MakeRecap(const char *end)
 		quest.state = state;
 		r.quests.push_back(quest);
 	}
+	// (12/12) Quetes du havre qui ont avance pendant l'expedition (monstres, objets, a rendre) : titre, genre, etape.
+	for (const RetroQuetesJournalLine &line : RetroQuetesJournal()) {
+		if (line.id.empty() || line.done) continue;
+		const auto was = E.before.haven.find(line.id);
+		if (was != E.before.haven.end() && was->second == HavenStep(line)) continue;
+		if (was == E.before.haven.end() && !line.toReturn && line.progress.empty()) continue;
+		RetroRecapQuest quest;
+		quest.label = line.title;
+		quest.kind = static_cast<int>(line.kind);
+		quest.state = line.toReturn ? "return" : "progress";
+		quest.progress = line.progress;
+		r.quests.push_back(quest);
+	}
+	r.uniques = E.uniques;
 	return r;
 }
 
@@ -210,6 +272,7 @@ void Begin(const std::string &door, int firstLevel)
 	E.fell = false;
 	E.before = Take();
 	E.startedAt = E.before.at;
+	E.uniques.clear();
 }
 
 } // namespace
@@ -257,6 +320,7 @@ void RetroExpeditionInDungeon()
 		E.underway = true;
 		RetroCoreLogInfo("Expedition: hero in the dungeon, level " + std::to_string(static_cast<int>(currlevel)) + (setlevel ? " (set level)" : "") + ".");
 	}
+	NoteUniqueDeaths(E.uniques);
 	const int level = setlevel ? -1 : static_cast<int>(currlevel);
 	if (level != E.lastLevel) {
 		E.lastLevel = level;
@@ -310,21 +374,24 @@ std::string RetroRecapJson(const RetroRecap &r)
 	    + ",\"xp_before\":" + std::to_string(r.xpBefore) + ",\"xp_after\":" + std::to_string(r.xpAfter)
 	    + ",\"gold_before\":" + std::to_string(r.goldBefore) + ",\"gold_after\":" + std::to_string(r.goldAfter) + "}";
 	if (r.kills >= 0) json += ",\"kills\":" + std::to_string(r.kills);
-	static constexpr const char *Qualities[] = { "normal", "magic", "unique" };
-	json += ",\"items\":[";
-	for (size_t i = 0; i < r.items.size(); i++) {
-		if (i > 0) json += ',';
-		json += "{\"name\":" + party::JsonText(r.items[i].name) + ",\"quality\":\"" + Qualities[std::clamp(r.items[i].quality, 0, 2)] + "\"}";
-	}
-	json += "],\"items_more\":" + std::to_string(r.itemsMore) + ",\"quests\":[";
+	json += ",\"items\":" + ItemsJson(r.items) + ",\"items_more\":" + std::to_string(r.itemsMore) + ",\"quests\":[";
 	for (size_t i = 0; i < r.quests.size(); i++) {
 		if (i > 0) json += ',';
 		json += "{";
 		if (!r.quests[i].label.empty()) json += "\"label\":" + party::JsonText(r.quests[i].label) + ",";
 		if (!r.quests[i].labelKey.empty()) json += "\"label_key\":" + party::JsonText(r.quests[i].labelKey) + ",";
+		if (r.quests[i].kind >= 0) json += "\"kind\":" + std::to_string(r.quests[i].kind) + ",";
+		if (!r.quests[i].progress.empty()) json += "\"progress\":" + party::JsonText(r.quests[i].progress) + ",";
+		if (!r.quests[i].reward.empty()) json += "\"reward\":" + party::JsonText(r.quests[i].reward) + ",";
 		json += "\"state\":" + party::JsonText(r.quests[i].state) + "}";
 	}
-	json += "]}";
+	json += "]," + UniquesJson(r.uniques);
+	if (!r.questTitle.empty()) {
+		json += ",\"quest_title\":" + party::JsonText(r.questTitle) + ",\"quest_kind\":" + std::to_string(r.questKind);
+		if (!r.giver.empty()) json += ",\"giver\":" + party::JsonText(r.giver);
+		if (!r.note.empty()) json += ",\"note\":" + party::JsonText(r.note);
+	}
+	json += "}";
 	return json;
 }
 
@@ -333,6 +400,7 @@ struct AdventureSolo {
 	bool begun = false;
 	int deepest = 0;
 	Snapshot before;
+	std::vector<std::string> uniques; // (12/12) uniques tues, publies dans hero.json (`uniques`)
 };
 AdventureSolo A;
 } // namespace
@@ -347,6 +415,7 @@ void RetroExpeditionAdventureBegin()
 void RetroExpeditionAdventureLevel(int level)
 {
 	if (A.begun && level > A.deepest) A.deepest = level;
+	if (A.begun) NoteUniqueDeaths(A.uniques);
 }
 
 std::string RetroExpeditionAdventureJson()
@@ -356,16 +425,120 @@ std::string RetroExpeditionAdventureJson()
 	NewItems(A.before, r);
 	int kills = 0;
 	for (const int count : MonsterKillCounts) kills += count;
-	static constexpr const char *Qualities[] = { "normal", "magic", "unique" };
-	std::string json = ",\"kills\":" + std::to_string(std::max(0, kills - A.before.kills)) + ",\"items_new\":[";
-	for (size_t i = 0; i < r.items.size(); i++) {
-		if (i > 0) json += ',';
-		json += "{\"name\":" + party::JsonText(r.items[i].name) + ",\"quality\":\"" + Qualities[std::clamp(r.items[i].quality, 0, 2)] + "\"}";
-	}
-	json += "],\"items_more\":" + std::to_string(r.itemsMore) + ",\"deepest\":" + std::to_string(A.deepest)
+	std::string json = ",\"kills\":" + std::to_string(std::max(0, kills - A.before.kills)) + ",\"items_new\":" + ItemsJson(r.items) + "," + UniquesJson(A.uniques);
+	json += ",\"items_more\":" + std::to_string(r.itemsMore) + ",\"deepest\":" + std::to_string(A.deepest)
 	    + ",\"level_before\":" + std::to_string(A.before.level) + ",\"experience_before\":" + std::to_string(A.before.xp)
 	    + ",\"gold_before\":" + std::to_string(A.before.gold);
 	return json;
+}
+
+// ---------------------------------------------------------------- lecture de recap.json (12/12, sortie de retro_havre_ui.cpp)
+// Deux formes (ETUDE.md, contrat v1) : celle de l'API (before/after/gained/depth/items_new, champs inconnus = null) et
+// celle du coeur (hero.level_before..., items, deepest). Un champ absent ou null ne s'affiche pas. En plus depuis le 12/12
+// (facultatifs, ignores par un coeur plus ancien) : `curs` d'un objet, `uniques`, `kind`/`progress`/`reward` d'une quete.
+bool RetroRecapParse(const haven_json::JsonValue &root, RetroRecap &r)
+{
+	using haven_json::JsonValue;
+	using haven_json::NumberOr;
+	using haven_json::TextOr;
+	const auto int64Or = [](const JsonValue &object, const char *key, int64_t fallback) {
+		const JsonValue *value = object.Get(key);
+		return value != nullptr && value->kind == JsonValue::Number ? static_cast<int64_t>(value->number) : fallback;
+	};
+	r = {};
+	r.id = TextOr(root, "id");
+	if (r.id.empty() && (root.Get("session") != nullptr || root.Get("t") != nullptr)) r.id = "api-" + TextOr(root, "session") + "-" + TextOr(root, "t");
+	if (r.id.empty()) return false;
+	r.source = TextOr(root, "source");
+	if (r.source.empty()) r.source = "api";
+	r.end = TextOr(root, "end");
+	if (r.end.empty()) r.end = "group_return";
+	r.door = TextOr(root, "door");
+	r.startLevel = NumberOr(root, "start_level", 0);
+	r.deepest = NumberOr(root, "deepest", NumberOr(root, "depth", 0));
+	r.durationS = NumberOr(root, "duration_s", -1);
+	r.kills = NumberOr(root, "kills", -1);
+	const Player *hero = MyPlayer;
+	const int heroLevel = hero != nullptr ? hero->getCharacterLevel() : 0;
+	const int64_t heroXp = hero != nullptr ? static_cast<int64_t>(hero->_pExperience) : 0;
+	const int64_t heroGold = hero != nullptr ? static_cast<int64_t>(hero->_pGold) : 0;
+	r.levelBefore = r.levelAfter = heroLevel;
+	r.xpBefore = r.xpAfter = heroXp;
+	r.goldBefore = r.goldAfter = heroGold;
+	if (const JsonValue *before = root.Get("before"); before != nullptr && before->kind == JsonValue::Object) {
+		// Forme de l'API : apres = `after`, sinon le heros charge (celui qui vient d'etre depose).
+		const JsonValue *after = root.Get("after");
+		const bool hasAfter = after != nullptr && after->kind == JsonValue::Object;
+		r.levelAfter = hasAfter ? NumberOr(*after, "level", heroLevel) : heroLevel;
+		r.xpAfter = hasAfter ? int64Or(*after, "experience", heroXp) : heroXp;
+		r.goldAfter = hasAfter ? int64Or(*after, "gold", heroGold) : heroGold;
+		r.levelBefore = NumberOr(*before, "level", r.levelAfter);
+		r.xpBefore = int64Or(*before, "experience", r.xpAfter);
+		r.goldBefore = int64Or(*before, "gold", r.goldAfter);
+	} else if (const JsonValue *own = root.Get("hero"); own != nullptr && own->kind == JsonValue::Object && own->Get("level_before") != nullptr) {
+		r.levelBefore = NumberOr(*own, "level_before", heroLevel);
+		r.levelAfter = NumberOr(*own, "level_after", r.levelBefore);
+		r.xpBefore = int64Or(*own, "xp_before", heroXp);
+		r.xpAfter = int64Or(*own, "xp_after", r.xpBefore);
+		r.goldBefore = int64Or(*own, "gold_before", heroGold);
+		r.goldAfter = int64Or(*own, "gold_after", r.goldBefore);
+	}
+	const JsonValue *items = root.Get("items_new");
+	if (items == nullptr || items->kind != JsonValue::Array) items = root.Get("items");
+	if (items != nullptr && items->kind == JsonValue::Array) {
+		for (const JsonValue &item : items->items) {
+			if (r.items.size() >= 8) {
+				r.itemsMore++;
+				continue;
+			}
+			if (item.kind == JsonValue::String) {
+				r.items.push_back({ item.text, 0, -1 });
+			} else if (item.kind == JsonValue::Object) {
+				const std::string quality = TextOr(item, "quality");
+				r.items.push_back({ TextOr(item, "name"), quality == "unique" ? 2 : quality == "magic" ? 1 : 0, NumberOr(item, "curs", -1) });
+			}
+		}
+	}
+	r.itemsMore += NumberOr(root, "items_more", 0);
+	auto addQuest = [&](const JsonValue &quest, const char *state) {
+		if (r.quests.size() >= 8) return;
+		if (quest.kind == JsonValue::String && !quest.text.empty()) {
+			// Cle de l'API (« lazarus », « fleshdoom ») : traduite par l'ecran ; quetes de l'histoire.
+			RetroRecapQuest q;
+			q.labelKey = quest.text;
+			q.state = state;
+			q.kind = 0;
+			r.quests.push_back(q);
+		} else if (quest.kind == JsonValue::Object) {
+			const std::string own = TextOr(quest, "state");
+			RetroRecapQuest q;
+			q.label = TextOr(quest, "label");
+			q.labelKey = TextOr(quest, "label_key");
+			q.state = own.empty() ? state : own;
+			q.kind = NumberOr(quest, "kind", -1);
+			q.progress = TextOr(quest, "progress");
+			q.reward = TextOr(quest, "reward");
+			r.quests.push_back(q);
+		}
+	};
+	if (const JsonValue *quests = root.Get("quests"); quests != nullptr) {
+		if (quests->kind == JsonValue::Array) {
+			for (const JsonValue &quest : quests->items) addQuest(quest, "done");
+		} else if (quests->kind == JsonValue::Object) {
+			if (const JsonValue *done = quests->Get("completed"); done != nullptr && done->kind == JsonValue::Array)
+				for (const JsonValue &quest : done->items) addQuest(quest, "done");
+			if (const JsonValue *started = quests->Get("started"); started != nullptr && started->kind == JsonValue::Array)
+				for (const JsonValue &quest : started->items) addQuest(quest, "active");
+		}
+	}
+	if (const JsonValue *uniques = root.Get("uniques"); uniques != nullptr && uniques->kind == JsonValue::Array)
+		for (const JsonValue &name : uniques->items)
+			if (name.kind == JsonValue::String && !name.text.empty() && r.uniques.size() < 12) r.uniques.push_back(name.text);
+	r.questTitle = TextOr(root, "quest_title");
+	r.questKind = NumberOr(root, "quest_kind", -1);
+	r.giver = TextOr(root, "giver");
+	r.note = TextOr(root, "note");
+	return true;
 }
 
 } // namespace devilution

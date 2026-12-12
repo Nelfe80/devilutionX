@@ -12,6 +12,7 @@
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_recap_ui.h"
 #include "platform/libretro/retro_live_group.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ville_jour.h"
@@ -356,6 +357,7 @@ void LeftMouseDown(uint16_t modState)
 		return;
 
 #ifdef DEVILUTIONX_LIBRETRO
+	if (RetroRecapUiClick(MousePosition)) return; // NelfePlay : ecran de fin d'expedition ou de quete (objet, sinon fermer)
 	if (RetroHavenUiPanelClick(MousePosition)) return; // NelfePlay : bulle et selecteur de canal de la discussion du havre
 #endif
 	if (control_check_talk_btn())

@@ -25,10 +25,12 @@
 #include "engine/backbuffer_state.hpp"
 #include "engine/random.hpp"
 #include "levels/gendung.h"
+#include "platform/libretro/retro_expedition.h"
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_quetes_def.h"
 #include "platform/libretro/retro_quetes_jour.h"
+#include "platform/libretro/retro_recap_ui.h"
 #include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_village.h"
 
@@ -489,8 +491,44 @@ void Attendre(const Def &d, const Etat &s)
 	InitDiabloMsg(text);
 }
 
+// (12/12) L'ecran de fin de la quete rendue (retro_recap_ui, panneau gauche) : presentation seule, lue de la definition
+// et du heros avant et apres la recompense ; rien de la logique de la quete ne change.
+RetroRecap RecapDeQuete(const Def &d, const RetroRecapBefore &before)
+{
+	const RetroRecapBefore after = RetroRecapHeroNow();
+	RetroRecap r;
+	r.id = std::string("quest-") + d.id + "-" + std::to_string(SDL_GetTicks());
+	r.source = "quest";
+	r.end = "quest_done";
+	r.questTitle = T(std::string(d.id) + ".title");
+	r.questKind = static_cast<int>(d.kind);
+	r.giver = NomDe(d.giver);
+	if (d.service != Service::Aucun || d.etal != Etal::Aucun) r.note = T(std::string(d.id) + ".done");
+	r.levelBefore = before.level;
+	r.levelAfter = after.level;
+	r.xpBefore = before.xp;
+	r.xpAfter = after.xp;
+	r.goldBefore = before.gold;
+	r.goldAfter = after.gold;
+	std::string item;
+	if (d.rewardItem != nullptr) {
+		item = std::string(_(d.rewardItem));
+		const int curs = RetroRecapBaseItemCurs(d.rewardItem);
+		for (int k = 0; k < std::max(1, d.rewardCount); k++) r.items.push_back({ item, 0, curs });
+		if (d.rewardCount > 1) item = std::to_string(d.rewardCount) + " x " + item;
+	}
+	RetroRecapQuest quest;
+	quest.label = r.questTitle;
+	quest.kind = r.questKind;
+	quest.state = "done";
+	quest.reward = RetroRecapRewardText(d.gold, d.xp, item);
+	r.quests.push_back(quest);
+	return r;
+}
+
 void Rendre(const Def &d, Etat s)
 {
+	const RetroRecapBefore avant = RetroRecapHeroNow(); // NelfePlay (12/12) : l'avant de l'ecran de fin de quete
 	if (d.type == Type::Objets) {
 		// Wirt reprend les objets demandes (les premiers du sac), puis recompense.
 		std::vector<int> unid = NonIdentifies();
@@ -512,6 +550,7 @@ void Rendre(const Def &d, Etat s)
 	RetroCoreLogInfo(std::string("Quests: ") + d.code + " given back.");
 	AppliquerEtal(d);
 	Dire(T(std::string(d.id) + ".back"), std::string(d.id) + "_rendu");
+	RetroRecapUiQueue(RecapDeQuete(d, avant)); // NelfePlay (12/12) : ecran de fin, apres la replique du donneur
 }
 
 // ---------------------------------------------------------------- L2, B10 : journalieres du jour

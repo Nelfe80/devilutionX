@@ -11,6 +11,7 @@
 #include "platform/libretro/retro_quetes.h"
 #include "platform/libretro/retro_party_codec.h"
 #include "platform/libretro/retro_taverne.h"
+#include "platform/libretro/retro_recap_ui.h"
 
 #include <algorithm>
 #include <array>
@@ -86,29 +87,7 @@ struct Text {
 };
 
 constexpr Text Texts[] = {
-	// Recapitulatif d'expedition (10/12).
-	{ "recap_title", "EXPEDITION OVER", "FIN DE L'EXPÉDITION", "FIN DE LA EXPEDICIÓN" },
-	{ "recap_end_town_portal", "Back through the town portal.", "Retour par le portail de ville.", "Regreso por el portal de la ciudad." },
-	{ "recap_end_stairs", "Back up the stairs.", "Retour par l'escalier.", "Regreso por la escalera." },
-	{ "recap_end_death", "Fallen on level {}. You woke up at the tavern, nothing lost.", "Tombé à l'étage {}. Réveillé à la taverne, rien n'est perdu.", "Caído en el nivel {}. Despiertas en la taberna, sin perder nada." },
-	{ "recap_end_quit", "The expedition was cut short.", "L'expédition a été interrompue.", "La expedición se interrumpió." },
-	{ "recap_end_group_return", "Your party is back in the haven.", "Votre groupe est de retour au havre.", "Tu grupo ha vuelto al refugio." },
-	{ "recap_end_solo_return", "You are back in the haven.", "Vous êtes de retour au havre.", "Has vuelto al refugio." },
-	{ "recap_level", "Hero level", "Niveau du héros", "Nivel del héroe" },
-	{ "recap_xp", "Experience gained", "Expérience gagnée", "Experiencia ganada" },
-	{ "recap_gold", "Gold", "Or", "Oro" },
-	{ "recap_depth", "Level reached", "Étage atteint", "Nivel alcanzado" },
-	{ "recap_start", "Way down", "Départ", "Salida" },
-	{ "recap_start_level", "level {}", "étage {}", "nivel {}" },
-	{ "recap_kills", "Monsters slain", "Monstres tués", "Monstruos abatidos" },
-	{ "recap_time", "Time", "Durée", "Duración" },
-	{ "recap_items", "NEW ITEMS", "OBJETS TROUVÉS", "OBJETOS NUEVOS" },
-	{ "recap_no_items", "None", "Aucun", "Ninguno" },
-	{ "recap_more_items", "and {} more", "et {} de plus", "y {} más" },
-	{ "recap_quests", "QUESTS", "QUÊTES", "MISIONES" },
-	{ "recap_quest_done", "done", "terminée", "completada" },
-	{ "recap_quest_active", "started", "commencée", "comenzada" },
-	{ "recap_close", "A / ENTER / ESC: continue", "A / ENTRÉE / ÉCHAP : continuer", "A / INTRO / ESC: continuar" },
+	// Recapitulatif d'expedition : ses textes vivent dans retro_recap_ui.cpp (12/12).
 	{ "party", "PARTY {}/{}", "GROUPE {}/{}", "GRUPO {}/{}" },
 	{ "nearby", "NEARBY - {}", "PROCHES - {}", "CERCA - {}" },
 	{ "nobody", "NO ONE NEARBY", "PERSONNE ICI", "NADIE CERCA" },
@@ -609,10 +588,7 @@ struct UiState {
 	// Boutons de manette consommes a l'appui : le relachement l'est aussi.
 	std::set<int> heldButtons;
 
-	// Recapitulatif d'expedition (10/12) : ouvert, et venu de recap.json (renomme recap.seen.json a la fermeture).
-	bool recapOpen = false;
-	bool recapFromFile = false;
-	RetroRecap recap;
+	// Recapitulatif d'expedition (10/12) : ceux de recap.json deja montres (l'ecran vit dans retro_recap_ui, 12/12).
 	std::set<std::string> recapSeen;
 };
 
@@ -3304,188 +3280,25 @@ void JournalTrackCurrent()
 // recap.seen.json. Le coeur montre le sien au retour d'une expedition sans relance (RetroHavenUiShowRecap).
 void ReadRecapFile()
 {
-	if (U.recapOpen) return;
+	if (RetroRecapUiOpen()) return;
 	JsonValue root;
 	bool gone = false;
 	if (!ReadIfChanged("recap.json", root, gone)) return;
 	RetroRecap r;
-	// Deux formes (ETUDE.md, contrat v1) : celle de l'API (before/after/gained/depth/items_new, champs inconnus = null) et
-	// celle du coeur (hero.level_before..., items, deepest). Un champ absent ou null ne s'affiche pas.
-	r.id = TextOr(root, "id");
-	if (r.id.empty() && (root.Get("session") != nullptr || root.Get("t") != nullptr)) r.id = "api-" + TextOr(root, "session") + "-" + TextOr(root, "t");
-	if (r.id.empty() || U.recapSeen.count(r.id) != 0) return;
-	r.source = TextOr(root, "source");
-	if (r.source.empty()) r.source = "api";
-	r.end = TextOr(root, "end");
-	if (r.end.empty()) r.end = "group_return";
-	r.door = TextOr(root, "door");
-	r.startLevel = NumberOr(root, "start_level", 0);
-	r.deepest = NumberOr(root, "deepest", NumberOr(root, "depth", 0));
-	r.durationS = NumberOr(root, "duration_s", -1);
-	r.kills = NumberOr(root, "kills", -1);
-	const Player *hero = MyPlayer;
-	const int heroLevel = hero != nullptr ? hero->getCharacterLevel() : 0;
-	const int64_t heroXp = hero != nullptr ? static_cast<int64_t>(hero->_pExperience) : 0;
-	const int64_t heroGold = hero != nullptr ? static_cast<int64_t>(hero->_pGold) : 0;
-	r.levelBefore = r.levelAfter = heroLevel;
-	r.xpBefore = r.xpAfter = heroXp;
-	r.goldBefore = r.goldAfter = heroGold;
-	if (const JsonValue *before = root.Get("before"); before != nullptr && before->kind == JsonValue::Object) {
-		// Forme de l'API : apres = `after`, sinon le heros charge (celui qui vient d'etre depose).
-		const JsonValue *after = root.Get("after");
-		const bool hasAfter = after != nullptr && after->kind == JsonValue::Object;
-		r.levelAfter = hasAfter ? NumberOr(*after, "level", heroLevel) : heroLevel;
-		r.xpAfter = hasAfter ? Int64Or(*after, "experience", heroXp) : heroXp;
-		r.goldAfter = hasAfter ? Int64Or(*after, "gold", heroGold) : heroGold;
-		r.levelBefore = NumberOr(*before, "level", r.levelAfter);
-		r.xpBefore = Int64Or(*before, "experience", r.xpAfter);
-		r.goldBefore = Int64Or(*before, "gold", r.goldAfter);
-	} else if (const JsonValue *own = root.Get("hero"); own != nullptr && own->kind == JsonValue::Object && own->Get("level_before") != nullptr) {
-		r.levelBefore = NumberOr(*own, "level_before", heroLevel);
-		r.levelAfter = NumberOr(*own, "level_after", r.levelBefore);
-		r.xpBefore = Int64Or(*own, "xp_before", heroXp);
-		r.xpAfter = Int64Or(*own, "xp_after", r.xpBefore);
-		r.goldBefore = Int64Or(*own, "gold_before", heroGold);
-		r.goldAfter = Int64Or(*own, "gold_after", r.goldBefore);
-	}
-	const JsonValue *items = root.Get("items_new");
-	if (items == nullptr || items->kind != JsonValue::Array) items = root.Get("items");
-	if (items != nullptr && items->kind == JsonValue::Array) {
-		for (const JsonValue &item : items->items) {
-			if (r.items.size() >= 8) {
-				r.itemsMore++;
-				continue;
-			}
-			if (item.kind == JsonValue::String) {
-				r.items.push_back({ item.text, 0 });
-			} else if (item.kind == JsonValue::Object) {
-				const std::string quality = TextOr(item, "quality");
-				r.items.push_back({ TextOr(item, "name"), quality == "unique" ? 2 : quality == "magic" ? 1 : 0 });
-			}
-		}
-	}
-	r.itemsMore += NumberOr(root, "items_more", 0);
-	auto addQuest = [&](const JsonValue &quest, const char *state) {
-		if (r.quests.size() >= 6) return;
-		if (quest.kind == JsonValue::String && !quest.text.empty())
-			r.quests.push_back({ quest.text, {}, state });
-		else if (quest.kind == JsonValue::Object) {
-			const std::string own = TextOr(quest, "state");
-			r.quests.push_back({ TextOr(quest, "label"), TextOr(quest, "label_key"), own.empty() ? state : own });
-		}
-	};
-	if (const JsonValue *quests = root.Get("quests"); quests != nullptr) {
-		if (quests->kind == JsonValue::Array) {
-			for (const JsonValue &quest : quests->items) addQuest(quest, "done");
-		} else if (quests->kind == JsonValue::Object) {
-			if (const JsonValue *done = quests->Get("completed"); done != nullptr && done->kind == JsonValue::Array)
-				for (const JsonValue &quest : done->items) addQuest(quest, "done");
-			if (const JsonValue *started = quests->Get("started"); started != nullptr && started->kind == JsonValue::Array)
-				for (const JsonValue &quest : started->items) addQuest(quest, "active");
-		}
-	}
-	U.recap = r;
-	U.recapOpen = true;
-	U.recapFromFile = true;
+	if (!RetroRecapParse(root, r) || U.recapSeen.count(r.id) != 0) return; // lecture : retro_expedition.cpp (12/12)
 	RetroCoreLogInfo("Haven UI: recap.json " + r.id + " shown.");
-}
-
-void CloseRecap()
-{
-	if (!U.recapOpen) return;
-	U.recapOpen = false;
-	U.recapSeen.insert(U.recap.id);
-	if (U.recapFromFile && !U.root.empty()) {
-		std::error_code error;
+	// Ecran : retro_recap_ui (12/12) ; a sa fermeture, recap.json devient recap.seen.json (montre une seule fois).
+	RetroRecapUiShow(r, [](const RetroRecap &closed) {
+		U.recapSeen.insert(closed.id);
+		if (U.root.empty()) return;
 		const auto from = U.root / "recap.json", to = U.root / "recap.seen.json";
 #ifdef _WIN32
 		MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
 #else
+		std::error_code error;
 		std::filesystem::rename(from, to, error);
 #endif
-	}
-	U.recapFromFile = false;
-	RetroCoreLogInfo("Haven UI: recap " + U.recap.id + " closed.");
-}
-
-std::string Signed(int64_t value)
-{
-	return (value > 0 ? "+" : "") + FormatInteger(value);
-}
-
-void DrawRecap(const Surface &out)
-{
-	const RetroRecap &r = U.recap;
-	DrawQTextBack(out);
-	const Point ui = GetUIRectangle().position;
-	const int x = ui.x + 40, w = 560;
-	int y = ui.y + 36;
-	DrawString(out, T("recap_title"), Rectangle { { x, y }, { w, 12 } }, { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 2 });
-	y += 18;
-	std::string end;
-	if (r.end == "death")
-		end = Tf("recap_end_death", r.deepest > 0 ? r.deepest : r.startLevel);
-	else if (r.end == "group_return" && RetroHavenUiPartySize() <= 1)
-		end = T("recap_end_solo_return"); // le heros etait seul : « Vous etes de retour au havre. »
-	else if (!r.end.empty())
-		end = T("recap_end_" + r.end);
-	if (end.rfind("recap_end_", 0) == 0) end.clear();
-	if (!end.empty()) Line(out, end, { x, y }, w, UiFlags::ColorWhite | UiFlags::AlignCenter);
-	y += 16;
-	DrawHorizontalLine(out, { x + 20, y }, w - 40, GoldDark);
-	y += 8;
-	// Colonne de gauche : les chiffres ; colonne de droite : objets et quetes.
-	const int lx = x + 10, lw = 270, vx = lx + 160, rx = x + 300, rw = 250;
-	int ly = y;
-	auto stat = [&](const std::string &label, const std::string &value, UiFlags color) {
-		Line(out, label, { lx, ly }, 158, UiFlags::ColorGold);
-		Line(out, value, { vx, ly }, lw - 160, color | UiFlags::AlignRight);
-		ly += 16;
-	};
-	if (r.levelAfter > 0) {
-		const std::string levels = r.levelAfter != r.levelBefore ? FormatInteger(r.levelBefore) + " > " + FormatInteger(r.levelAfter) : FormatInteger(r.levelAfter);
-		stat(T("recap_level"), levels, r.levelAfter > r.levelBefore ? UiFlags::ColorWhitegold : UiFlags::ColorWhite);
-	}
-	stat(T("recap_xp"), Signed(r.xpAfter - r.xpBefore), UiFlags::ColorWhite);
-	stat(T("recap_gold"), Signed(r.goldAfter - r.goldBefore), r.goldAfter < r.goldBefore ? UiFlags::ColorRed : UiFlags::ColorWhite);
-	if (r.startLevel > 0) stat(T("recap_start"), Tf("recap_start_level", r.startLevel), UiFlags::ColorWhite);
-	if (r.deepest > 0) stat(T("recap_depth"), FormatInteger(r.deepest), UiFlags::ColorWhite);
-	if (r.kills >= 0) stat(T("recap_kills"), FormatInteger(r.kills), UiFlags::ColorWhite);
-	if (r.durationS >= 0) {
-		const int minutes = r.durationS / 60, seconds = r.durationS % 60;
-		stat(T("recap_time"), minutes > 0 ? fmt::format("{} min {:02} s", minutes, seconds) : fmt::format("{} s", seconds), UiFlags::ColorWhite);
-	}
-	int ry = y;
-	Line(out, T("recap_items"), { rx, ry }, rw, UiFlags::ColorGold);
-	ry += 16;
-	if (r.items.empty()) {
-		Line(out, T("recap_no_items"), { rx + 8, ry }, rw - 8, UiFlags::ColorWhite);
-		ry += 14;
-	}
-	for (const RetroRecapItem &item : r.items) {
-		// Couleurs des objets de Diablo : blanc ordinaire, bleu magique, or unique.
-		const UiFlags color = item.quality == 2 ? UiFlags::ColorWhitegold : item.quality == 1 ? UiFlags::ColorBlue : UiFlags::ColorWhite;
-		Line(out, item.name, { rx + 8, ry }, rw - 8, color);
-		ry += 14;
-	}
-	if (r.itemsMore > 0) {
-		Line(out, Tf("recap_more_items", r.itemsMore), { rx + 8, ry }, rw - 8, UiFlags::ColorWhite);
-		ry += 14;
-	}
-	if (!r.quests.empty()) {
-		ry += 6;
-		Line(out, T("recap_quests"), { rx, ry }, rw, UiFlags::ColorGold);
-		ry += 16;
-		for (const RetroRecapQuest &quest : r.quests) {
-			const std::string label = !quest.label.empty() ? quest.label : KeyText(quest.labelKey);
-			const std::string state = quest.state == "done" ? T("recap_quest_done") : quest.state == "active" ? T("recap_quest_active") : quest.state;
-			Line(out, label + (state.empty() ? "" : " : " + state), { rx + 8, ry }, rw - 8, quest.state == "done" ? UiFlags::ColorWhitegold : UiFlags::ColorWhite);
-			ry += 14;
-		}
-	}
-	const int bottom = ui.y + 24 + 303 - 26;
-	DrawHorizontalLine(out, { x + 20, bottom - 6 }, w - 40, GoldDark);
-	Line(out, T("recap_close"), { x, bottom }, w, UiFlags::ColorGold | UiFlags::AlignCenter);
+	});
 }
 
 // ---------------------------------------------------------------- points d'appel
@@ -3514,6 +3327,7 @@ void RetroHavenUiUpdate()
 {
 	if (!RetroHavenActive() || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
 	if (!U.started) Start();
+	RetroRecapUiUpdate(U.dialog || U.social); // fin de quete en attente du dialogue du donneur (12/12)
 	RedrawPanelWhenChanged();
 	const uint32_t now = SDL_GetTicks();
 	if (now - U.lastPoll < PollMs) return;
@@ -3555,8 +3369,8 @@ void RetroHavenUiDraw(const Surface &out)
 {
 	if (!RetroHavenActive() || !U.started || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
 	const Surface view = out.subregionY(0, std::min(out.h(), GetMainPanel().position.y));
-	if (U.recapOpen) {
-		DrawRecap(out);
+	if (RetroRecapUiOpen()) {
+		RetroRecapUiDraw(out); // ecran de fin (retro_recap_ui, 12/12)
 		return;
 	}
 	if (NativeScreenOpen() && !U.dialog) return;
@@ -3650,7 +3464,7 @@ bool RetroHavenUiPanelClick(Point mouse)
 
 bool RetroHavenUiModal()
 {
-	return RetroHavenActive() && (U.social || U.dialog || U.recapOpen);
+	return RetroHavenActive() && (U.social || U.dialog || RetroRecapUiOpen());
 }
 
 int RetroHavenUiPartySize()
@@ -3662,14 +3476,7 @@ int RetroHavenUiPartySize()
 void RetroHavenUiShowRecap(const RetroRecap &recap)
 {
 	if (!RetroHavenActive()) return;
-	U.recap = recap;
-	U.recapOpen = true;
-	U.recapFromFile = false;
-	// Les panneaux natifs se ferment : le recapitulatif est seul a l'ecran (comme un texte de quete).
-	CloseInventory();
-	CloseCharPanel();
-	sbookflag = false;
-	QuestLogIsOpen = false;
+	RetroRecapUiShow(recap); // panneau gauche du journal (retro_recap_ui, 12/12)
 }
 
 bool RetroHavenUiPadButton(ControllerButton button, bool up)
@@ -3685,9 +3492,9 @@ bool RetroHavenUiPadButton(ControllerButton button, bool up)
 		U.heldButtons.insert(id);
 		return true;
 	};
-	// Recapitulatif d'expedition : A (ou B) le ferme ; tout le reste est muet tant qu'il est ouvert.
-	if (U.recapOpen) {
-		if (b == ControllerButton_BUTTON_A || b == ControllerButton_BUTTON_B) CloseRecap();
+	// Recapitulatif d'expedition : A (ou B) le ferme, la croix parcourt les objets ; le reste est muet (retro_recap_ui).
+	if (RetroRecapUiOpen()) {
+		RetroRecapUiPad(b);
 		return consume();
 	}
 	if (NativeScreenOpen() && !U.dialog) return false;
@@ -3761,8 +3568,8 @@ bool RetroHavenUiPadButton(ControllerButton button, bool up)
 bool RetroHavenUiPressKey(SDL_Keycode key)
 {
 	if (!RetroHavenActive() || !U.started) return false;
-	if (U.recapOpen) {
-		if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_ESCAPE || key == SDLK_SPACE) CloseRecap();
+	if (RetroRecapUiOpen()) {
+		RetroRecapUiKey(key);
 		return true;
 	}
 	if (talkflag) {

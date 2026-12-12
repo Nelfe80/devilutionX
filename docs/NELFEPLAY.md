@@ -934,6 +934,46 @@ Table du user (11/12) ; un lieu absent de la table joue Tristram plus douce.
   `RetroAnimSocialeHauteurHabitant` = 25 px pendant `dance_table` et `bow_table`
   (Gillian sur la table), appliqué au dessin de l'habitant et des figurants.
 
+### Écran de fin d'expédition et de quête (`retro_recap_ui.cpp`, branche `feat/recap-havre-9e`, 12/12)
+
+Le récapitulatif montré au retour au havre (`recap.json` de l'API, ou celui du
+cœur après une expédition sur place) et, depuis le 12/12, à la fin d'une quête du
+havre rendue (`Rendre` de `retro_quetes.cpp`, après la réplique du donneur) prend
+le PANNEAU GAUCHE, au gabarit du journal de quêtes : cadre de pierre natif
+(`data\quest.cel`), colonne de 257 pixels à partir de x 32, titre à y 28, aide
+finie à y 322, intertitres de 22 pixels (police 12 dorée, filet 3 pixels sous les
+lettres). Le jeu reste visible à droite. De haut en bas : titre (« Fin de
+l'expédition » ou « Quête accomplie : <nom> », le nom à la couleur de son genre
+sur une seconde ligne s'il ne tient pas), sous-titre (étage atteint ou chute,
+durée, « En groupe » ; « Rendue à <donneur> »), EXPÉRIENCE (gagnée à droite ;
+niveau et niveaux gagnés, barre du niveau atteint : l'avant en or sombre, le gagné
+en or vif), OR, OBJETS (8 cases du sac natif `data\inv\inv.cel`, deux cellules de
+haut, teintées par rareté comme l'inventaire par `InvDrawSlotBack`, icône réduite
+de moitié au-delà d'une case comme dans les boutiques, « +N » dans la dernière
+case ; le nom dans sa couleur au survol de la souris ou à la croix), MONSTRES TUÉS
+(nombre ; « Uniques : » et leurs noms), QUÊTES (losange et couleur du genre, état
+ou compte à droite, récompense reçue dessous), DÉSORMAIS (fin de quête : ce que la
+quête change). Une section vide ne s'affiche pas ; quand tout ne tient pas, les
+lignes se resserrent dans cet ordre : note, récompenses des quêtes, uniques sur
+une ligne (noms entiers puis « et N de plus », ou leur nombre seul), quêtes
+jusqu'à une (« et N de plus »), et en dernier les noms des uniques disparaissent
+(« 137 dont 6 uniques » dans l'intertitre) pour rendre la place aux quêtes.
+Jamais un nom coupé : un nom de quête trop long va à la ligne, son état passe
+dessous ; l'étiquette d'un objet peut déborder du panneau sur le jeu. Budget :
+une expédition riche (2 niveaux, 10 objets, 3 uniques, 3 quêtes) tient entière
+sans les récompenses ; au-delà, le panneau résume. A, B, ENTRÉE, ÉCHAP, ESPACE ou un
+clic hors des objets ferment ; la croix et les flèches parcourent les objets.
+
+`recap.json` et `expedition.json` (`recap`) gagnent des champs facultatifs,
+ignorés d'un cœur plus ancien : `curs` d'un objet (icône de l'inventaire,
+`item_cursor_graphic` ; sans lui, l'icône est retrouvée par le nom : unique, puis
+le nom de base le plus long qu'il contient), `uniques` (noms des uniques tués),
+`kind`, `progress`, `reward` d'une quête, et pour une fin de quête `source`
+`quest`, `quest_title`, `quest_kind`, `giver`, `note`. Le `hero.json` de
+l'aventure solo relancée porte aussi `curs` et `uniques` ; l'API (1.9.249) ne
+recopie encore que `name` et `quality` des objets. La lecture de `recap.json`
+vit dans `retro_expedition.cpp` (`RetroRecapParse`), à côté de son écriture.
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les

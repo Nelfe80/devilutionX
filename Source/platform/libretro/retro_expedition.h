@@ -25,12 +25,16 @@ namespace devilution {
 struct RetroRecapItem {
 	std::string name;
 	int quality = 0; // 0 normal, 1 magique, 2 unique
+	int curs = -1;   // (12/12) icone de l'inventaire (item_cursor_graphic, `curs` du JSON) ; -1 : retrouvee par le nom
 };
 
 struct RetroRecapQuest {
 	std::string label;    // deja traduit (coeur) ou texte libre
 	std::string labelKey; // cle haven.* (API), traduite par l'interface
-	std::string state;    // "done", "active", ou libre
+	std::string state;    // "done", "active", "return" (a rendre), "progress" (avancee), ou libre
+	int kind = -1;        // (12/12) genre d'une quete du havre (HavenQuestKind) ; -1 : quete du jeu
+	std::string progress; // (12/12) compte de l'etape (« 3/8 »), vide sinon
+	std::string reward;   // (12/12) recompense recue, deja traduite (« 500 or, 400 exp. »), vide sinon
 };
 
 // Le recapitulatif d'une expedition (format v1 de recap.json et de expedition.json "recap").
@@ -49,6 +53,13 @@ struct RetroRecap {
 	std::vector<RetroRecapItem> items;
 	int itemsMore = 0;   // objets nouveaux au-dela de la liste
 	std::vector<RetroRecapQuest> quests;
+	std::vector<std::string> uniques; // (12/12) monstres uniques tues, noms traduits (`uniques` du JSON)
+	// (12/12) Fin d'une quete du havre (source "quest", ecran de recompense) : son titre, son genre, le donneur, et ce qui
+	// change une fois rendue (service, etal). Vides pour une expedition.
+	std::string questTitle;
+	int questKind = -1;
+	std::string giver;
+	std::string note;
 };
 
 // Vrai si la porte d'etage peut faire descendre le heros sans relance (havre actif, drapeau, pas de groupe).
@@ -67,6 +78,12 @@ void RetroExpeditionFell();
 void RetroExpeditionGameEnded();
 // recap -> JSON (v1), pour expedition.json et les bancs.
 std::string RetroRecapJson(const RetroRecap &recap);
+// (12/12) recap.json lu (forme de l'API ou du coeur, ETUDE.md contrat v1 ; champs inconnus = absents) -> recap. Le heros
+// charge donne l'avant et l'apres manquants. False : ni `id`, ni `session`, ni `t` (fichier sans identite).
+namespace haven_json {
+struct JsonValue;
+}
+bool RetroRecapParse(const haven_json::JsonValue &root, RetroRecap &recap);
 
 // Expedition SOLO RELANCEE (aventure a un joueur, chemin de l'API sans `expedition=inplace`, 10/12) : l'avant de la partie
 // d'aventure, puis ce que hero.json en dit a chaque publication (`kills`, `items_new`, `items_more`, `deepest`).
