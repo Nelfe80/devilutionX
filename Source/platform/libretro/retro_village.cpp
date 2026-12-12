@@ -1127,7 +1127,8 @@ void VillageDrawInterior(const Surface &out, const char *place, Point tile, Poin
 		if (live.pose.place != place || P(live.pose.tile) != tile) continue;
 		const std::optional<ClxSprite> sprite = PoseSprite(live, false);
 		if (!sprite) continue;
-		const Point at = target + Displacement { -CalculateWidth2(96), 0 } + Slide(live.pose) + DataOffset(live);
+		// Hauteur d'une animation sociale (Gillian qui danse sur la table : +25 px, livraison du 11/12).
+		const Point at = target + Displacement { -CalculateWidth2(96), -RetroAnimSocialeHauteurHabitant(live.actor->id) } + Slide(live.pose) + DataOffset(live);
 		if (V.hoverId == live.actor->id) ClxDrawOutlineSkipColorZero(out, RetroHavenUiOutline(live.actor->id, 166), at, *sprite);
 		if (live.hasTrn) {
 			// Its colours, then the light of the room (like a unique monster).

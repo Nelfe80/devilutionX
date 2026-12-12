@@ -42,13 +42,20 @@ void RetroAnimSocialeGestesAuto(bool actifs);
 
 // ---------------------------------------------------------------- API (habitants)
 // `habitant` = identifiant du village (« gillian », « ogden », « wirt », « garda »...).
-// - `nom` qui a une marche ou une attente propre (<habitant>_walk_<nom> ou <habitant>_idle_<nom>, ex. « tray »,
-//   « chest », « limp ») : TENUE persistante, sa marche et son attente remplacent les natives ;
-// - sinon `nom` = un geste (<habitant>_<nom>, ex. « pour_cider ») joue a l'arret, une fois ou en boucle.
+// - `nom` = un geste (<habitant>_<nom>, ex. « pour_cider », « serve ») : joue a l'arret, une fois ou en boucle ; le
+//   geste passe avant la tenue du meme nom ;
+// - sinon `nom` qui a une marche ou une attente propre (<habitant>_walk_<nom>, <habitant>_idle_<nom>, <habitant>_<nom>_walk,
+//   <habitant>_<nom>_idle, ex. « tray », « bucket », « mug ») ou `nom` = « <t>_walk » / « <t>_idle » (« serve_walk ») :
+//   TENUE persistante, sa marche et son attente remplacent les natives (sans attente propre : attente native).
 // Regle d'office : Gillian porte son plateau (« tray ») quand elle sert dans la taverne.
 bool RetroAnimSocialeHabitant(std::string_view habitant, std::string_view nom, bool boucle, int msParImage = 0);
 // Retire le geste en cours, sinon la tenue.
 void RetroAnimSocialeHabitantFin(std::string_view habitant);
+// Hauteur en pixels a ajouter au dessin de l'habitant (Gillian sur la table : dance_table, bow_table = 25), 0 sinon.
+int RetroAnimSocialeHauteurHabitant(std::string_view habitant);
+// Image en cours (comptee a partir de 1, comme INTEGRATION.md) du geste ou de la pose de l'habitant, 0 sans animation sociale.
+// Evenements de la livraison du 11/12 : gillian serve image 5 (couvert pose), ogden set_mug_table image 5 (chope sur la table).
+int RetroAnimSocialeImageHabitant(std::string_view habitant);
 
 // Figurant : un personnage dessine seulement (aucun objet, aucune collision, rien sur le reseau) dans un lieu (« town »
 // ou l'id d'un interieur), feuille d'habitant `feuille` (« celia_walk », « villageoise_idle »...). de == a : il reste sur
@@ -64,7 +71,7 @@ void RetroAnimSocialesReset();                  // changement de niveau, fin de 
 bool RetroAnimSocialeSpriteJoueur(const Player &player, ClxSprite &sprite);
 // Fantome du havre (retro_haven.cpp) : assis (seated) = pose « sit_chair » ; `anim` = pose ou geste annonce par l'API
 // (ghosts.json, facultatif). Rend l'image a dessiner, sinon rien (allure native).
-std::optional<ClxSprite> RetroAnimSocialeSpriteFantome(const std::string &id, int heroClass, int gfx, int dir, bool assis, const std::string &anim);
+std::optional<ClxSprite> RetroAnimSocialeSpriteFantome(const std::string &id, int heroClass, int gfx, int dir, bool assis, const std::string &anim, bool auBar = false);
 // Habitant du village vivant (retro_village.cpp PoseSprite) : marche (progressMs sur walkMs) ou arret.
 std::optional<ClxSprite> RetroAnimSocialeSpriteHabitant(const std::string &habitant, const std::string &lieu, bool marche, int dir, int progressMs, int walkMs);
 // Habitant natif hors du village vivant (scrollrt.cpp) : seulement quand un module l'a demande.

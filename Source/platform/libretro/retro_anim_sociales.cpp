@@ -173,8 +173,11 @@ const Feuille *TenueAttente(std::string_view habitant, const std::string &tenue)
 bool FeuilleDeBoucle(std::string_view nom)
 {
 	if (nom.size() >= 5 && nom.substr(nom.size() - 5) == "_idle") return true;
-	for (const char *b : { "dance_a", "dance_b", "sleep_table", "warm_hands", "read", "dig", "listen", "crouch_search", "pray_stand",
-	         "hammer_anvil", "lute_play", "revive_ally", "lie_wait", "lie_dead" })
+	// Livraison du 11/12 (boucle = true dans son manifeste, 4 ticks) : dance_c, sit_clap, sit_barstool_clap, applaudir, battre_mesure,
+	// balancer, serve_walk, mug_walk, dance_table, idle_dir, idle_chest_dir, flee_run.
+	for (const char *b : { "dance_a", "dance_b", "dance_c", "sleep_table", "warm_hands", "read", "dig", "listen", "crouch_search", "pray_stand",
+	         "hammer_anvil", "lute_play", "revive_ally", "lie_wait", "lie_dead", "sit_clap", "sit_barstool_clap", "applaudir", "battre_mesure",
+	         "balancer", "dance_table", "idle_dir", "idle_chest_dir", "flee_run", "clap" })
 		if (nom == b) return true;
 	return false;
 }
@@ -244,15 +247,33 @@ std::optional<ClxSprite> ImagePose(const Pose &p, int dir, uint32_t now)
 	return Image(*p.attente, dir, i % p.attente->images);
 }
 
-// Gestes permis par-dessus une pose assise (feuilles dessinees assises).
-bool GesteAssis(std::string_view nom) { return nom == "sit_drink" || nom == "sleep_table"; }
+// Gestes permis par-dessus une pose assise (feuilles dessinees assises) : chaise (sit_chair) et tabouret haut du bar (sit_barstool,
+// livraison du 11/12, une seule direction NO, face au comptoir).
+bool GesteAssis(std::string_view nom)
+{
+	return nom == "sit_drink" || nom == "sleep_table" || nom == "sit_clap" || nom == "sit_barstool_drink" || nom == "sit_barstool_clap";
+}
+
+// Un geste demande par son nom general prend la feuille de l'assise en cours : boire et applaudir au bar ou a table.
+std::string GestePourAssise(const std::string &base, const std::string &n)
+{
+	if (base == "sit_barstool") {
+		if (n == "sit_drink" || n == "drink_stand" || n == "toast") return "sit_barstool_drink";
+		if (n == "sit_clap" || n == "clap") return "sit_barstool_clap";
+	} else if (base.rfind("sit_", 0) == 0) {
+		if (n == "drink_stand" || n == "toast") return "sit_drink";
+		if (n == "clap") return "sit_clap";
+	}
+	return n;
+}
 
 // Demarre `nom` sur une pose, les feuilles venant de `feuille` (heros d'une classe et d'une armure, ou habitant).
 template <typename F>
 bool Demarrer(Pose &p, std::string_view nom, bool boucle, int ms, F feuille, uint32_t now)
 {
 	if (!NomSur(nom)) return false;
-	const std::string n(nom);
+	const bool dejaAssis = p.attente != nullptr && p.nom.rfind("sit_", 0) == 0;
+	const std::string n = dejaAssis ? GestePourAssise(p.nom, std::string(nom)) : std::string(nom);
 	const Feuille *seule = feuille(n);
 	if (seule == nullptr) {
 		const Feuille *down = feuille(n + "_down");
@@ -464,8 +485,14 @@ bool RetroAnimSocialeHabitant(std::string_view habitant, std::string_view nom, b
 {
 	if (!NomSur(habitant) || !NomSur(nom)) return false;
 	const std::string id(habitant), n(nom);
-	if (TenueMarche(id, n) != nullptr || TenueAttente(id, n) != nullptr) {
-		Habitants[id].tenue = n;
+	// Geste d'abord : gillian_serve (geste) et gillian_serve_walk (tenue) coexistent depuis la livraison du 11/12. Une
+	// tenue se demande par son nom seul quand aucun geste ne le porte (« tray », « bucket », « mug »), ou par
+	// « <t>_walk » / « <t>_idle » (« serve_walk »).
+	std::string t = n;
+	const bool suffixe = t.size() > 5 && (t.compare(t.size() - 5, 5, "_walk") == 0 || t.compare(t.size() - 5, 5, "_idle") == 0);
+	if (suffixe) t.resize(t.size() - 5);
+	if ((suffixe || FeuilleHabitant(id, n) == nullptr) && (TenueMarche(id, t) != nullptr || TenueAttente(id, t) != nullptr)) {
+		Habitants[id].tenue = t;
 		return true;
 	}
 	Habitant &h = Habitants[id];
@@ -518,10 +545,12 @@ void RetroAnimSocialesUpdate(const char * /*lieu*/)
 		}
 		if (!Avancer(h.pose, now)) continue;
 		// Geste automatique d'une pose assise : une gorgee de temps en temps.
-		if (GestesAuto && h.pose.phase == 1 && h.pose.gesteF == nullptr && h.pose.nom == "sit_chair" && now >= h.pose.prochainAuto) {
+		if (GestesAuto && h.pose.phase == 1 && h.pose.gesteF == nullptr && (h.pose.nom == "sit_chair" || h.pose.nom == "sit_barstool")
+		    && now >= h.pose.prochainAuto) {
 			h.pose.prochainAuto = now + 20000U + Hasard() % 15000U;
-			if (const Feuille *f = FeuilleHeros(player._pClass, player._pgfxnum, "sit_drink"); f != nullptr) {
-				h.pose.geste = "sit_drink";
+			const char *gorgee = h.pose.nom == "sit_barstool" ? "sit_barstool_drink" : "sit_drink";
+			if (const Feuille *f = FeuilleHeros(player._pClass, player._pgfxnum, gorgee); f != nullptr) {
+				h.pose.geste = gorgee;
 				h.pose.gesteF = f;
 				h.pose.gesteBoucle = false;
 				h.pose.tGeste = now;
@@ -559,7 +588,7 @@ bool RetroAnimSocialeSpriteJoueur(const Player &player, ClxSprite &sprite)
 	return true;
 }
 
-std::optional<ClxSprite> RetroAnimSocialeSpriteFantome(const std::string &id, int heroClass, int gfx, int dir, bool assis, const std::string &anim)
+std::optional<ClxSprite> RetroAnimSocialeSpriteFantome(const std::string &id, int heroClass, int gfx, int dir, bool assis, const std::string &anim, bool auBar)
 {
 	if (HeadlessMode || heroClass < 0 || heroClass > static_cast<int>(HeroClass::LAST)) return std::nullopt;
 	const uint32_t now = SDL_GetTicks();
@@ -578,7 +607,7 @@ std::optional<ClxSprite> RetroAnimSocialeSpriteFantome(const std::string &id, in
 	const std::string voulu = !anim.empty() && NomSur(anim) ? anim : std::string();
 	if (assis != f.assis) {
 		f.assis = assis;
-		if (assis) Demarrer(f.pose, "sit_chair", true, 0, feuille, now);
+		if (assis && !(auBar && Demarrer(f.pose, "sit_barstool", true, 0, feuille, now))) Demarrer(f.pose, "sit_chair", true, 0, feuille, now);
 		else Terminer(f.pose, false, now);
 	}
 	if (voulu != f.anim) {
@@ -616,6 +645,32 @@ std::optional<ClxSprite> RetroAnimSocialeSpriteHabitant(const std::string &habit
 	const Feuille *f = TenueAttente(habitant, tenue);
 	if (f == nullptr) return std::nullopt;
 	return Image(*f, dir < 0 ? 0 : dir, (now / 150U) % f->images);
+}
+
+int RetroAnimSocialeHauteurHabitant(std::string_view habitant)
+{
+	const auto it = Habitants.find(std::string(habitant));
+	if (it == Habitants.end() || !it->second.pose.Active()) return 0;
+	const Pose &p = it->second.pose;
+	const std::string &n = p.gesteF != nullptr ? p.geste : p.nom;
+	// INTEGRATION.md de la livraison du 11/12 : sur la table, le moteur ajoute 25 px ; les pieds sont dessines a l'ancre habituelle.
+	return n == "dance_table" || n == "bow_table" ? 25 : 0;
+}
+
+int RetroAnimSocialeImageHabitant(std::string_view habitant)
+{
+	const auto it = Habitants.find(std::string(habitant));
+	if (it == Habitants.end() || !it->second.pose.Active()) return 0;
+	const Pose &p = it->second.pose;
+	const uint32_t now = SDL_GetTicks();
+	if (p.gesteF != nullptr) {
+		const uint32_t i = (now - p.tGeste) / static_cast<uint32_t>(p.msGeste);
+		return static_cast<int>((p.gesteBoucle ? i % p.gesteF->images : std::min(i, p.gesteF->images - 1)) + 1);
+	}
+	if (p.attente == nullptr) return 0;
+	const uint32_t i = (now - p.t0) / static_cast<uint32_t>(p.phase == 1 ? MsAttente(p.msBase) : MsTransition(p.msBase));
+	const Feuille *f = p.phase == 0 && p.entree != nullptr ? p.entree : (p.phase == 2 && p.sortie != nullptr ? p.sortie : p.attente);
+	return static_cast<int>((p.phase == 1 ? i % f->images : std::min(i, f->images - 1)) + 1);
 }
 
 std::optional<ClxSprite> RetroAnimSocialeSpriteTowner(const std::string &habitant)
@@ -664,7 +719,10 @@ void RetroAnimSocialesDrawFigurants(const Surface &out, const char *lieu, Point 
 		const ClxSprite sprite = liste[image % n];
 		const float fx = x - static_cast<float>(tx), fy = y - static_cast<float>(ty);
 		const Displacement glisse { static_cast<int>(std::lround((fx - fy) * (TILE_WIDTH / 2))), static_cast<int>(std::lround((fx + fy) * (TILE_HEIGHT / 2))) };
-		const Point position = targetBufferPosition + glisse + Displacement { -static_cast<int>((sprite.width() - TILE_WIDTH) / 2), 0 };
+		// Sur la table (INTEGRATION.md du 11/12) : 25 px de plus pour dance_table et bow_table, comme pour l'habitant.
+		const auto finitPar = [&](std::string_view s) { return f.feuille.size() >= s.size() && f.feuille.compare(f.feuille.size() - s.size(), s.size(), s) == 0; };
+		const int hauteur = finitPar("_dance_table") || finitPar("_bow_table") ? 25 : 0;
+		const Point position = targetBufferPosition + glisse + Displacement { -static_cast<int>((sprite.width() - TILE_WIDTH) / 2), -hauteur };
 		const int lumiere = LightTableIndex;
 		if (LightTableIndex >= LightsMax) LightTableIndex = 0;
 		ClxDrawLight(out, position, sprite);

@@ -773,7 +773,7 @@ calcule seule où est chacun à cet instant (`retro_village_core.cpp`, pur, test
   (`LoadOptionalClxListOrSheet`) et gardés ; une feuille absente = l'allure native.
   Directions : 8 (S, SO, O, NO, N, NE, E, SE), 4 (SO, NO, NE, SE), 2 (SO, O) ou une
   seule, déduites du nombre de listes. Barde = feuilles du Voleur, Barbare = du
-  Guerrier (`GetPlayerSpriteClass`) ; `lute_play` réservé au Voleur et au Barde,
+  Guerrier (même règle que `GetPlayerSpriteClass`, recopiée) ; `lute_play` réservé au Voleur et au Barde,
   `hammer_anvil` au Guerrier et au Barbare (par `_pClass`). Les feuilles des héros
   sont dessinées sans arme : l'arme disparaît pendant la pose.
 - Fabriquées au labo depuis les PNG du user par
@@ -796,6 +796,18 @@ calcule seule où est chacun à cet instant (`retro_village_core.cpp`, pur, test
   {"folk":"gillian","anim":"tray"},{"figurant":"celia","feuille":"celia_walk","lieu":"town","de":[x,y],"a":[x,y]}]}`),
   exécuté quand `seq` change. Journal : `Social: <feuille> (n images, d directions)`,
   `Social: banc ...`, `Haven UI: gesture ...`.
+- Livraison du 11/12 (12/12) : place du bar (`table.id == "bar"`) = tabouret haut
+  `sit_barstool` (une direction, NO, le héros est tourné vers le comptoir ; à
+  défaut `sit_chair`), aussi pour les fantômes assis au bar. Assis, un geste debout
+  est traduit : `clap` -> `sit_clap` / `sit_barstool_clap`, `toast` et
+  `drink_stand` -> `sit_drink` / `sit_barstool_drink`. Habitants : le geste
+  `<h>_<nom>` passe avant la tenue du même nom (`gillian_serve` et
+  `gillian_serve_walk`) ; une tenue se nomme aussi `<t>_walk` / `<t>_idle`.
+  `RetroAnimSocialeImageHabitant` donne l'image en cours (à partir de 1) pour les
+  événements de la livraison (Gillian `serve` image 5 : assiette posée ; Ogden
+  `set_mug_table` image 5 : chope posée), à poser par l'appelant ;
+  `RetroAnimSocialeHauteurHabitant` = 25 px pendant `dance_table` et `bow_table`
+  (Gillian sur la table), appliqué au dessin de l'habitant et des figurants.
 
 ## Une partie à quatre
 

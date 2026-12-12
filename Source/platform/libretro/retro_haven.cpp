@@ -1197,8 +1197,11 @@ void UpdateSeat(uint32_t now)
 			if (table.center.x >= 0) StartStand(player, GetDirection(tile, table.center));
 			InitDiabloMsg(SeatMessage(*room, H.seatTable));
 			// Animation sociale (11/12) : il s'assoit vraiment (sit_chair, puis une gorgee de temps en temps) si sa classe et son
-			// armure ont les feuilles ; sinon l'allure native, debout tourne vers la table, comme avant.
-			RetroAnimSociale(player, "sit_chair", true);
+			// armure ont les feuilles ; sinon l'allure native, debout tourne vers la table, comme avant. Au bar : le tabouret haut
+			// (sit_barstool, livraison du 11/12, dessine face au comptoir, direction NO), sinon la chaise.
+			const bool auBar = table.id == "bar";
+			if (auBar) StartStand(player, Direction::NorthWest);
+			if (!(auBar && RetroAnimSociale(player, "sit_barstool", true))) RetroAnimSociale(player, "sit_chair", true);
 			RetroCoreLogInfo("Haven: seated (" + table.id + " " + std::to_string(H.seatNumber) + ").");
 		} else if (now - H.seatReservedAt > 8000 && player._pmode == PM_STAND) {
 			ReleaseSeat();
@@ -2046,7 +2049,7 @@ void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBu
 		ClxSprite sprite = list[frame];
 		// Animations sociales (11/12) : assis a une table, ou la pose annoncee par l'API ; jamais en marche.
 		if (!ghost.walking) {
-			if (const std::optional<ClxSprite> social = RetroAnimSocialeSpriteFantome(ghost.id, ghost.heroClass, model->_pgfxnum, ghost.shownDir & 7, ghost.seated, ghost.anim)) sprite = *social;
+			if (const std::optional<ClxSprite> social = RetroAnimSocialeSpriteFantome(ghost.id, ghost.heroClass, model->_pgfxnum, ghost.shownDir & 7, ghost.seated, ghost.anim, ghost.table == "bar")) sprite = *social;
 		}
 		const float fx = ghost.x - static_cast<float>(tileX);
 		const float fy = ghost.y - static_cast<float>(tileY);
