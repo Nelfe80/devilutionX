@@ -630,10 +630,14 @@ toutes facultatives (une disposition sans elles garde les règles d'avant) :
   `RetroTaverneDegager`, sans appelant tant que la danse n'est pas livrée),
   `dress` (12/12, `[{"on", "sprite", "offset", "width", "frames", "fps"}]` :
   petits objets toujours posés sur un meuble, plateaux et bougie du comptoir).
-- Dans la taverne (et dans toute salle à coffre-cachette), la PLACE passe avant
-  l'habitant (12/12) : A ou clic sur une place libre (tabouret, chaise) assoit,
-  sur le coffre voisin l'ouvre ; viser l'habitant (souris sur lui) pour lui
-  parler. Clic sur une place : `RetroHavenClickSeat`.
+- RÈGLE UNIQUE de tous les intérieurs (intégration 1249f, décisions du user du
+  12/12 : paquet 1249e et taverne v2) : A ou un clic sur une place libre
+  (tabouret, chaise) l'occupe, sur un objet voisin (le coffre-cachette, un
+  tonneau) agit dessus, AVANT l'habitant d'à côté ; pour parler à l'habitant on
+  le VISE : on lui fait face (manette, `FacesFolk`) ou on clique sur lui
+  (`RetroHavenClickFolk`). Clic sur une place : `RetroHavenClickSeat` (tout
+  intérieur) ; objet à portée : `ObjectAtHand` ; un refus de table (pleine,
+  amis seulement, virtuel) vient après la place libre.
 - Table des amis : vide = libre pour tous ; ensuite réservée aux amis d'au
   moins un convive (`friend` de `ghosts.json`) ; pleine = un ami la rejoint en
   virtuel (`me.json` `virtual`, quittée à plus de 3 cases de la table) ; un
