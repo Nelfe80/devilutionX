@@ -101,6 +101,7 @@ struct VillageState {
 	// warm[k][i]: the colour i of the town lit by k steps (1-3) of the light of a window (warm[0] = itself).
 	std::array<std::array<uint8_t, 256>, 4> warm {};
 	std::array<uint8_t, 256> dayTrn {}; // the people (128-255) toward the lit colours of the town
+	std::array<uint8_t, 256> dayMonsterTrn {}; // the monsters of an event: their own ramps, lighter (12/12)
 };
 VillageState V;
 
@@ -683,6 +684,7 @@ void LayDayLight(int level, bool show)
 	// The people of the town (128-255) are drawn through a translation toward
 	// their colour in the sun (retro_ville_jour.cpp: hue first, no yellow patches).
 	VilleJourPeopleTrn(V.townNight, orig_palette, level, V.dayTrn);
+	VilleJourMonsterTrn(V.townNight, level, V.dayMonsterTrn);
 	// The half transparency (text boxes) on the palette as lit now.
 	VilleJourBlendTable(V.townNight, orig_palette);
 	if (!show) return;
@@ -751,6 +753,20 @@ const uint8_t *VillageDayTrn()
 {
 	if (!V.ok || !V.townNightRead || V.dayLevel <= 0 || leveltype != DTYPE_TOWN || setlevel) return nullptr;
 	return V.dayTrn.data();
+}
+
+const uint8_t *VillageDayMonsterTrn()
+{
+	return VillageDayTrn() != nullptr ? V.dayMonsterTrn.data() : nullptr;
+}
+
+const uint8_t *VillageDayTrnOver(const uint8_t *own)
+{
+	const uint8_t *day = VillageDayMonsterTrn();
+	if (day == nullptr || own == nullptr) return day != nullptr ? day : own;
+	static std::array<uint8_t, 256> both;
+	for (int i = 0; i < 256; ++i) both[i] = day[own[i]];
+	return both.data();
 }
 
 void VillageTownPalette()

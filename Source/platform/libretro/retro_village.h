@@ -82,6 +82,12 @@ int VillageHourLevel();
 // ground): a translation of their colours (128-255) toward the lit colours of
 // the town, nullptr at night, in the interiors and without the village.
 const uint8_t *VillageDayTrn();
+// (12/12, user on the 1249f package: the colours of the monsters of an event) The day light of the MONSTERS in the
+// town: their own ramps, lighter (retro_ville_jour.cpp, VilleJourMonsterTrn); nullptr at night and outside the town.
+const uint8_t *VillageDayMonsterTrn();
+// A translation of its own (a unique monster, a corpse of one) followed by the day light of the monsters. `own` alone at
+// night (nullptr: the day light alone, or nullptr at night). The table is rewritten at each call.
+const uint8_t *VillageDayTrnOver(const uint8_t *own);
 // Light of the town now, 0 (night, as Diablo draws it) to 64 (full day); 0 outside the town.
 int VillageDayLevel();
 // Houses (user, 09/12): the owner of the house of this interior (forge,

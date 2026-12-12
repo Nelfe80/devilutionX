@@ -290,6 +290,27 @@ void VilleJourPeopleTrn(const std::array<SDL_Color, 256> &night, const std::arra
 	}
 }
 
+void VilleJourMonsterTrn(const std::array<SDL_Color, 256> &night, int level, std::array<uint8_t, 256> &trn)
+{
+	for (int i = 0; i < 256; ++i) trn[i] = static_cast<uint8_t>(i);
+	std::array<Lab, 255> cand;
+	for (int j = 128; j < 255; ++j) cand[j] = ToLab(night[j]);
+	for (int i = 128; i < 255; ++i) {
+		Lab want = ToLab(PeopleInTheSun(night[i], level / 2));
+		want.a *= 0.85F;
+		want.b *= 0.85F;
+		float best = 1e30F;
+		for (int j = 128; j < 255; ++j) {
+			const float dl = want.l - cand[j].l, da = want.a - cand[j].a, db = want.b - cand[j].b;
+			const float e = dl * dl + 2.0F * (da * da + db * db);
+			if (e < best) {
+				best = e;
+				trn[i] = static_cast<uint8_t>(j);
+			}
+		}
+	}
+}
+
 void VilleJourBlendTable(const std::array<SDL_Color, 256> &night, const std::array<SDL_Color, 256> &palette)
 {
 	// As GenerateBlendedLookupTable (engine/palette.cpp) does for the town (no
