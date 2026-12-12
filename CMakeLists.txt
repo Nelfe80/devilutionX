@@ -363,6 +363,7 @@ if(DEVILUTIONX_LIBRETRO)
     Source/platform/libretro/retro_quetes_l2.cpp
     Source/platform/libretro/retro_quetes_jour.cpp
     Source/platform/libretro/retro_recolte.cpp
+    Source/platform/libretro/retro_anim_sociales.cpp
     Source/platform/libretro/retro_haven.cpp)
   target_link_libraries(${BIN_TARGET} PRIVATE ZLIB::ZLIB)
   set_target_properties(${BIN_TARGET} PROPERTIES PREFIX ""

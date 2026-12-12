@@ -5,6 +5,7 @@
 
 #include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
+#include "platform/libretro/retro_anim_sociales.h"
 #include "platform/libretro/retro_expedition.h"
 #include "platform/libretro/retro_json.hpp"
 #include "platform/libretro/retro_quetes.h"
@@ -1093,6 +1094,16 @@ bool IsMember(const std::string &heroId)
 // ---------------------------------------------------------------- dessin
 constexpr int QuickCount = 12;  // messages rapides q0 a q11
 constexpr int QuickVisible = 6; // lignes visibles du cadre (la liste defile)
+
+// Geste du heros qui accompagne un message rapide (11/12, brief des heros §6) : Bonjour et « je dois y aller » = saluer,
+// « On part ? » et « Je peux rejoindre » = faire signe, Un instant = main levee, Besoin d'aide = appel, Bien joue =
+// applaudir, Merci = s'incliner. Debout seulement ; sans la feuille de sa classe et de son armure, rien.
+void QuickGesture(int row)
+{
+	static constexpr const char *Gestes[QuickCount] = { "wave_hello", nullptr, "beckon", nullptr, "beckon", nullptr, "palm_stop", nullptr, "call_help", "clap", "bow", "wave_hello" };
+	if (MyPlayer == nullptr || row < 0 || row >= QuickCount || Gestes[row] == nullptr) return;
+	if (RetroAnimSociale(*MyPlayer, Gestes[row], false)) RetroCoreLogInfo(std::string("Haven UI: gesture ") + Gestes[row] + ".");
+}
 constexpr uint8_t GoldDark = PAL16_YELLOW + 10;
 constexpr uint8_t GoldLight = PAL16_YELLOW + 3;
 
@@ -2221,7 +2232,10 @@ void SocialEnter()
 		break;
 	}
 	case Section::Chat:
-		if (U.row >= 0 && U.row < QuickCount) SendToCurrent(T("q" + std::to_string(U.row)));
+		if (U.row >= 0 && U.row < QuickCount) {
+			SendToCurrent(T("q" + std::to_string(U.row)));
+			QuickGesture(U.row);
+		}
 		break;
 	}
 }
@@ -2825,6 +2839,7 @@ void SendQuick(int row)
 {
 	if (row < 0 || row >= QuickCount) return;
 	SendToCurrent(T("q" + std::to_string(row)));
+	QuickGesture(row);
 	RetroCoreLogInfo("Haven UI: quick message " + std::to_string(row) + " sent.");
 }
 

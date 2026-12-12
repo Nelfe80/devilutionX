@@ -811,6 +811,56 @@ Table du user (11/12) ; un lieu absent de la table joue Tristram plus douce.
   from <morceau>)`, `Music: <lieu>: <morceau> <humeur> -> <humeur> (glide 1500 ms)`,
   `Music: <morceau> faded out in N ms`, `Music: night|day (light N/64)`.
 
+### Animations sociales (havre, branche `feat/anim-sociales-9e`, 11/12)
+
+- Module `retro_anim_sociales.{h,cpp}` : poses et gestes dessinés PAR-DESSUS
+  l'allure native. Aucun état du jeu ne change : le héros reste en `PM_STAND`,
+  rien ne part sur le réseau, rien n'entre dans la sauvegarde ; seule l'image
+  choisie au dessin change (`DrawPlayer`, fantômes, habitants du village vivant,
+  habitants natifs, figurants). Une pose s'arrête d'elle-même dès que le héros
+  n'est plus debout et immobile, change de niveau ou d'apparence.
+- Feuilles : fichiers CLX des assets (`nelfeplay\social\heros\<classe>_<armure>_<nom>.clx`,
+  classe `guerrier|voleur|sorcier|moine`, armure `legere|moyenne|lourde` = `_pgfxnum >> 4` ;
+  `nelfeplay\social\habitants\<habitant>_<nom>.clx`), lus tels quels à la demande
+  (`LoadOptionalClxListOrSheet`) et gardés ; une feuille absente = l'allure native.
+  Directions : 8 (S, SO, O, NO, N, NE, E, SE), 4 (SO, NO, NE, SE), 2 (SO, O) ou une
+  seule, déduites du nombre de listes. Barde = feuilles du Voleur, Barbare = du
+  Guerrier (même règle que `GetPlayerSpriteClass`, recopiée) ; `lute_play` réservé au Voleur et au Barde,
+  `hammer_anvil` au Guerrier et au Barbare (par `_pClass`). Les feuilles des héros
+  sont dessinées sans arme : l'arme disparaît pendant la pose.
+- Fabriquées au labo depuis les PNG du user par
+  `temp\interieurs\anim_sociales\outils\feuilles_clx.py` (palette de la ville,
+  0 et 128-255 ; seules les planches BON du contrôle des héros) ; art dérivé de
+  Blizzard : jamais dans ce dépôt, livré avec les assets du paquet.
+- Branché : s'asseoir (`sit_chair` : entrée, attente, sortie quand le héros se
+  lève par le bouton d'action ; coupé sans transition quand il part en marchant)
+  sur toute place d'une table d'intérieur, une gorgée `sit_drink` toutes les 20 à
+  35 s ; gestes des messages rapides (Bonjour, « je dois y aller » = `wave_hello`,
+  « On part ? » et « Je peux rejoindre » = `beckon`, Un instant = `palm_stop`,
+  Besoin d'aide = `call_help`, Bien joué = `clap`, Merci = `bow`) ; Gillian porte
+  son plateau (`gillian_walk_tray`, `gillian_idle_tray`) quand elle sert dans la
+  taverne ; fantômes assis (`seated`) et `anim` facultatif de `ghosts.json` ;
+  `me.json` gagne `anim` (pose en cours, absent sinon).
+- API pour les autres modules : `RetroAnimSociale`, `RetroAnimSocialeFin`,
+  `RetroAnimSocialeHabitant`, `RetroAnimSocialeFigurant` (voir l'en-tête).
+- Banc seulement : `NELFEPLAY_ANIM_BANC=1` lit `haven\anim_banc.json`
+  (`{"seq":n,"cmds":[{"hero":"dance_a","loop":true},{"hero_end":true},{"gfx":34},
+  {"folk":"gillian","anim":"tray"},{"figurant":"celia","feuille":"celia_walk","lieu":"town","de":[x,y],"a":[x,y]}]}`),
+  exécuté quand `seq` change. Journal : `Social: <feuille> (n images, d directions)`,
+  `Social: banc ...`, `Haven UI: gesture ...`.
+- Livraison du 11/12 (12/12) : place du bar (`table.id == "bar"`) = tabouret haut
+  `sit_barstool` (une direction, NO, le héros est tourné vers le comptoir ; à
+  défaut `sit_chair`), aussi pour les fantômes assis au bar. Assis, un geste debout
+  est traduit : `clap` -> `sit_clap` / `sit_barstool_clap`, `toast` et
+  `drink_stand` -> `sit_drink` / `sit_barstool_drink`. Habitants : le geste
+  `<h>_<nom>` passe avant la tenue du même nom (`gillian_serve` et
+  `gillian_serve_walk`) ; une tenue se nomme aussi `<t>_walk` / `<t>_idle`.
+  `RetroAnimSocialeImageHabitant` donne l'image en cours (à partir de 1) pour les
+  événements de la livraison (Gillian `serve` image 5 : assiette posée ; Ogden
+  `set_mug_table` image 5 : chope posée), à poser par l'appelant ;
+  `RetroAnimSocialeHauteurHabitant` = 25 px pendant `dance_table` et `bow_table`
+  (Gillian sur la table), appliqué au dessin de l'habitant et des figurants.
+
 ## Une partie à quatre
 
 1. Installer **la même compilation** du core et les mêmes ressources sur les
