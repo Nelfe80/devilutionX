@@ -214,19 +214,23 @@ int MsTransition(int ms) { return ms > 0 ? ms : 100; }
 int MsAttente(int ms) { return ms > 0 ? ms : 200; }
 
 uint32_t Duree(const Feuille *f, int ms) { return f == nullptr ? 0 : f->images * static_cast<uint32_t>(ms); }
+// Temps ecoule depuis t, jamais negatif (12/12) : une pose lancee pendant RetroAnimSocialesUpdate prend SDL_GetTicks() APRES
+// le chargement de sa feuille, plus tard que le `now` de la boucle qui la fait avancer ; `now - t` en non signe debordait et
+// le geste finissait aussitot (geste d'une feuille chargee pour la premiere fois jamais vu, entree d'un trio sautee).
+uint32_t Depuis(uint32_t now, uint32_t t) { return static_cast<int32_t>(now - t) < 0 ? 0U : now - t; }
 
 // Fait avancer une pose ; faux quand elle est finie (plus rien a dessiner).
 bool Avancer(Pose &p, uint32_t now)
 {
-	if (p.gesteF != nullptr && !p.gesteBoucle && now - p.tGeste >= Duree(p.gesteF, p.msGeste)) {
+	if (p.gesteF != nullptr && !p.gesteBoucle && Depuis(now, p.tGeste) >= Duree(p.gesteF, p.msGeste)) {
 		p.gesteF = nullptr;
 		p.geste.clear();
 	}
 	if (p.attente != nullptr) {
-		if (p.phase == 0 && (p.entree == nullptr || now - p.t0 >= Duree(p.entree, MsTransition(p.msBase)))) {
+		if (p.phase == 0 && (p.entree == nullptr || Depuis(now, p.t0) >= Duree(p.entree, MsTransition(p.msBase)))) {
 			p.phase = 1;
 			p.t0 = now;
-		} else if (p.phase == 2 && (p.sortie == nullptr || now - p.t0 >= Duree(p.sortie, MsTransition(p.msBase)))) {
+		} else if (p.phase == 2 && (p.sortie == nullptr || Depuis(now, p.t0) >= Duree(p.sortie, MsTransition(p.msBase)))) {
 			p.attente = p.entree = p.sortie = nullptr;
 			p.nom.clear();
 		}
@@ -237,13 +241,13 @@ bool Avancer(Pose &p, uint32_t now)
 std::optional<ClxSprite> ImagePose(const Pose &p, int dir, uint32_t now)
 {
 	if (p.gesteF != nullptr) {
-		const uint32_t i = (now - p.tGeste) / static_cast<uint32_t>(p.msGeste);
+		const uint32_t i = (Depuis(now, p.tGeste)) / static_cast<uint32_t>(p.msGeste);
 		return Image(*p.gesteF, dir, p.gesteBoucle ? i % p.gesteF->images : i);
 	}
 	if (p.attente == nullptr) return std::nullopt;
-	if (p.phase == 0 && p.entree != nullptr) return Image(*p.entree, dir, (now - p.t0) / static_cast<uint32_t>(MsTransition(p.msBase)));
-	if (p.phase == 2 && p.sortie != nullptr) return Image(*p.sortie, dir, (now - p.t0) / static_cast<uint32_t>(MsTransition(p.msBase)));
-	const uint32_t i = (now - p.t0) / static_cast<uint32_t>(MsAttente(p.msBase));
+	if (p.phase == 0 && p.entree != nullptr) return Image(*p.entree, dir, (Depuis(now, p.t0)) / static_cast<uint32_t>(MsTransition(p.msBase)));
+	if (p.phase == 2 && p.sortie != nullptr) return Image(*p.sortie, dir, (Depuis(now, p.t0)) / static_cast<uint32_t>(MsTransition(p.msBase)));
+	const uint32_t i = (Depuis(now, p.t0)) / static_cast<uint32_t>(MsAttente(p.msBase));
 	return Image(*p.attente, dir, i % p.attente->images);
 }
 
@@ -664,11 +668,11 @@ int RetroAnimSocialeImageHabitant(std::string_view habitant)
 	const Pose &p = it->second.pose;
 	const uint32_t now = SDL_GetTicks();
 	if (p.gesteF != nullptr) {
-		const uint32_t i = (now - p.tGeste) / static_cast<uint32_t>(p.msGeste);
+		const uint32_t i = (Depuis(now, p.tGeste)) / static_cast<uint32_t>(p.msGeste);
 		return static_cast<int>((p.gesteBoucle ? i % p.gesteF->images : std::min(i, p.gesteF->images - 1)) + 1);
 	}
 	if (p.attente == nullptr) return 0;
-	const uint32_t i = (now - p.t0) / static_cast<uint32_t>(p.phase == 1 ? MsAttente(p.msBase) : MsTransition(p.msBase));
+	const uint32_t i = (Depuis(now, p.t0)) / static_cast<uint32_t>(p.phase == 1 ? MsAttente(p.msBase) : MsTransition(p.msBase));
 	const Feuille *f = p.phase == 0 && p.entree != nullptr ? p.entree : (p.phase == 2 && p.sortie != nullptr ? p.sortie : p.attente);
 	return static_cast<int>((p.phase == 1 ? i % f->images : std::min(i, f->images - 1)) + 1);
 }
@@ -698,7 +702,7 @@ void RetroAnimSocialesDrawFigurants(const Surface &out, const char *lieu, Point 
 			// Va et vient de `de` a `a` : une case par msParCase ; une marche de 8 images par case.
 			const uint32_t pas = static_cast<uint32_t>(f.msParCase);
 			const uint32_t aller = static_cast<uint32_t>(cases) * pas;
-			const uint32_t t = (now - f.t0) % (2 * aller);
+			const uint32_t t = Depuis(now, f.t0) % (2 * aller);
 			const bool retour = t >= aller;
 			const float u = static_cast<float>(retour ? t - aller : t) / static_cast<float>(aller);
 			const float s = retour ? 1.0F - u : u;
