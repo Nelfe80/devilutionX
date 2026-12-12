@@ -3540,7 +3540,8 @@ bool RetroHavenInteriorAction()
 	// Taverne v2 (11/12) : chaque table a portee (2 cases) propose sa place (1, 2, 3 dans l'ordre d'arrivee pour une
 	// table "fill": "order" ; table des amis : ses convives et leurs amis, pleine = rejointe en virtuel ; sinon la place
 	// libre la plus proche) ; on garde la table la plus proche (sa place la plus proche, a egalite la plus droite), une
-	// place passant avant un refus a la meme distance, puis la place proposee la plus proche (12/12 : avant, la premiere
+	// place (ou la table des amis rejointe en virtuel) passant avant un refus a la meme distance, puis la place proposee
+	// la plus proche (12/12 : avant, la premiere
 	// table de la liste gagnait les egalites).
 	enum class TableRefusal { None, Full, FriendsOnly, Virtual } refusal = TableRefusal::None;
 	int v2Table = -1, v2Distance = 99, v2Seat = 0;
@@ -3584,7 +3585,9 @@ bool RetroHavenInteriorAction()
 			choice = { RetroTaverneSeatChoice::Seat, best };
 		}
 		if (choice.kind == RetroTaverneSeatChoice::Seat) distance = TileDistance(hero, table.seats[choice.seat - 1]);
-		const long long key = reach * 1000000LL + (choice.kind == RetroTaverneSeatChoice::Seat ? 0 : 100000LL) + straight * 100LL + distance;
+		// Rejoindre la table des amis en virtuel est une place comme une autre ; un refus (pleine, amis seulement) perd les egalites.
+		const bool refused = choice.kind == RetroTaverneSeatChoice::Full || choice.kind == RetroTaverneSeatChoice::FriendsOnly;
+		const long long key = reach * 1000000LL + (refused ? 100000LL : 0) + straight * 100LL + distance;
 		if (key < v2Key) {
 			v2Key = key;
 			v2Table = index;

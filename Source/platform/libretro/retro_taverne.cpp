@@ -87,6 +87,11 @@ std::vector<const Layer *> Visible;
 std::string VirtualTable;
 Point VirtualCenter { -1, -1 };
 bool LastModerator = false;
+// Controle : meubles nommes jamais dessines (DrawObject n'est pas passe sur eux) apres 5 s de visite, dits une fois.
+std::vector<std::pair<std::string, int>> Named;
+std::array<uint32_t, MAXOBJECTS> Draws {};
+uint32_t EnteredAt = 0;
+bool DrawsChecked = false;
 bool LastAtBar = false;
 std::string MyKind; // canal du heros local (RetroTaverneHeroChannelKind)
 
@@ -280,6 +285,10 @@ void RetroTaverneEnter(size_t interior, const std::vector<std::pair<std::string,
 		s.originalWidth = o._oAnimWidth;
 		s.originalFrames = o._oAnimLen;
 	}
+	Named = furnitureObjects;
+	Draws.fill(0);
+	EnteredAt = 0;
+	DrawsChecked = false;
 	Runs.assign(c.tables.size(), {});
 	for (size_t t = 0; t < c.tables.size(); t++)
 		Runs[t].assign(std::max<size_t>({ c.tables[t].service.size(), c.tables[t].free.size(), 8 }), {});
@@ -334,6 +343,15 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 	MyKind.clear();
 	const Config *c = Here();
 	if (c == nullptr) return;
+	if (EnteredAt == 0) EnteredAt = std::max<uint32_t>(1, now);
+	if (!DrawsChecked && now - EnteredAt >= 5000) {
+		DrawsChecked = true;
+		std::string never;
+		for (const auto &[id, index] : Named)
+			if (index >= 0 && index < MAXOBJECTS && Draws[static_cast<size_t>(index)] == 0) never += (never.empty() ? "" : ", ") + id;
+		RetroCoreLogInfo(never.empty() ? std::string("Haven: tavern v2: every named furniture drawn.")
+		                               : "Haven: tavern v2: furniture never drawn: " + never + ".");
+	}
 	bool atBar = false;
 	for (const RetroTaverneSitter &p : sitters)
 		if (p.mine && p.seated)
@@ -422,9 +440,10 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 
 void RetroTaverneDrawLayers(const Surface &out, const Object &object, Point screenPosition)
 {
-	if (Visible.empty()) return;
 	const ptrdiff_t index = &object - &Objects[0];
 	if (index < 0 || index >= MAXOBJECTS) return;
+	Draws[static_cast<size_t>(index)]++;
+	if (Visible.empty()) return;
 	for (const Layer *l : Visible) {
 		if (l->host != index) continue;
 		const uint32_t count = std::min<uint32_t>(static_cast<uint32_t>(l->frames), l->clx->numSprites());
