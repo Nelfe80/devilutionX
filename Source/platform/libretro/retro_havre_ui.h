@@ -52,6 +52,8 @@ bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &
 void RetroHavenUiDrawTalkOver(const Surface &out);
 // Bouton bulle « afficher / masquer » de la discussion, dans le panneau natif (apres lui) ; clic de la souris.
 void RetroHavenUiDrawPanel(const Surface &out);
+// Plan ouvert au havre (12/12) : le nom du lieu que le plan ecrit a la place de sa ligne du niveau (vide : hors havre).
+std::string RetroHavenUiAutomapPlace();
 bool RetroHavenUiChatOpen(); // discussion depliee ou saisie ouverte : les messages natifs flottants se taisent
 bool RetroHavenUiPanelClick(Point mouse);
 // Marche sur un portail du havre : avec un groupe, la porte est proposee au
