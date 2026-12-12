@@ -25,7 +25,7 @@ namespace {
 
 constexpr size_t Window = 600;
 constexpr const char *Names[PerfSlots] = { "haven_update", "ui_update", "live_group", "game_loop", "draw", "ui_draw", "ini_read",
-	"present", "a", "b", "c", "d" };
+	"present", "floor", "tiles", "names", "blit" };
 
 struct Perf {
 	bool on = false;

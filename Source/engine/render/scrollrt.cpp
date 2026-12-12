@@ -1268,8 +1268,19 @@ void DrawGame(const Surface &fullOut, Point position, Displacement offset)
 			std::memset(out.at(0, y), 0, static_cast<size_t>(out.w()));
 	}
 #endif
+#ifdef DEVILUTIONX_LIBRETRO
+	{
+		const RetroPerfScope perfFloor(PerfFloor);
+		DrawFloor(out, position, Point {} + offset, rows, columns);
+	}
+	{
+		const RetroPerfScope perfTiles(PerfTiles);
+		DrawTileContent(out, position, Point {} + offset, rows, columns);
+	}
+#else
 	DrawFloor(out, position, Point {} + offset, rows, columns);
 	DrawTileContent(out, position, Point {} + offset, rows, columns);
+#endif
 
 	if (*sgOptions.Graphics.zoom) {
 		Zoom(fullOut.subregionY(0, gnViewportHeight));
@@ -1308,7 +1319,10 @@ void DrawView(const Surface &out, Point startPosition)
 	CalcFirstTilePosition(startPosition, offset);
 	DrawGame(out, startPosition, offset);
 #ifdef DEVILUTIONX_LIBRETRO
-	RetroHavenDrawNames(out.subregionY(0, gnViewportHeight), *sgOptions.Graphics.zoom);
+	{
+		const RetroPerfScope perfNames(PerfNames);
+		RetroHavenDrawNames(out.subregionY(0, gnViewportHeight), *sgOptions.Graphics.zoom);
+	}
 #endif
 	if (AutomapActive) {
 		DrawAutomap(out.subregionY(0, gnViewportHeight));
@@ -1897,6 +1911,9 @@ void DrawAndBlit()
 
 	LuaEvent("GameDrawComplete");
 
+#ifdef DEVILUTIONX_LIBRETRO
+	const RetroPerfScope perfBlit(PerfBlit);
+#endif
 	DrawMain(out, hgt, drawInfoBox, drawHealth, drawMana, drawBelt, drawControlButtons);
 
 #ifdef _DEBUG

@@ -17,7 +17,10 @@ enum RetroPerfSlot : int {
 	PerfUiDraw,       // RetroHavenUiDraw (suivi, PROCHES, discussion, journal)
 	PerfIni,          // lectures de haven\player.ini (temps, et nombre par image)
 	PerfPresent,      // conversion de l'image pour le frontal
-	PerfA, PerfB, PerfC, PerfD, // postes libres d'une mesure fine
+	PerfFloor,        // DrawFloor (sol de la vue)
+	PerfTiles,        // DrawTileContent (murs, objets, habitants, heros, fantomes, recolte)
+	PerfNames,        // RetroHavenDrawNames (noms au-dessus des tetes)
+	PerfBlit,         // DrawMain (copie de l'image)
 	PerfSlots
 };
 
