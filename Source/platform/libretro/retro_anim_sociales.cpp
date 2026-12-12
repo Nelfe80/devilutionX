@@ -661,6 +661,12 @@ int RetroAnimSocialeHauteurHabitant(std::string_view habitant)
 	return n == "dance_table" || n == "bow_table" ? 25 : 0;
 }
 
+uint32_t RetroAnimSocialeDureeHabitant(std::string_view habitant, std::string_view nom)
+{
+	// Cadence d'un geste joue une fois (RetroAnimSocialeHabitant, boucle faux, msParImage 0) : 100 ms par image.
+	return Duree(FeuilleHabitant(habitant, nom), 100);
+}
+
 int RetroAnimSocialeImageHabitant(std::string_view habitant)
 {
 	const auto it = Habitants.find(std::string(habitant));

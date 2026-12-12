@@ -628,8 +628,9 @@ toutes facultatives (une disposition sans elles garde les règles d'avant) :
   après qu'on s'attable, chope vidée en 150 s, nouvelle tournée 30 à 90 s plus
   tard, table débarrassée 6 s après le départ (minuterie en attendant le geste
   de Gillian, point d'appel `RetroTaverneServeurPrend` / `RetroTaverneServed`).
-  La chope du bar s'accroche au tabouret, `offset` [-32, -16] (case du comptoir
-  peint, une case à l'ouest).
+  La chope du bar s'accrochait au tabouret, `offset` [-32, -16] (case du comptoir
+  peint, une case à l'ouest) ; depuis le comptoir sans tabourets (12/12, plus
+  bas) elle est posée sur la case du comptoir (`"at"`).
 - table `seat_offsets` (12/12) : `[[dx, dy], ...]` par place, décalage en
   pixels du personnage assis (héros et fantômes) ; avec l'`offset` du tabouret,
   il écarte les places cachées par la table (table ronde : E1 [16, -8], D2
@@ -672,6 +673,81 @@ toutes facultatives (une disposition sans elles garde les règles d'avant) :
   remplit et pose la chope (plateaux `plateau_comptoir_1..3` convertis, non
   posés), danse sur la table, danses des habitants, applaudir ; pose assise du
   héros (il reste debout sur sa place, comme avant).
+
+#### Comptoir sans tabourets (branche `feat/comptoir-biere-9e`, 12/12)
+
+Demande du user : « on va enlever les tabourets de bar. Quand on sera sur une
+tuile proche du bar, on s'avancera vers le bar et on restera là. La barman nous
+servira une petite bière avec une petite phrase. » Modèle : l'auberge de WoW,
+sans marqueur « ! » ni « ? ».
+
+- Disposition (`rising_sun_tavern.json`, assets du paquet) : les trois meubles
+  `tabouret_bar_1..3` (sprites `tabouret_haut_a/b`) sont RETIRÉS ; la table
+  `bar` garde son id, ses trois places 22,22 / 22,23 / 22,24 (numéros 1, 2, 3),
+  son canal `bar` et `fill`, et gagne `"stand": true` (places DEBOUT),
+  `"face": [-1, 0]` (vers le comptoir, NO) et `"approach"` (cases côté salle :
+  22,21, 23,22, 23,23, 23,24, 22,25, 23,25 ; 23,21 est une place de la table
+  ronde, exclue). Son `service` passe de `"on": "tabouret_bar_N"` +
+  `offset [-32, -16]` à `"at": [22, y]` + `offset [-46, -8]` : calque d'une
+  CASE sans meuble porteur (`RetroTaverneDrawTile`, appelé par `DrawDungeon`
+  après la case, avant les personnages ; même règle d'appui qu'un objet). Il
+  est accroché à la case de la PLACE, pas à celle du comptoir : au banc, posé
+  sur la case 21,22, il était caché par le poteau du bout du comptoir et par la
+  pièce du comptoir 21,23 dessinée après lui ; (-32, -16) le ramène sur le
+  comptoir, (-14, +8) vers l'intérieur du plateau. Une table
+  sans `face` reste une table ordinaire ; une disposition avec tabourets
+  (`stand` absent) garde `sit_barstool`.
+- Approche (`UpdateCounterApproach`, `retro_haven.cpp`) : le héros qui
+  S'ARRÊTE (debout, sans chemin ni action, aucun menu, 350 ms) sur une case
+  d'approche ou une place libre est mené seul (`Sit`, marche du jeu) à la place
+  libre la plus proche (à égalité la plus droite, puis la première) ; une place
+  tenue par un fantôme (place ou case) est sautée. Il ne le fait que s'il est
+  ARMÉ : armé hors des cases du comptoir, désarmé dès qu'il quitte une place
+  (ou reprend la main pendant la marche) : un seul geste le libère et le
+  héros n'est jamais repris en passant par les cases voisines (avant, au
+  tabouret, A devait être appuyé plusieurs fois). Arrivé : tourné vers le
+  comptoir, au repos (aucune feuille « accoudé » livrée), sans message ;
+  `me.json` comme avant : `"table":"bar","seat":n,"seated":true`, canal
+  `tavern.bar` (identifiants stables du vocal de proximité inchangés ;
+  `seated` vrai = à sa place au comptoir). Tout déplacement le libère
+  (`UpdateSeat`). A au comptoir : fantôme voisin, habitant en face, sinon qui
+  tient le comptoir de l'autre côté (`CounterFolk` : du côté de `face`, deux
+  cases au plus, Ogden et son magasin), sinon l'action ordinaire ; le
+  survol de la manette vise le même.
+- Service (`retro_comptoir.cpp`, une fois par passage) : 600 ms après
+  l'arrivée, qui sert s'il est là : Ogden (dans la salle, à 3 cases), sinon
+  Gillian (son plateau, `tray`) à 3 cases ; personne (la nuit, Ogden à
+  l'étage de 01:00 à 06:30 et en ville jusqu'à 09:00) : pas de service, on
+  attend qu'il vienne. Selon `village.json`, Gillian ne passe jamais derrière
+  le comptoir et elle est toujours dans la salle avec Ogden : c'est Ogden qui
+  sert. Il s'arrête et se tourne vers le héros (`VillageAttend`, 15 s au plus),
+  remplit la chope (`ogden_fill_mug`), la tend (`ogden_hand_item`, vers le
+  héros) ; aux 3/5 du geste la chope pleine (`chope_comptoir_pleine`, 6 px de
+  haut, 0,10 du héros) apparaît sur le comptoir devant le héros
+  (`RetroTaverneServed`) et il dit sa petite phrase : BULLE au-dessus de lui
+  (texte dans la langue du jeu, 4 à 7 s, `RetroComptoirDrawBubble` depuis
+  `RetroHavenDrawNames`) et voix anglaise. Puis il retourne à sa journée. La
+  chope se vide en 150 s (`chope_comptoir_vide`), une tournée revient 30 à 90 s
+  plus tard ; elle DISPARAÎT dès que le héros quitte la place. Un fantôme au
+  comptoir est servi par la minuterie (3 s), sans phrase, et dessiné DEBOUT.
+- Phrases : `havre_saluts.tsv`, genre `d` (`ogden_d1..7`, `gillian_d1..6`),
+  colonnes fr, en, es ; tirées au hasard, jamais deux fois de suite la même
+  par personne. Voix : `nelfeplay\voices\salut_<cle>_<langue>.wav` puis
+  `salut_<cle>.wav` (anglais, mono 16 bits 22 050 Hz) ; sans voix, la bulle
+  seule (`counter: <pnj> says <cle> (silent, no voice)`) ; un salut en cours
+  n'est pas coupé. Les saluts (genres a, b, c) ignorent le genre d.
+- Autres bornes : rien du service ne part sur le réseau (chaque borne a son
+  Ogden). Les autres voient le héros par `ghosts.json` (`table`, `seat`,
+  `seated`, que l'API ne relaie pas encore) : debout au comptoir avec sa chope
+  (minuterie). Un cœur plus ancien (1249g) le dessinerait assis sur un
+  tabouret absent (`sit_barstool`).
+- Journal : `Haven: counter approach from x,y -> bar n.`, `Haven: at the counter
+  (bar n).`, `Haven: counter: ogden turns to the hero.`, `... mug set before
+  bar n.`, `... ogden says ogden_dN (voice)`, `Haven: tavern v2: cleared bar n
+  (left the counter).`, `Haven: counter approach armed again.`
+- API des autres modules : `VillageAttend(id, tile, ms)` et `VillageDrawnAt(id,
+  head)` (`retro_village.h`), `RetroAnimSocialeDureeHabitant(habitant, nom)`
+  (`retro_anim_sociales.h`), `RetroTaverneDrawTile` (`retro_taverne.h`).
 
 #### Cathédrale (branche `feat/cathedrale`, 08/12)
 
@@ -936,7 +1012,9 @@ Table du user (11/12) ; un lieu absent de la table joue Tristram plus douce.
   {"folk":"gillian","anim":"tray"},{"figurant":"celia","feuille":"celia_walk","lieu":"town","de":[x,y],"a":[x,y]}]}`),
   exécuté quand `seq` change. Journal : `Social: <feuille> (n images, d directions)`,
   `Social: banc ...`, `Haven UI: gesture ...`.
-- Livraison du 11/12 (12/12) : place du bar (`table.id == "bar"`) = tabouret haut
+- Livraison du 11/12 (12/12) : place du bar (`table.id == "bar"`, table SANS `stand` :
+  depuis le comptoir sans tabourets du 12/12 le bar du paquet est debout et
+  n'emploie plus ces feuilles) = tabouret haut
   `sit_barstool` (une direction, NO, le héros est tourné vers le comptoir ; à
   défaut `sit_chair`), aussi pour les fantômes assis au bar. Assis, un geste debout
   est traduit : `clap` -> `sit_clap` / `sit_barstool_clap`, `toast` et

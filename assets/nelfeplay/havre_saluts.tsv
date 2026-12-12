@@ -3,6 +3,9 @@
 # 10/12) : chaque replique a sa voix, nelfeplay\voices\salut_<cle>_<fr|en|es>.wav, ou salut_<cle>.wav pour toutes les
 # langues (WAV mono 16 bits 22050 Hz). voix_en, fr, en, es : textes des voix a generer. Sans voix, le salut se tait.
 # Une replique est tiree au hasard parmi celles d'un habitant et d'un genre qui ont une voix.
+# genre d (12/12) : la petite phrase de qui sert une biere au comptoir de la taverne (retro_comptoir.cpp), une par passage,
+# jamais deux fois de suite la meme ; elle s'AFFICHE (bulle, colonne de la langue du jeu) et se dit en anglais
+# (salut_<cle>.wav) ; sans voix, la bulle seule.
 cle	pnj	genre	voix_en	fr	en	es
 ogden_a1	ogden	a	There you are! I set something aside for you, friend.	Te voilà ! Je t'ai mis quelque chose de côté, l'ami.	There you are! I set something aside for you, friend.	¡Ahí estás! Te he guardado algo, amigo.
 ogden_a2	ogden	a	Come by the bar when you can. I owe you more than a drink.	Passe au comptoir quand tu peux. Je te dois plus qu'une chope.	Come by the bar when you can. I owe you more than a drink.	Pasa por la barra cuando puedas. Te debo más que una jarra.
@@ -70,3 +73,16 @@ celia_b1	celia	b	Excuse me... can you help me? Please?	Pardon... tu peux m'aider
 celia_b2	celia	b	Mother says not to bother heroes. But I really need help.	Maman dit de ne pas déranger les héros. Mais j'ai vraiment besoin d'aide.	Mother says not to bother heroes. But I really need help.	Mamá dice que no moleste a los héroes. Pero de verdad necesito ayuda.
 celia_c1	celia	c	Did you find it yet? I looked everywhere, twice!	Tu l'as trouvé ? J'ai cherché partout, deux fois !	Did you find it yet? I looked everywhere, twice!	¿Ya lo encontraste? ¡Busqué por todas partes, dos veces!
 celia_c2	celia	c	You promised, remember? I'm still waiting here.	Tu as promis, tu te souviens ? J'attends toujours ici.	You promised, remember? I'm still waiting here.	Lo prometiste, ¿recuerdas? Sigo esperando aquí.
+ogden_d1	ogden	d	Here you are. Brewed it myself, it'll warm your bones.	Et voilà. Brassée par mes soins, elle te réchauffera les os.	Here you are. Brewed it myself, it'll warm your bones.	Aquí tienes. La he hecho yo mismo, te calentará los huesos.
+ogden_d2	ogden	d	One ale. On the house, for what you do down there.	Une bière. Offerte, pour ce que tu fais là-dessous.	One ale. On the house, for what you do down there.	Una cerveza. Invita la casa, por lo que haces ahí abajo.
+ogden_d3	ogden	d	Drink up, friend. Rest a while before you go back down.	Bois, l'ami. Repose-toi un peu avant de redescendre.	Drink up, friend. Rest a while before you go back down.	Bebe, amigo. Descansa un poco antes de volver a bajar.
+ogden_d4	ogden	d	Careful, that one's strong. Garda swears by it.	Doucement, elle est forte. Garda ne jure que par elle.	Careful, that one's strong. Garda swears by it.	Con cuidado, que es fuerte. Garda jura por ella.
+ogden_d5	ogden	d	There. The best ale left in Tristram.	Tiens. La meilleure bière qui reste à Tristram.	There. The best ale left in Tristram.	Toma. La mejor cerveza que queda en Tristram.
+ogden_d6	ogden	d	Sit a while. Well, stand a while. You've earned it.	Assieds-toi un peu. Enfin, reste un peu. Tu l'as bien mérité.	Sit a while. Well, stand a while. You've earned it.	Siéntate un rato. Bueno, quédate un rato. Te lo has ganado.
+ogden_d7	ogden	d	To your health. May the light keep you on the way back up.	À ta santé. Que la lumière te garde sur le chemin du retour.	To your health. May the light keep you on the way back up.	A tu salud. Que la luz te guarde en el camino de vuelta.
+gillian_d1	gillian	d	Here, a small one. Ogden says it's good for the nerves.	Tiens, une petite. Ogden dit que c'est bon pour les nerfs.	Here, a small one. Ogden says it's good for the nerves.	Toma, una pequeña. Ogden dice que es buena para los nervios.
+gillian_d2	gillian	d	Careful, it's full to the brim.	Attention, elle est pleine à ras bord.	Careful, it's full to the brim.	Cuidado, está llena hasta el borde.
+gillian_d3	gillian	d	There you go. Take a moment, it does you good.	Voilà pour toi. Prends un moment, ça fait du bien.	There you go. Take a moment, it does you good.	Aquí tienes. Tómate un momento, te sentará bien.
+gillian_d4	gillian	d	Grandmother always said an ale keeps the dark away.	Grand-mère disait toujours qu'une bière éloigne les ténèbres.	Grandmother always said an ale keeps the dark away.	La abuela siempre decía que una cerveza aleja la oscuridad.
+gillian_d5	gillian	d	Fresh from the barrel. Don't tell Ogden I poured it so full.	Tout droit du tonneau. Ne dis pas à Ogden que je l'ai autant remplie.	Fresh from the barrel. Don't tell Ogden I poured it so full.	Recién sacada del barril. No le digas a Ogden que la llené tanto.
+gillian_d6	gillian	d	Here. It's quiet here, at least for a while.	Tiens. C'est calme ici, au moins pour un moment.	Here. It's quiet here, at least for a while.	Toma. Aquí está tranquilo, al menos por un rato.

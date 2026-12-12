@@ -864,6 +864,8 @@ void DrawDungeon(const Surface &out, Point tilePosition, Point targetBufferPosit
 		DrawCell(out, tilePosition, targetBufferPosition);
 		VillageTownGlowAfterCell(out, tilePosition);
 	}
+	// NelfePlay taverne (12/12) : la chope posee sur le comptoir peint (calque de case), avant qui se tient sur la case.
+	RetroTaverneDrawTile(out, tilePosition, targetBufferPosition);
 #else
 	DrawCell(out, tilePosition, targetBufferPosition);
 #endif
