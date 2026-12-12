@@ -22,6 +22,7 @@ enum RetroPerfSlot : int {
 	PerfTiles,        // DrawTileContent (murs, objets, habitants, heros, fantomes, recolte)
 	PerfNames,        // RetroHavenDrawNames (noms au-dessus des tetes)
 	PerfBlit,         // DrawMain (copie de l'image)
+	PerfHvQuetes, PerfHvSiege, PerfHvMusique, PerfHvVillage, PerfHvAnims, PerfHvGalerie, PerfHvEvents, PerfHvFantomes, PerfHvHeros, // RetroHavenUpdate en detail
 	PerfSlots
 };
 

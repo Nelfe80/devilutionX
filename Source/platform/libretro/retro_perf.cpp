@@ -24,7 +24,8 @@ namespace devilution {
 namespace {
 
 constexpr const char *Names[PerfSlots] = { "haven_update", "ui_update", "live_group", "game_loop", "draw", "ui_draw", "ini_read",
-	"present", "floor", "tiles", "names", "blit" };
+	"present", "floor", "tiles", "names", "blit", "hv_quetes", "hv_siege", "hv_musique", "hv_village", "hv_anims", "hv_galerie", "hv_events",
+	"hv_fantomes", "hv_heros" };
 
 struct Perf {
 	bool on = false;

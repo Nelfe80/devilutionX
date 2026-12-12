@@ -1886,7 +1886,10 @@ bool RetroHavenInDungeon()
 void RetroHavenUpdate()
 {
 	if (!H.active || !gbRunGame || MyPlayer == nullptr) return;
-	RetroQuetesUpdate(); // NelfePlay : quetes du havre (L1)
+	{
+		const RetroPerfScope perf(PerfHvQuetes);
+		RetroQuetesUpdate(); // NelfePlay : quetes du havre (L1)
+	}
 	// Expedition sans relance (10/12) : dans le donjon de la partie du havre, le heros reste celui du havre (hero.out, me.json
 	// au lieu "expedition") ; il se releve a la taverne apres une chute.
 	if (*CurrentPlace() == '\0') {
@@ -1915,18 +1918,34 @@ void RetroHavenUpdate()
 		if (RetroExpeditionUnderway()) RetroExpeditionBackInHaven();
 	}
 	if (Here() != nullptr) {
+		const RetroPerfScope perf(PerfHvSiege);
 		UpdateSeat(now);
 		UpdateViewLight(now);
 		UpdateTaverne(now);
 	}
-	// Ambience of the place (user, 10/12): the crackle of the nearest flame of a room (retro_ambiance.cpp).
-	RetroAmbianceFire(NearestFlame());
-	RetroMusiqueUpdate(H.place.c_str(), MyPlayer->position.tile); // music of the place (retro_musique.cpp, 11/12)
-	VillageUpdate(H.place.c_str());
-	RetroAnimSocialesUpdate(H.place.c_str()); // animations sociales (11/12)
-	UpdateGallery();
-	UpdateCrypt();
-	RetroEventsUpdate(H.place.c_str()); // lot L5 : evenements du village (zone de combat temporaire)
+	{
+		const RetroPerfScope perf(PerfHvMusique);
+		// Ambience of the place (user, 10/12): the crackle of the nearest flame of a room (retro_ambiance.cpp).
+		RetroAmbianceFire(NearestFlame());
+		RetroMusiqueUpdate(H.place.c_str(), MyPlayer->position.tile); // music of the place (retro_musique.cpp, 11/12)
+	}
+	{
+		const RetroPerfScope perf(PerfHvVillage);
+		VillageUpdate(H.place.c_str());
+	}
+	{
+		const RetroPerfScope perf(PerfHvAnims);
+		RetroAnimSocialesUpdate(H.place.c_str()); // animations sociales (11/12)
+	}
+	{
+		const RetroPerfScope perf(PerfHvGalerie);
+		UpdateGallery();
+		UpdateCrypt();
+	}
+	{
+		const RetroPerfScope perf(PerfHvEvents);
+		RetroEventsUpdate(H.place.c_str()); // lot L5 : evenements du village (zone de combat temporaire)
+	}
 	ReviveInTavern(now);
 	// A door held by a talk opens again once the hero has stepped off it.
 	if (H.doorHold.x >= 0 && MyPlayer->position.tile != H.doorHold) H.doorHold = { -1, -1 };
@@ -1940,11 +1959,15 @@ void RetroHavenUpdate()
 		}
 		H.lastHeroCheck = now;
 	}
-	if (now - H.lastPoll >= GhostPollMs) {
-		H.lastPoll = now;
-		PollGhosts(now);
+	{
+		const RetroPerfScope perf(PerfHvFantomes);
+		if (now - H.lastPoll >= GhostPollMs) {
+			H.lastPoll = now;
+			PollGhosts(now);
+		}
+		MoveGhosts(now);
 	}
-	MoveGhosts(now);
+	const RetroPerfScope perf(PerfHvHeros);
 	if (now - H.lastMe >= MeIntervalMs) WriteMe(now);
 	CheckHeroChange(now);
 }
