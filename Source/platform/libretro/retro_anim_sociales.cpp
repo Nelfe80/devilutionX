@@ -611,8 +611,8 @@ std::optional<ClxSprite> RetroAnimSocialeSpriteFantome(const std::string &id, in
 	const std::string voulu = !anim.empty() && NomSur(anim) ? anim : std::string();
 	if (assis != f.assis) {
 		f.assis = assis;
-		if (assis && !(auBar && Demarrer(f.pose, "sit_barstool", true, 0, feuille, now))) Demarrer(f.pose, "sit_chair", true, 0, feuille, now);
-		else Terminer(f.pose, false, now);
+		if (!assis) Terminer(f.pose, false, now);
+		else if (!(auBar && Demarrer(f.pose, "sit_barstool", true, 0, feuille, now))) Demarrer(f.pose, "sit_chair", true, 0, feuille, now);
 	}
 	if (voulu != f.anim) {
 		const std::string avant = f.anim;
