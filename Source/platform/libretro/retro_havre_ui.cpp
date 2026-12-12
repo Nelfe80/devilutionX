@@ -2261,8 +2261,8 @@ std::string ChannelLabel(int i)
 // contour du texte selectionne n'est pas bien cale », l'aide ENTREE/ECHAP a retirer) : la police 12 pose ses lettres de
 // y+2 a y+11 sous le point d'ecriture y ; l'ancien cadre (y-1 a y+10) etait 3 px trop haut et les lettres en sortaient
 // par le bas, et il prenait toute la largeur de la zone (266 px) quelle que soit la ligne. Maintenant : 4 lignes au pas de
-// 14 depuis y 49 (l'aide retiree libere le bas de la zone noire, qui finit a 109), cadre de 14 px = 1 px d'air au-dessus
-// et au-dessous des lettres, de 2 px avant le pentagramme a 2 px apres la fin du texte. La 4e ligne passe devant la loge
+// 14 depuis y 49 (l'aide retiree libere le bas de la zone noire, qui finit a 109), cadre de y a y+14 = 2 px d'air au-dessus
+// (y+1, et y+2 ou seuls quelques hauts de lettres montent) et au-dessous (y+12, y+13) des lettres (y+3 a y+11), de 2 px avant le pentagramme a 2 px apres la fin du texte. La 4e ligne passe devant la loge
 // de la bulle (x 425, y 95 a 118) : le texte s'arrete a x 418 sur toutes les lignes (espacement serre s'il le faut,
 // puis « .. ») ; le « v » du defilement est dans la colonne de droite, au-dessus de la bulle.
 constexpr int TalkListRows = 4, TalkListTop = 49, TalkListPitch = 14;
@@ -2296,7 +2296,7 @@ void DrawTalkList(const Surface &out, int count, int selected, const std::functi
 		}
 		const int width = GetLineWidth(text, GameFont12, spacing);
 		if (focus) {
-			const Rectangle frame { { panel.x + TalkListFrameX, y }, Size { TalkListTextX - TalkListFrameX + width + 3, TalkListPitch } };
+			const Rectangle frame { { panel.x + TalkListFrameX, y }, Size { TalkListTextX - TalkListFrameX + width + 3, TalkListPitch + 1 } };
 			DrawHorizontalLine(out, frame.position, frame.size.width, GoldDark);
 			DrawHorizontalLine(out, frame.position + Displacement { 0, frame.size.height - 1 }, frame.size.width, GoldDark);
 			DrawVerticalLine(out, frame.position, frame.size.height, GoldDark);
