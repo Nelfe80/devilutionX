@@ -75,6 +75,8 @@
 #endif
 
 namespace devilution {
+// Taverne v2 (12/12) : une case gardee libre (cle "keep_clear" d'un interieur) est remplacee par la case libre la plus proche.
+Point KeptClear(const std::string &place, Point tile);
 namespace {
 
 using checkpoint::Bytes;
@@ -235,8 +237,14 @@ struct InteriorLayout {
 		std::vector<Point> tiles;
 		std::vector<uint16_t> pieces;
 		std::vector<Point> when;
+		// "when_seated" (taverne v2, 12/12) : la partition passe aussi en trame quand QUELQU'UN (le heros ou un fantome) est
+		// assis a l'une de ces places (l'escalier peint devant la table des amis).
+		std::vector<Point> whenSeated;
 	};
 	std::vector<Screen> screens;
+	// "keep_clear" (12/12) : cases ou aucun fantome a l'arret ne se tient (le coffre de la cachette et sa case d'ouverture) :
+	// il est montre sur la case libre la plus proche.
+	std::vector<Point> keepClear;
 	// Light of the heroes, folk and objects of a lit view: never darker than
 	// light_floor (0 bright .. 14), and the hero's own halo (radius, 0: none).
 	int lightFloor = 4;
@@ -585,6 +593,11 @@ void PollGhosts(uint32_t now)
 		ghost.moderator = flag("moderator");
 		ghost.isVirtual = !ghost.table.empty() && flag("virtual");
 		if (ghost.isVirtual) ghost.seated = false; // en virtuel : dans le canal de la table, jamais a une place
+		if (!ghost.moving) {
+			const Point kept = KeptClear(ghost.place, { ghost.targetX, ghost.targetY });
+			ghost.targetX = kept.x;
+			ghost.targetY = kept.y;
+		}
 		ghost.updated = now;
 		if (!ghost.placed) {
 			ghost.x = static_cast<float>(x);
@@ -1035,6 +1048,7 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 				};
 				points(item.Get("tiles"), screen.tiles);
 				points(item.Get("when"), screen.when);
+				points(item.Get("when_seated"), screen.whenSeated);
 				if (const JsonValue *pieces = item.Get("pieces"); pieces != nullptr && pieces->kind == JsonValue::Array) {
 					for (const auto &v : pieces->items) {
 						const int piece = v.kind == JsonValue::Number ? static_cast<int>(v.number) : 0;
@@ -1043,7 +1057,13 @@ void ParseInterior(size_t index, const char *asset, InteriorLayout &layout)
 					}
 				}
 				if (screen.pieces.size() != screen.tiles.size()) throw std::runtime_error("screen pieces and tiles differ");
-				if (!screen.tiles.empty() && !screen.when.empty()) layout.screens.push_back(std::move(screen));
+				if (!screen.tiles.empty() && (!screen.when.empty() || !screen.whenSeated.empty())) layout.screens.push_back(std::move(screen));
+			}
+		}
+		if (const JsonValue *clear = root.Get("keep_clear"); clear != nullptr && clear->kind == JsonValue::Array) {
+			for (const auto &t : clear->items) {
+				Point tile;
+				if (PointFrom(&t, tile)) layout.keepClear.push_back(tile);
 			}
 		}
 		if (const JsonValue *edges = root.Get("edges"); edges != nullptr && edges->kind == JsonValue::Array) {
@@ -2082,7 +2102,8 @@ void RetroHavenDrawGhosts(const Surface &out, Point tilePosition, Point targetBu
 		const ClxSprite sprite = list[frame];
 		const float fx = ghost.x - static_cast<float>(tileX);
 		const float fy = ghost.y - static_cast<float>(tileY);
-		const Displacement slide { static_cast<int>(std::lround((fx - fy) * (TILE_WIDTH / 2))), static_cast<int>(std::lround((fx + fy) * (TILE_HEIGHT / 2))) };
+		Displacement slide { static_cast<int>(std::lround((fx - fy) * (TILE_WIDTH / 2))), static_cast<int>(std::lround((fx + fy) * (TILE_HEIGHT / 2))) };
+		if (ghost.seated) slide += RetroTaverneSeatOffset(ghost.table, ghost.seat); // tabouret ecarte de la table (12/12)
 		const Point position = targetBufferPosition + slide + Displacement { -CalculateWidth2(sprite.width()), 0 };
 		const int light = LightTableIndex;
 		if (LightTableIndex >= LightsMax) LightTableIndex = 0;
@@ -2617,10 +2638,19 @@ void UpdateViewLight(uint32_t now)
 	if (ScreenOn.size() == room->screens.size() && MyPlayer != nullptr) {
 		const Point here = MyPlayer->position.tile;
 		const Point next = MyPlayer->position.future;
+		// Les places prises (heros local assis, fantomes du lieu assis) : "when_seated".
+		std::vector<Point> seatedTiles;
+		if (H.seated && H.seatTable >= 0 && H.seatTable < static_cast<int>(room->tables.size()) && H.seatNumber >= 1
+		    && H.seatNumber <= static_cast<int>(room->tables[H.seatTable].seats.size()))
+			seatedTiles.push_back(room->tables[H.seatTable].seats[H.seatNumber - 1]);
+		for (const Ghost &ghost : H.ghosts)
+			if (ghost.seated && ghost.place == CurrentPlace()) seatedTiles.push_back({ ghost.targetX, ghost.targetY });
 		for (size_t i = 0; i < room->screens.size(); i++) {
 			const InteriorLayout::Screen &screen = room->screens[i];
-			const bool on = std::find(screen.when.begin(), screen.when.end(), here) != screen.when.end()
+			bool on = std::find(screen.when.begin(), screen.when.end(), here) != screen.when.end()
 			    || std::find(screen.when.begin(), screen.when.end(), next) != screen.when.end();
+			for (const Point seat : seatedTiles)
+				if (!on && std::find(screen.whenSeated.begin(), screen.whenSeated.end(), seat) != screen.whenSeated.end()) on = true;
 			if (on == ScreenOn[i]) continue;
 			ScreenOn[i] = on;
 			for (size_t k = 0; k < screen.tiles.size(); k++)
@@ -2841,6 +2871,36 @@ bool RetroHavenOperateStashChest(const Player &player, const Object &object)
 		RetroCoffreOpenPanel();
 	}
 	return true;
+}
+
+Point KeptClear(const std::string &place, Point tile)
+{
+	const int index = InteriorIndex(place);
+	if (index < 0 || !Interiors[index].ok) return tile;
+	const InteriorLayout &room = Interiors[index];
+	const auto kept = [&room](Point t) { return std::find(room.keepClear.begin(), room.keepClear.end(), t) != room.keepClear.end(); };
+	if (room.keepClear.empty() || !kept(tile)) return tile;
+	// La case libre (sol de la vue, hors cases gardees) la plus proche.
+	Point best = tile;
+	int bestWeight = 1 << 30;
+	for (const InteriorLayout::ViewPiece &v : room.view) {
+		if (v.solid || kept(v.at)) continue;
+		const int dx = v.at.x - tile.x, dy = v.at.y - tile.y;
+		const int weight = std::max(std::abs(dx), std::abs(dy)) * 100 + dx * dx + dy * dy;
+		if (weight < bestWeight) {
+			bestWeight = weight;
+			best = v.at;
+		}
+	}
+	return best;
+}
+
+Displacement RetroHavenPlayerOffset(const Player &player)
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr || &player != MyPlayer || !H.seated || H.seatTable < 0 || H.seatTable >= static_cast<int>(room->tables.size()))
+		return { 0, 0 };
+	return RetroTaverneSeatOffset(room->tables[H.seatTable].id, H.seatNumber);
 }
 
 Displacement RetroHavenObjectOffset(const Object &object)
@@ -3204,6 +3264,22 @@ void SetFolkHover(const std::string &id, Point tile)
 	VillageSetHover(id);
 }
 
+// Taverne (12/12, decision du user) : dans les salles de la taverne v2 et la ou se tient le coffre de la cachette, une
+// place libre (tabouret, chaise) ou le coffre a portee passe avant l'habitant voisin ; on vise l'habitant pour lui parler.
+bool PlaceFirst(const InteriorLayout &room)
+{
+	if (RetroTaverneActive()) return true;
+	return std::any_of(room.furniture.begin(), room.furniture.end(), [](const InteriorFurniture &f) { return f.stash; });
+}
+
+// Le coffre de la cachette a portee de main (case voisine, en ligne : la diagonale ne l'ouvre pas).
+bool StashAtHand(const InteriorLayout &room, Point hero)
+{
+	for (const InteriorFurniture &f : room.furniture)
+		if (f.stash && std::abs(f.at.x - hero.x) + std::abs(f.at.y - hero.y) == 1) return true;
+	return false;
+}
+
 // A free seat within one tile of the hero (the action sits down before speaking to someone further away).
 bool SeatAtHand(const InteriorLayout &room, Point hero)
 {
@@ -3311,6 +3387,8 @@ void RetroHavenHoverFolkGamepad()
 	// The person the action button speaks to: one the hero may talk to from
 	// where he stands, else (no free seat at hand, not seated) the nearest within
 	// 6 tiles, to whom he will walk like to a townsperson.
+	// Taverne (12/12) : A sur une place libre assoit, sur le coffre l'ouvre : l'habitant voisin n'est pas vise.
+	if (!H.seated && PlaceFirst(*room) && (SeatAtHand(*room, hero) || StashAtHand(*room, hero))) return;
 	const FolkSpot *best = TalkableFolk(folk, hero);
 	if (best == nullptr && !H.seated && !SeatAtHand(*room, hero)) {
 		int bestWeight = 1 << 30;
@@ -3423,6 +3501,27 @@ std::vector<HavenFolkAt> RetroHavenFolkAround()
 		out.push_back({ id, towner.position });
 	}
 	return out;
+}
+
+bool RetroHavenClickSeat(Point tile)
+{
+	const InteriorLayout *room = Here();
+	if (room == nullptr || MyPlayer == nullptr || !H.hoverFolk.empty() || !PlaceFirst(*room)) return false;
+	for (size_t t = 0; t < room->tables.size(); t++) {
+		for (size_t s = 0; s < room->tables[t].seats.size(); s++) {
+			if (room->tables[t].seats[s] != tile) continue;
+			if (H.seated && H.seatTable == static_cast<int>(t) && H.seatNumber == static_cast<int>(s) + 1) return true;
+			if (SeatTaken(*room, static_cast<int>(t), static_cast<int>(s) + 1)) {
+				InitDiabloMsg(_("This seat is taken."));
+				return true;
+			}
+			if (H.seated) ReleaseSeat();
+			Sit(*room, static_cast<int>(t), static_cast<int>(s) + 1);
+			RetroCoreLogInfo("Haven: seat clicked (" + room->tables[t].id + " " + std::to_string(s + 1) + ").");
+			return true;
+		}
+	}
+	return false;
 }
 
 bool RetroHavenClickFolk()
@@ -3628,6 +3727,17 @@ bool RetroHavenInteriorAction()
 	// the tavern folk next to the hero (their own talk menu), then a ghost
 	// within 2 tiles, then a seat 2 tiles away ; else the ordinary action
 	// (an object further away, an attack in a combat room).
+	// Taverne (12/12, decision du user) : la place libre a portee, puis le coffre a portee, AVANT l'habitant voisin ;
+	// ailleurs (09/12 : Cain a l'atre) l'habitant voisin passe avant la place.
+	if (PlaceFirst(*room)) {
+		if (bestTable >= 0 && bestDistance <= 1) {
+			Sit(*room, bestTable, bestSeat);
+			return true;
+		}
+		if (ObjectUnderCursor != nullptr && ObjectUnderCursor->_oSelFlag != 0 && StashAtHand(*room, hero)
+		    && std::abs(ObjectUnderCursor->position.x - hero.x) + std::abs(ObjectUnderCursor->position.y - hero.y) == 1)
+			return false; // l'action ordinaire ouvre le coffre
+	}
 	// A townsperson right next to the hero is spoken to before the seat at hand (09/12: Cain at the hearth).
 	if (const FolkSpot *f = TalkableFolk(FolkHere(), hero); f != nullptr) {
 		const FolkSpot chosen = *f;

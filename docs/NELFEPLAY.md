@@ -584,6 +584,14 @@ de la ville, allure de la ville, aucun combat).
   depuis une vue à cloisons hautes et une vue à cloisons basses) ; sinon leurs
   piliers ordinaires. Une flamme attend sur une case tenue par une cloison en
   trame. Les piliers de rechange bloquent comme ceux qu'ils remplacent.
+  `when_seated` (12/12) : la trame vaut aussi quand un assis du lieu (le héros
+  ou un fantôme attablé) occupe une de ces places ; ainsi l'escalier peint de la
+  taverne passe en trame pour qu'on voie les amis attablés en G2 et F2.
+- `keep_clear` (12/12, racine) : `[[x, y], ...]` cases où aucun fantôme arrêté
+  ne se tient (il est montré sur la case de sol libre la plus proche) ; à
+  l'étage de la taverne, le coffre de la cachette et ses cases d'ouverture. Les
+  habitants, eux, ont leurs arrêts dans `village.json` (Garda la nuit en 21,25,
+  Ogden en 24,21, hors du coffre).
 
 #### Taverne V2 (branche `feat/taverne-v2-9e`, 11/12)
 
@@ -607,6 +615,10 @@ toutes facultatives (une disposition sans elles garde les règles d'avant) :
   de Gillian, point d'appel `RetroTaverneServeurPrend` / `RetroTaverneServed`).
   La chope du bar s'accroche au tabouret, `offset` [-32, -16] (case du comptoir
   peint, une case à l'ouest).
+- table `seat_offsets` (12/12) : `[[dx, dy], ...]` par place, décalage en
+  pixels du personnage assis (héros et fantômes) ; avec l'`offset` du tabouret,
+  il écarte les places cachées par la table (table ronde : E1 [16, -8], D2
+  [-16, -8]).
 - table `free` (une entrée par place) : la PLACE LIBRE qui invite (sprite animé
   `frames`, `fps`), posée à la prochaine place libre tant que la table a moins
   de `visible` personnes.
@@ -615,7 +627,13 @@ toutes facultatives (une disposition sans elles garde les règles d'avant) :
   par défaut `hall` ; la zone du héros va dans `me.json` pour le combat par
   zone), `swap` (`[{"furniture", "sprite", "width"}]` : variante d'un meuble,
   la table principale dégagée pendant la danse de Gillian, point d'appel
-  `RetroTaverneDegager`, sans appelant tant que la danse n'est pas livrée).
+  `RetroTaverneDegager`, sans appelant tant que la danse n'est pas livrée),
+  `dress` (12/12, `[{"on", "sprite", "offset", "width", "frames", "fps"}]` :
+  petits objets toujours posés sur un meuble, plateaux et bougie du comptoir).
+- Dans la taverne (et dans toute salle à coffre-cachette), la PLACE passe avant
+  l'habitant (12/12) : A ou clic sur une place libre (tabouret, chaise) assoit,
+  sur le coffre voisin l'ouvre ; viser l'habitant (souris sur lui) pour lui
+  parler. Clic sur une place : `RetroHavenClickSeat`.
 - Table des amis : vide = libre pour tous ; ensuite réservée aux amis d'au
   moins un convive (`friend` de `ghosts.json`) ; pleine = un ami la rejoint en
   virtuel (`me.json` `virtual`, quittée à plus de 3 cases de la table) ; un

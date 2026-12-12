@@ -158,6 +158,10 @@ void RetroHavenDrawFloorDecor(const Surface &out, Point firstTile, Point firstTa
 // zero everywhere else. Only where the sprite is drawn moves.
 struct Object;
 Displacement RetroHavenObjectOffset(const Object &object);
+// Taverne v2 (12/12) : le heros local assis a une place ecartee de sa table est dessine avec le decalage de la place.
+Displacement RetroHavenPlayerOffset(const Player &player);
+// Taverne v2 (12/12) : un clic sur une place libre (tabouret, chaise) s'y assied ; la place passe avant l'habitant.
+bool RetroHavenClickSeat(Point tile);
 // Le coffre du heros pose dans un interieur (furniture "use": "stash", 11/12) : vise sous le nom « Chest », il ouvre la cachette.
 bool RetroHavenIsStashChest(const Object &object);
 bool RetroHavenOperateStashChest(const Player &player, const Object &object);

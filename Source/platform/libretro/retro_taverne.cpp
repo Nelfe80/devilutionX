@@ -49,6 +49,7 @@ struct TableCfg {
 	bool ordered = false;
 	std::vector<Service> service; // par place (index = place - 1)
 	std::vector<Layer> free;      // par place : la place libre qui invite
+	std::vector<Displacement> seatOffsets; // par place : decalage de dessin du tabouret ecarte et de qui s'y assied
 };
 struct Zone {
 	std::string id;
@@ -67,6 +68,7 @@ struct Config {
 	std::vector<TableCfg> tables;
 	std::vector<Zone> zones;
 	std::vector<Swap> swaps;
+	std::vector<Layer> dress; // petits objets toujours poses sur un meuble (12/12)
 };
 std::vector<Config> Configs;
 
@@ -156,6 +158,7 @@ void EachLayer(Config &c, F &&f)
 		for (Layer &l : t.free) f(l);
 	}
 	for (Swap &s : c.swaps) f(s.look);
+	for (Layer &l : c.dress) f(l);
 }
 
 uint32_t Hash(const std::string &text, uint32_t salt)
@@ -198,6 +201,8 @@ void RetroTaverneParse(size_t interior, const JsonValue &root)
 				for (const JsonValue &s : free->items)
 					t.free.push_back(s.kind == JsonValue::Object ? LayerOf(s, "sprite", TextOr(s, "on"), OffsetOf(s.Get("offset"))) : Layer {});
 			}
+			if (const JsonValue *offsets = item.Get("seat_offsets"); offsets != nullptr && offsets->kind == JsonValue::Array)
+				for (const JsonValue &o : offsets->items) t.seatOffsets.push_back(OffsetOf(&o));
 			c.tables.push_back(std::move(t));
 		}
 	}
@@ -235,8 +240,15 @@ void RetroTaverneParse(size_t interior, const JsonValue &root)
 				if (!sw.furniture.empty() && !sw.look.sprite.empty()) c.swaps.push_back(std::move(sw));
 			}
 		}
+		if (const JsonValue *dress = tavern->Get("dress"); dress != nullptr && dress->kind == JsonValue::Array) {
+			for (const JsonValue &d : dress->items) {
+				if (d.kind != JsonValue::Object) continue;
+				Layer l = LayerOf(d, "sprite", TextOr(d, "on"), OffsetOf(d.Get("offset")));
+				if (!l.on.empty() && !l.sprite.empty()) c.dress.push_back(std::move(l));
+			}
+		}
 	}
-	c.any = !c.tables.empty() || c.walkthrough || !c.zones.empty() || !c.swaps.empty();
+	c.any = !c.tables.empty() || c.walkthrough || !c.zones.empty() || !c.swaps.empty() || !c.dress.empty();
 	Configs[interior] = std::move(c);
 }
 
@@ -292,8 +304,8 @@ void RetroTaverneEnter(size_t interior, const std::vector<std::pair<std::string,
 	Runs.assign(c.tables.size(), {});
 	for (size_t t = 0; t < c.tables.size(); t++)
 		Runs[t].assign(std::max<size_t>({ c.tables[t].service.size(), c.tables[t].free.size(), 8 }), {});
-	RetroCoreLogInfo(fmt::format("Haven: tavern v2: {} tables, {} layers loaded, {} refused, {} zones, folk walk-through {}.", c.tables.size(), loaded, missing,
-	    c.zones.size(), c.walkthrough ? "on" : "off"));
+	RetroCoreLogInfo(fmt::format("Haven: tavern v2: {} tables, {} layers loaded, {} refused, {} zones, {} dressings, folk walk-through {}.",
+	    c.tables.size(), loaded, missing, c.zones.size(), c.dress.size(), c.walkthrough ? "on" : "off"));
 }
 
 bool RetroTaverneServeurPrend(const std::string & /*table*/, int /*seat*/)
@@ -352,6 +364,9 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 		RetroCoreLogInfo(never.empty() ? std::string("Haven: tavern v2: every named furniture drawn.")
 		                               : "Haven: tavern v2: furniture never drawn: " + never + ".");
 	}
+	// Les meubles garnis : toujours la.
+	for (const Layer &l : c->dress)
+		if (l.ok()) Visible.push_back(&l);
 	bool atBar = false;
 	for (const RetroTaverneSitter &p : sitters)
 		if (p.mine && p.seated)
@@ -459,6 +474,18 @@ bool RetroTaverneFolkWalkthrough()
 {
 	const Config *c = Here();
 	return c != nullptr && c->walkthrough;
+}
+
+bool RetroTaverneActive()
+{
+	return Here() != nullptr;
+}
+
+Displacement RetroTaverneSeatOffset(const std::string &table, int seat)
+{
+	const TableCfg *t = TableOf(table);
+	if (t == nullptr || seat < 1 || seat > static_cast<int>(t->seatOffsets.size())) return { 0, 0 };
+	return t->seatOffsets[static_cast<size_t>(seat - 1)];
 }
 
 RetroTaverneSeatChoice RetroTaverneChooseSeat(const std::string &table, int seats, const std::function<bool(int)> &taken, bool friendSeated,

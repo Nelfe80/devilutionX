@@ -12,7 +12,9 @@
 // - table "free" : par place, le calque de la PLACE LIBRE qui invite (table des amis), pose a la prochaine place libre tant
 //   que la table n'est pas pleine ;
 // - "tavern" : "folk_walkthrough" (Ogden et les gens de la salle se traversent), "zones" (cuisine, bar, salle : la zone du
-//   heros va dans me.json, pour le combat par zone), "swap" (variantes d'un meuble : la table principale degagee).
+//   heros va dans me.json, pour le combat par zone), "swap" (variantes d'un meuble : la table principale degagee),
+//   "dress" (12/12 : petits objets toujours poses sur un meuble, bougies, plateaux du comptoir : meubles garnis) ;
+// - table "seat_offsets" : par place, le decalage de dessin du tabouret ecarte et de la personne qui s'y assied.
 // Les gestes non livres (Gillian qui sert, Ogden qui remplit, danses, applaudir) sont des POINTS D'APPEL : en attendant,
 // une minuterie pose les couverts (voir RetroTaverneServeur*).
 
@@ -59,6 +61,11 @@ void RetroTaverneDrawLayers(const Surface &out, const Object &object, Point scre
 
 // Les gens de la salle (Ogden...) se traversent (decision du user du 11/12, taverne seulement).
 bool RetroTaverneFolkWalkthrough();
+// Une salle de la taverne v2 est chargee (la place passe avant l'habitant, decision du user du 12/12).
+bool RetroTaverneActive();
+// Decalage de dessin d'une personne assise a cette place (table "seat_offsets", 12/12 : les tabourets caches derriere la
+// table ronde sont ecartes vers l'exterieur, le heros assis avec eux) ; {0, 0} sinon.
+Displacement RetroTaverneSeatOffset(const std::string &table, int seat);
 
 // Choix de la place a une table (RetroHavenInteriorAction). taken(seat 1..n) ; friendSeated : un ami du heros y est assis ;
 // anyoneSeated : quelqu'un y est assis.

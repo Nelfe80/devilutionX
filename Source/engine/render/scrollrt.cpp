@@ -818,6 +818,10 @@ void DrawMonsterHelper(const Surface &out, Point tilePosition, Point targetBuffe
  */
 void DrawPlayerHelper(const Surface &out, const Player &player, Point tilePosition, Point targetBufferPosition)
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay taverne v2 (12/12) : assis a une place ecartee de sa table, le heros suit son tabouret.
+	targetBufferPosition += RetroHavenPlayerOffset(player);
+#endif
 	DrawPlayer(out, player, tilePosition, targetBufferPosition);
 }
 
