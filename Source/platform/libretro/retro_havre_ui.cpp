@@ -2687,6 +2687,24 @@ std::vector<JournalEntry> JournalEntries()
 	return entries;
 }
 
+// (12/12, ralentissements du havre) Le suivi et le panneau du journal le demandaient a chaque image : 20 a 40 lectures de
+// l'etat et autant de chaines par image. Refait quand l'etat du heros change, ou toutes les 250 ms au plus (quetes
+// natives, objets du sac, jour de jeu : rien ne les signale).
+const std::vector<JournalEntry> &JournalEntriesNow()
+{
+	static std::vector<JournalEntry> entries;
+	static uint64_t version = 0;
+	static uint32_t at = 0;
+	const uint32_t now = SDL_GetTicks();
+	const uint64_t v = RetroHavenStateVersion();
+	if (at == 0 || v != version || now - at >= 250) {
+		entries = JournalEntries();
+		version = v;
+		at = now == 0 ? 1 : now;
+	}
+	return entries;
+}
+
 int JournalSelected = 0;
 
 // ---------------------------------------------------------------- signaux des quetes (10/12)
@@ -3274,7 +3292,7 @@ void UpdateTrackProgress(uint32_t now)
 
 void DrawTracker(const Surface &out, int top)
 {
-	const std::vector<JournalEntry> entries = JournalEntries();
+	const std::vector<JournalEntry> &entries = JournalEntriesNow();
 	const std::vector<std::string> ids = TrackedIds(entries);
 	const int x = std::min(NearX(out), out.w() - 6 - TrackWidth); // le bord gauche de PROCHES (cible 204)
 	const int width = out.w() - 6 - x;
@@ -4213,7 +4231,7 @@ void RetroHavenUiQuestlogStart()
 bool RetroHavenUiDrawQuestLog(const Surface &out)
 {
 	if (!RetroHavenActive()) return false;
-	const std::vector<JournalEntry> entries = JournalEntries();
+	const std::vector<JournalEntry> &entries = JournalEntriesNow();
 	if (const JournalEntry *e = SheetEntry(entries); e != nullptr) {
 		JournalRowRects.clear();
 		DrawJournalSheet(out, entries, *e);

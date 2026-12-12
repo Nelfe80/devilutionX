@@ -2,6 +2,7 @@
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_anim_sociales.h"
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_perf.h"
 #include "platform/libretro/retro_expedition.h"
 #include "platform/libretro/retro_quetes.h"
 #include "platform/libretro/retro_checkpoint_store.h"
@@ -21,13 +22,16 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <SDL.h>
@@ -459,6 +463,83 @@ bool QuickAtomicWrite(const std::filesystem::path &path, const std::string &text
 	} catch (const std::exception &) {
 		return false;
 	}
+}
+
+// me.json (4 times a second) is written by a small writer thread (12/12, slowdowns of the haven): the engine thread only
+// hands the text over. Its atomic write (temporary file, then rename) held the engine thread 3 ms at each write and up to
+// 60 ms now and then (busy disk, antivirus), a hitch of several frames. Only the last text waits; it is written before
+// the thread stops (RetroHavenStopWriter: end of the game, StopEngine). Never destroyed (a joinable std::thread in a
+// static at the unloading of the DLL would end the process).
+struct MeWriter {
+	std::mutex lock;
+	std::condition_variable wake;
+	std::thread thread;
+	std::filesystem::path path;
+	std::string text;
+	bool pending = false;
+	bool stop = false;
+};
+
+MeWriter &Writer()
+{
+	static MeWriter *writer = new MeWriter();
+	return *writer;
+}
+
+void WriterLoop()
+{
+	MeWriter &w = Writer();
+	std::unique_lock<std::mutex> guard(w.lock);
+	while (true) {
+		w.wake.wait(guard, [&] { return w.pending || w.stop; });
+		if (w.pending) {
+			const std::filesystem::path path = w.path;
+			const std::string text = std::move(w.text);
+			w.pending = false;
+			guard.unlock();
+			QuickAtomicWrite(path, text);
+			guard.lock();
+		} else {
+			return;
+		}
+	}
+}
+
+void PostMe(const std::filesystem::path &path, std::string text)
+{
+	MeWriter &w = Writer();
+	{
+		const std::lock_guard<std::mutex> guard(w.lock);
+		w.path = path;
+		w.text = std::move(text);
+		w.pending = true;
+		if (!w.thread.joinable()) {
+			w.stop = false;
+			try {
+				w.thread = std::thread(WriterLoop);
+			} catch (const std::exception &) {
+				w.pending = false; // no thread: written here, as before
+				QuickAtomicWrite(w.path, w.text);
+				return;
+			}
+		}
+	}
+	w.wake.notify_one();
+}
+
+void StopWriter()
+{
+	MeWriter &w = Writer();
+	{
+		const std::lock_guard<std::mutex> guard(w.lock);
+		if (!w.thread.joinable()) return;
+		w.stop = true;
+	}
+	w.wake.notify_one();
+	w.thread.join();
+	const std::lock_guard<std::mutex> guard(w.lock);
+	w.thread = std::thread();
+	w.stop = false;
 }
 
 // Reads without blocking the launcher's replace of the file.
@@ -1414,13 +1495,15 @@ void WriteMe(uint32_t now)
 	if (const InteriorLayout *room = Here(); room != nullptr)
 		json += RetroTaverneMeJson(CurrentPlace(), H.seatTable >= 0 ? room->tables[H.seatTable].id : std::string(), H.seated, player.position.tile);
 	json += "}\n";
-	if (QuickAtomicWrite(H.root / "me.json", json)) H.lastMe = now;
+	PostMe(H.root / "me.json", std::move(json));
+	H.lastMe = now;
 }
 
 } // namespace
 
 void RetroHavenConfigure(const std::string &savePath, bool active)
 {
+	StopWriter();
 	H = HavenState {};
 	RetroAnimSocialesReset();
 	for (InteriorLayout &layout : Interiors) layout = InteriorLayout {};
@@ -1884,7 +1967,10 @@ bool RetroHavenInDungeon()
 void RetroHavenUpdate()
 {
 	if (!H.active || !gbRunGame || MyPlayer == nullptr) return;
-	RetroQuetesUpdate(); // NelfePlay : quetes du havre (L1)
+	{
+		const RetroPerfScope perf(PerfHvQuetes);
+		RetroQuetesUpdate(); // NelfePlay : quetes du havre (L1)
+	}
 	// Expedition sans relance (10/12) : dans le donjon de la partie du havre, le heros reste celui du havre (hero.out, me.json
 	// au lieu "expedition") ; il se releve a la taverne apres une chute.
 	if (*CurrentPlace() == '\0') {
@@ -1913,18 +1999,34 @@ void RetroHavenUpdate()
 		if (RetroExpeditionUnderway()) RetroExpeditionBackInHaven();
 	}
 	if (Here() != nullptr) {
+		const RetroPerfScope perf(PerfHvSiege);
 		UpdateSeat(now);
 		UpdateViewLight(now);
 		UpdateTaverne(now);
 	}
-	// Ambience of the place (user, 10/12): the crackle of the nearest flame of a room (retro_ambiance.cpp).
-	RetroAmbianceFire(NearestFlame());
-	RetroMusiqueUpdate(H.place.c_str(), MyPlayer->position.tile); // music of the place (retro_musique.cpp, 11/12)
-	VillageUpdate(H.place.c_str());
-	RetroAnimSocialesUpdate(H.place.c_str()); // animations sociales (11/12)
-	UpdateGallery();
-	UpdateCrypt();
-	RetroEventsUpdate(H.place.c_str()); // lot L5 : evenements du village (zone de combat temporaire)
+	{
+		const RetroPerfScope perf(PerfHvMusique);
+		// Ambience of the place (user, 10/12): the crackle of the nearest flame of a room (retro_ambiance.cpp).
+		RetroAmbianceFire(NearestFlame());
+		RetroMusiqueUpdate(H.place.c_str(), MyPlayer->position.tile); // music of the place (retro_musique.cpp, 11/12)
+	}
+	{
+		const RetroPerfScope perf(PerfHvVillage);
+		VillageUpdate(H.place.c_str());
+	}
+	{
+		const RetroPerfScope perf(PerfHvAnims);
+		RetroAnimSocialesUpdate(H.place.c_str()); // animations sociales (11/12)
+	}
+	{
+		const RetroPerfScope perf(PerfHvGalerie);
+		UpdateGallery();
+		UpdateCrypt();
+	}
+	{
+		const RetroPerfScope perf(PerfHvEvents);
+		RetroEventsUpdate(H.place.c_str()); // lot L5 : evenements du village (zone de combat temporaire)
+	}
 	ReviveInTavern(now);
 	// A door held by a talk opens again once the hero has stepped off it.
 	if (H.doorHold.x >= 0 && MyPlayer->position.tile != H.doorHold) H.doorHold = { -1, -1 };
@@ -1938,17 +2040,27 @@ void RetroHavenUpdate()
 		}
 		H.lastHeroCheck = now;
 	}
-	if (now - H.lastPoll >= GhostPollMs) {
-		H.lastPoll = now;
-		PollGhosts(now);
+	{
+		const RetroPerfScope perf(PerfHvFantomes);
+		if (now - H.lastPoll >= GhostPollMs) {
+			H.lastPoll = now;
+			PollGhosts(now);
+		}
+		MoveGhosts(now);
 	}
-	MoveGhosts(now);
+	const RetroPerfScope perf(PerfHvHeros);
 	if (now - H.lastMe >= MeIntervalMs) WriteMe(now);
 	CheckHeroChange(now);
 }
 
+void RetroHavenStopWriter()
+{
+	StopWriter();
+}
+
 void RetroHavenGameEnded()
 {
+	StopWriter(); // me.json written, the writer thread ended
 	RetroPartySoloHeroExit(); // expedition solo relancee : hero.out a la fin de la partie
 	RetroMusiqueGameEnded();
 	if (!H.active) return;
@@ -2198,12 +2310,46 @@ bool RetroHavenTownLike()
 
 namespace {
 
-// A value of haven/player.ini ("key=value" lines), empty if missing.
-std::string HavenIniValue(const std::string &key)
+// haven/player.ini ("key=value" lines) read once, then again only when it changes on the disk (12/12, slowdowns of the
+// haven: the tracker, the journal and the signals of the townsfolk asked it 30 to 60 times a frame, each time opening
+// and reading the file). Its date and size are looked at most every IniCheckMs; the first line of a key wins, as before.
+constexpr uint32_t IniCheckMs = 250;
+uint64_t StateVersion = 1; // changes with any key of the hero (RetroHavenStateVersion)
+
+struct IniCache {
+	std::filesystem::path path;
+	bool loaded = false;
+	bool exists = false;
+	std::filesystem::file_time_type time {};
+	uintmax_t size = 0;
+	uint32_t checkedAt = 0;
+	std::map<std::string, std::string, std::less<>> values;
+};
+
+IniCache &PlayerIni()
 {
-	std::error_code error;
+	static IniCache cache;
 	const auto ini = H.root / "player.ini";
-	if (!std::filesystem::is_regular_file(ini, error)) return {};
+	const uint32_t now = SDL_GetTicks();
+	if (cache.loaded && cache.path == ini && now - cache.checkedAt < IniCheckMs) return cache;
+	cache.checkedAt = now;
+	std::error_code error;
+	const bool exists = std::filesystem::is_regular_file(ini, error);
+	std::filesystem::file_time_type time {};
+	uintmax_t size = 0;
+	if (exists) {
+		time = std::filesystem::last_write_time(ini, error);
+		size = std::filesystem::file_size(ini, error);
+	}
+	if (cache.loaded && cache.path == ini && cache.exists == exists && cache.time == time && cache.size == size) return cache;
+	cache.loaded = true;
+	cache.path = ini;
+	cache.exists = exists;
+	cache.time = time;
+	cache.size = size;
+	cache.values.clear();
+	StateVersion++;
+	if (!exists) return cache;
 	try {
 		const Bytes bytes = checkpoint::ReadFile(ini, 16384);
 		const std::string text(bytes.begin(), bytes.end());
@@ -2213,12 +2359,25 @@ std::string HavenIniValue(const std::string &key)
 			if (end == std::string::npos) end = text.size();
 			std::string line = text.substr(start, end - start);
 			while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-			if (line.size() > key.size() && line.compare(0, key.size(), key) == 0 && line[key.size()] == '=') return line.substr(key.size() + 1);
+			if (const size_t equal = line.find('='); equal != std::string::npos && equal > 0)
+				cache.values.emplace(line.substr(0, equal), line.substr(equal + 1)); // the first line of a key wins
 			start = end + 1;
 		}
 	} catch (const std::exception &) {
+		cache.values.clear();
 	}
-	return {};
+	return cache;
+}
+
+// A value of haven/player.ini ("key=value" lines), empty if missing.
+std::string HavenIniValue(const std::string &key)
+{
+	const RetroPerfScope perf(PerfIni);
+	static std::mutex lock; // the engine thread reads it; the lock keeps any other reader safe
+	const std::lock_guard<std::mutex> guard(lock);
+	const IniCache &ini = PlayerIni();
+	const auto it = ini.values.find(key);
+	return it != ini.values.end() ? it->second : std::string();
 }
 
 // The state of an interior for this visit: player.ini "state.<id>=<name>" when
@@ -3601,6 +3760,7 @@ void RetroHavenSetState(const std::string &key, const std::string &value)
 	if (value.empty() ? it == H.ownedKeys.end() : (it != H.ownedKeys.end() && it->second == value)) return;
 	if (value.empty()) H.ownedKeys.erase(it);
 	else H.ownedKeys[key] = value;
+	StateVersion++;
 	if (key.rfind("state.", 0) == 0) H.sessionStates[key.substr(6)] = value;
 	std::string json = "{\"t\":" + std::to_string(EpochMs()) + ",\"keys\":{";
 	bool first = true;
@@ -3843,6 +4003,12 @@ bool RetroHavenInteriorAction()
 // Acces en lecture pour les cadres du groupe et des proches : le dossier
 // d'echange, le lieu du heros, les fantomes du meme lieu, et un portrait de
 // classe dessine avec le sprite du jeu (aucun art ajoute).
+uint64_t RetroHavenStateVersion()
+{
+	if (H.active) HavenIniValue({}); // looks at player.ini (at most every IniCheckMs)
+	return StateVersion;
+}
+
 std::string RetroHavenStateValue(const std::string &key)
 {
 	if (!H.active) return {};

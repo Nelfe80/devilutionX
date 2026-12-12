@@ -67,6 +67,7 @@
 #include "platform/libretro/retro_taverne.h"
 #include "platform/libretro/retro_recolte.h"
 #include "platform/libretro/retro_havre_ui.h"
+#include "platform/libretro/retro_perf.h"
 #include "platform/libretro/retro_village.h"
 #include "platform/libretro/retro_ville_jour.h"
 #endif
@@ -1276,8 +1277,19 @@ void DrawGame(const Surface &fullOut, Point position, Displacement offset)
 			std::memset(out.at(0, y), 0, static_cast<size_t>(out.w()));
 	}
 #endif
+#ifdef DEVILUTIONX_LIBRETRO
+	{
+		const RetroPerfScope perfFloor(PerfFloor);
+		DrawFloor(out, position, Point {} + offset, rows, columns);
+	}
+	{
+		const RetroPerfScope perfTiles(PerfTiles);
+		DrawTileContent(out, position, Point {} + offset, rows, columns);
+	}
+#else
 	DrawFloor(out, position, Point {} + offset, rows, columns);
 	DrawTileContent(out, position, Point {} + offset, rows, columns);
+#endif
 
 	if (*sgOptions.Graphics.zoom) {
 		Zoom(fullOut.subregionY(0, gnViewportHeight));
@@ -1316,7 +1328,10 @@ void DrawView(const Surface &out, Point startPosition)
 	CalcFirstTilePosition(startPosition, offset);
 	DrawGame(out, startPosition, offset);
 #ifdef DEVILUTIONX_LIBRETRO
-	RetroHavenDrawNames(out.subregionY(0, gnViewportHeight), *sgOptions.Graphics.zoom);
+	{
+		const RetroPerfScope perfNames(PerfNames);
+		RetroHavenDrawNames(out.subregionY(0, gnViewportHeight), *sgOptions.Graphics.zoom);
+	}
 #endif
 	if (AutomapActive) {
 		DrawAutomap(out.subregionY(0, gnViewportHeight));
@@ -1440,7 +1455,10 @@ void DrawView(const Surface &out, Point startPosition)
 #endif
 		DrawPlrMsg(out);
 #ifdef DEVILUTIONX_LIBRETRO
-	RetroHavenUiDraw(out); // NelfePlay : interfaces du havre (groupe, proches, invitation, discussion, dialogue, ligne de l'evenement du village)
+	{
+		const RetroPerfScope perf(PerfUiDraw);
+		RetroHavenUiDraw(out); // NelfePlay : interfaces du havre (groupe, proches, invitation, discussion, dialogue, ligne de l'evenement du village)
+	}
 #endif
 	gmenu_draw(out);
 	doom_draw(out);
@@ -1831,6 +1849,9 @@ void DrawAndBlit()
 	if (!gbRunGame || HeadlessMode) {
 		return;
 	}
+#ifdef DEVILUTIONX_LIBRETRO
+	const RetroPerfScope perf(PerfDraw);
+#endif
 
 	int hgt = 0;
 	bool drawHealth = IsRedrawComponent(PanelDrawComponent::Health);
@@ -1898,6 +1919,9 @@ void DrawAndBlit()
 
 	LuaEvent("GameDrawComplete");
 
+#ifdef DEVILUTIONX_LIBRETRO
+	const RetroPerfScope perfBlit(PerfBlit);
+#endif
 	DrawMain(out, hgt, drawInfoBox, drawHealth, drawMana, drawBelt, drawControlButtons);
 
 #ifdef _DEBUG

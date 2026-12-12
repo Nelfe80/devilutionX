@@ -7,6 +7,7 @@
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_keytext.h"
 #include "platform/libretro/retro_party.h"
+#include "platform/libretro/retro_perf.h"
 #include "platform/libretro/retro_runtime.h"
 
 #include <algorithm>
@@ -498,6 +499,7 @@ void StopEngine()
 	FrameCondition.notify_all();
 	if (EngineThread.joinable())
 		EngineThread.join();
+	RetroHavenStopWriter(); // the haven's writer thread (me.json) ends before the DLL can be unloaded
 	Loaded = false;
 	FlushLogs();
 }
@@ -820,6 +822,7 @@ void RetroCorePresent(SDL_Surface *surface)
 	// Resource reconstruction can draw progress screens. The frontend is
 	// synchronously waiting for restore, so these nested presents must not wait.
 	if (RetroCheckpointApplying()) return;
+	RetroPerfEngineFrameDone(); // sonde NELFEPLAY_PERF (12/12) : fin du travail de cette image du moteur
 	// nelfeplay.7: the party keeps flowing while a DiabloUI dialog runs its own
 	// loop (the host's setup is mirrored to the guests from here).
 	RetroPartyPresentHook();
@@ -849,6 +852,7 @@ void RetroCorePresent(SDL_Surface *surface)
 	}
 	FrameRequested = false;
 	lock.unlock();
+	RetroPerfEngineResumed();
 	if (Stopping.load())
 		RetroCoreExit(0);
 	RetroCorePollInput();
@@ -1094,6 +1098,7 @@ RETRO_API void retro_run()
 	try {
 		if (!Loaded)
 			return;
+		RetroPerfMainBegin(); // sonde NELFEPLAY_PERF (12/12)
 		RetroRuntimeRecord(Option("devilutionx_nelfeplay_recording", "off") == "on");
 		const auto checkpointOption = Option("devilutionx_nelfeplay_checkpoint", "none");
 		if (checkpointOption != CheckpointOption) {
@@ -1131,7 +1136,11 @@ RETRO_API void retro_run()
 			EngineThread = std::thread(RunEngine);
 		}
 		FrameCondition.notify_all();
-		PollNetwork();
+		{
+			const RetroPerfMainScope perf(PerfMainNetwork);
+			PollNetwork();
+		}
+		const uint64_t perfWait = RetroPerfOn() ? RetroPerfNow() : 0;
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(12);
 		bool done = false;
 		for (;;) {
@@ -1149,11 +1158,18 @@ RETRO_API void retro_run()
 			lock.unlock();
 			PollNetwork();
 		}
+		if (perfWait != 0) RetroPerfMainAdd(PerfMainWait, RetroPerfNow() - perfWait);
 		if (Video != nullptr)
 			Video(OutputVideo.data(), Width, Height, Width * sizeof(uint32_t));
 		std::array<int16_t, AudioFrames * 2> samples {};
-		RetroCoreMixAudio(samples.data(), AudioFrames);
-		RetroRuntimeMainFrame(samples.data(), AudioFrames);
+		{
+			const RetroPerfMainScope perf(PerfMainMix);
+			RetroCoreMixAudio(samples.data(), AudioFrames);
+		}
+		{
+			const RetroPerfMainScope perf(PerfMainRuntime);
+			RetroRuntimeMainFrame(samples.data(), AudioFrames);
+		}
 		if (AudioBatch != nullptr)
 			AudioBatch(samples.data(), AudioFrames);
 		else if (Audio != nullptr) {
@@ -1161,6 +1177,7 @@ RETRO_API void retro_run()
 				Audio(samples[frame * 2], samples[frame * 2 + 1]);
 		}
 		FlushLogs();
+		RetroPerfMainEnd();
 		if (done && !ShutdownReported) {
 			ShutdownReported = true;
 			std::string message;
