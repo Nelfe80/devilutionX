@@ -2945,7 +2945,7 @@ Step CurrentStep(const JournalEntry &e)
 // La valeur de la colonne d'avancement de la liste : « à rendre », « terminée », ou le compte de l'etape en cours.
 std::string ShortProgress(const JournalEntry &e)
 {
-	if (e.done) return T("jl_done");
+	if (e.done) return {}; // (12/12) terminee : rien dans la colonne, la quete est deja sous TERMINEES
 	if (e.toReturn) return T("jl_return");
 	return CurrentStep(e).count;
 }
@@ -3024,7 +3024,11 @@ void JournalHeader(const Surface &out, const std::string &text, int y)
 	DrawHorizontalLine(out, a, JWidth - 6, GoldDark);
 }
 
-constexpr int ProgressColumn = 52; // colonne d'avancement de la liste (« à rendre », « terminée », « 12/20 »)
+// Colonne d'avancement de la liste : assez large pour « 12/20 » et pour « a rendre » dans la langue du jeu (12/12).
+int ProgressColumnWidth()
+{
+	return std::max(SmallWidth("00/00"), SmallWidth(T("jl_return"))) + 2;
+}
 int SheetScroll = 0;               // fiche : premiere ligne visible
 int SheetLines = 0, SheetRoom = 0; // fiche : lignes du contenu, lignes visibles
 
@@ -3032,6 +3036,7 @@ void DrawJournalList(const Surface &out, const std::vector<JournalEntry> &entrie
 {
 	const int count = static_cast<int>(entries.size());
 	const int active = static_cast<int>(std::count_if(entries.begin(), entries.end(), [](const JournalEntry &e) { return e.haven && !e.done; }));
+	const int ProgressColumn = ProgressColumnWidth();
 	DrawString(out, Tf("jl_title", active, RetroQuetesActivesMax()), Rectangle { JP(JX, JTop), Size { JWidth, 14 } }, { .flags = UiFlags::ColorGold | UiFlags::AlignCenter, .spacing = 1 });
 	JournalRowRects.clear();
 	if (count == 0) {
