@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string>
+#include <unordered_map>
 
 #include <SDL.h>
 #include <fmt/format.h>
@@ -361,6 +363,7 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 			if (r.occupied && !r.served && !r.viaServer && now - r.since >= ServeDelayMs) {
 				r.served = true;
 				r.servedAt = now;
+				RetroCoreLogInfo(fmt::format("Haven: tavern v2: served {} {}.", table.id, s + 1));
 			}
 			if (r.occupied && r.served && !r.emptyMug && now - r.servedAt >= DrinkMs) {
 				r.emptyMug = true;
@@ -370,7 +373,10 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 				r.emptyMug = false;
 				r.servedAt = now;
 			}
-			if (!r.occupied && r.served && now - r.leftAt >= ClearDelayMs) r.served = false;
+			if (!r.occupied && r.served && now - r.leftAt >= ClearDelayMs) {
+				r.served = false;
+				RetroCoreLogInfo(fmt::format("Haven: tavern v2: cleared {} {}.", table.id, s + 1));
+			}
 			if (r.served && s < table.service.size()) {
 				const Service &sv = table.service[s];
 				if (sv.plate.ok()) Visible.push_back(&sv.plate);
@@ -380,6 +386,7 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 		}
 		// La place libre qui invite : a la prochaine place libre, tant que la table n'est pas pleine.
 		const int visible = table.visible > 0 ? table.visible : static_cast<int>(table.free.size());
+		int freeAt = 0;
 		if (!table.free.empty() && seatedCount < visible) {
 			for (int s = 0; s < visible && s < static_cast<int>(table.free.size()); s++) {
 				bool occupied = false;
@@ -387,7 +394,17 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 					if (p.table == table.id && p.seat == s + 1) occupied = true; // reservee ou prise
 				if (occupied) continue;
 				if (table.free[s].ok()) Visible.push_back(&table.free[s]);
+				freeAt = s + 1;
 				break;
+			}
+		}
+		if (!table.free.empty()) {
+			static std::unordered_map<std::string, int> lastFree;
+			auto it = lastFree.find(table.id);
+			if (it == lastFree.end() || it->second != freeAt) {
+				lastFree[table.id] = freeAt;
+				RetroCoreLogInfo(freeAt > 0 ? fmt::format("Haven: tavern v2: free place of {} at seat {}.", table.id, freeAt)
+				                            : fmt::format("Haven: tavern v2: {} is full, no free place shown.", table.id));
 			}
 		}
 		if (table.channel == "bar")
@@ -395,8 +412,10 @@ void RetroTaverneUpdate(uint32_t now, const std::vector<RetroTaverneSitter> &sit
 				if (p.mine && p.seated && p.table == table.id) atBar = true;
 	}
 	// Le moderateur present dans la salle entend le canal du bar sans s'asseoir : signale aux clients du bar.
-	if (atBar && moderatorHere && (!LastModerator || !LastAtBar))
+	if (atBar && moderatorHere && (!LastModerator || !LastAtBar)) {
 		InitDiabloMsg(fmt::format(fmt::runtime(_("A moderator is in the room and hears the bar: {:s}.")), moderatorName));
+		RetroCoreLogInfo(fmt::format("Haven: tavern v2: moderator {} signalled to the bar.", moderatorName));
+	}
 	LastModerator = moderatorHere;
 	LastAtBar = atBar;
 }
