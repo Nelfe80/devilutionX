@@ -390,6 +390,11 @@ struct HavenState {
 	Point counterStillTile { -1, -1 };
 	uint32_t counterStillSince = 0;
 	bool counterFullLogged = false;
+	// (13/12, retour du user : « quand je suis au bar il faudrait que j'avance d'un pas en sa direction ») : la place du
+	// comptoir tenue ou quittee (case et decalage `seat_offsets` vers le comptoir) ; le decalage se prend le long du dernier
+	// pas vers la place et se rend le long du premier pas qui la quitte (RetroHavenPlayerOffset), jamais d'un coup.
+	Point counterAnchor { -1, -1 };
+	Displacement counterNudge { 0, 0 };
 	// Gillian's gallery (lot 10b): skeleton captains on the map at this visit (-1: not there yet), those
 	// killed at earlier visits (taken off the map), the most killed in all.
 	int galleryPlaced = -1;
@@ -1408,6 +1413,10 @@ void Sit(const InteriorLayout &room, int table, int seat)
 	H.seated = false;
 	H.seatReservedAt = SDL_GetTicks();
 	const Point tile = room.tables[table].seats[seat - 1];
+	if (room.tables[table].stand) {
+		H.counterAnchor = tile;
+		H.counterNudge = RetroTaverneSeatOffset(room.tables[table].id, seat);
+	}
 	if (MyPlayer->position.tile != tile) {
 		// The automatic walk of the gamepad: a plain walk command (CMD_WALKXY)
 		// is stopped as soon as the stick rests (WalkInDir), before any step.
@@ -3300,6 +3309,35 @@ Point KeptClear(const std::string &place, Point tile)
 Displacement RetroHavenPlayerOffset(const Player &player)
 {
 	const InteriorLayout *room = Here();
+	if (room != nullptr && &player == MyPlayer && H.counterAnchor.x >= 0) {
+		// Comptoir (13/12) : le heros s'avance vers le comptoir pendant le dernier pas vers sa place et recule pendant le
+		// premier pas qui la quitte (progression de l'animation de marche, comme GetOffsetForWalking) ; immobile sur sa
+		// place, le decalage entier. Ailleurs : rien, et la place quittee est oubliee.
+		const Point anchor = H.counterAnchor;
+		Displacement nudge { 0, 0 };
+		if (player.isWalking()) {
+			const int p = player.AnimInfo.getAnimationProgress();
+			const int b = AnimationInfo::baseValueFraction;
+			if (player.position.old == anchor && player.position.future != anchor)
+				nudge = { H.counterNudge.deltaX * (b - p) / b, H.counterNudge.deltaY * (b - p) / b };
+			else if (player.position.future == anchor)
+				nudge = { H.counterNudge.deltaX * p / b, H.counterNudge.deltaY * p / b };
+		} else if (player.position.tile == anchor) {
+			nudge = H.counterNudge;
+		}
+		const bool held = H.seatTable >= 0 && H.seatTable < static_cast<int>(room->tables.size()) && room->tables[H.seatTable].stand;
+		// Banc (variable NELFEPLAY_BANC_COMPTOIR, jamais en production) : chaque valeur nouvelle du decalage au journal.
+		static const bool banc = [] { const char *v = std::getenv("NELFEPLAY_BANC_COMPTOIR"); return v != nullptr && *v != '\0' && *v != '0'; }();
+		static Displacement dernier { 0, 0 };
+		if (banc && nudge != dernier) {
+			dernier = nudge;
+			RetroCoreLogInfo("Haven: counter nudge " + std::to_string(nudge.deltaX) + "," + std::to_string(nudge.deltaY) + " (mode "
+			    + std::to_string(static_cast<int>(player._pmode)) + ", progress " + std::to_string(player.AnimInfo.getAnimationProgress()) + ").");
+		}
+		if (nudge == Displacement { 0, 0 } && !held && !(player.isWalking() && (player.position.old == anchor || player.position.future == anchor)))
+			H.counterAnchor = { -1, -1 };
+		if (held || nudge != Displacement { 0, 0 }) return nudge;
+	}
 	if (room == nullptr || &player != MyPlayer || !H.seated || H.seatTable < 0 || H.seatTable >= static_cast<int>(room->tables.size()))
 		return { 0, 0 };
 	return RetroTaverneSeatOffset(room->tables[H.seatTable].id, H.seatNumber);

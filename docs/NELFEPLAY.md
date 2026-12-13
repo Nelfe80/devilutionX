@@ -773,6 +773,38 @@ sans marqueur « ! » ni « ? ».
 - API des autres modules : `VillageAttend(id, tile, ms)` et `VillageDrawnAt(id,
   head)` (`retro_village.h`), `RetroAnimSocialeDureeHabitant(habitant, nom)`
   (`retro_anim_sociales.h`), `RetroTaverneDrawTile` (`retro_taverne.h`).
+- Un pas vers le comptoir (13/12, retour du user, capture 226 : « quand je suis
+  au bar il faudrait que j'avance d'un pas en sa direction car je reste loin
+  sinon ») : le bord avant du comptoir peint est à une case environ du centre
+  des places (22,y), et les cases 21,y sont le comptoir. La table `bar` reçoit
+  donc `"seat_offsets": [[-20, -10], [-20, -10], [-20, -10]]` (vers `face`,
+  NO : 0,62 case ; à -24,-12 les pieds mordent déjà le bas du panneau, à
+  -32,-16 il entre dedans). Pour une table `stand`, le décalage du héros local
+  ne s'applique plus d'un coup (`RetroHavenPlayerOffset`, `H.counterAnchor`,
+  `H.counterNudge`, posés par `Sit`) : il se prend le long du DERNIER pas vers
+  la place (progression de l'animation de marche, `getAnimationProgress`, comme
+  `GetOffsetForWalking`) et se rend le long du PREMIER pas qui la quitte ;
+  immobile sur sa place, entier ; ailleurs, rien (la place quittée est oubliée,
+  un passage plus tard sur la case ne le reprend pas). Aucun saut à l'arrivée ni
+  au départ (au plus un huitième du décalage d'une image à l'autre, la même
+  granularité que la marche). Les chaises (tables sans `stand`) gardent le
+  décalage d'avant. Un fantôme au comptoir reçoit le même `seat_offsets` (sans
+  glissement : sa position vient de `ghosts.json`). La chope (`service` `at`
+  22,y, `offset` [-46, -8]) ne change pas : elle reste sur le comptoir devant
+  lui. Banc : `NELFEPLAY_BANC_COMPTOIR=1` écrit chaque valeur nouvelle du
+  décalage au journal (`Haven: counter nudge dx,dy (mode m, progress p).`).
+- Plateau de Gillian à l'arrêt (13/12, même retour : « quand la serveuse attend
+  avec son plateau, elle se met en mode attente et lâche son plateau qui vole en
+  l'air ») : dans la feuille livrée `gillian_idle_tray` (20 images, une seule
+  direction) elle met les mains sur les hanches et le plateau reste dessiné à
+  hauteur de taille, détaché d'elle. À l'arrêt avec la tenue `tray` (attente,
+  héros qui lui barre le chemin, `VillageAttend`), elle garde une image de SA
+  MARCHE au plateau (`gillian_walk_tray`, plateau tenu, 8 directions : elle reste
+  tournée vers qui elle attend), l'image aux pieds les plus serrés de chaque
+  direction (S 0, SO 0, O 3, NO 3, N 0, NE 2, E 2, SE 4 : table `ArretsTenus`,
+  `ArretPorte`, `retro_anim_sociales.cpp`). `gillian_idle_tray` n'est plus
+  dessinée ; une attente au plateau tenu, livrée par le user, la remplacerait
+  (retirer l'entrée de `ArretsTenus`).
 
 #### Cathédrale (branche `feat/cathedrale`, 08/12)
 
