@@ -726,7 +726,13 @@ sans marqueur « ! » ni « ? ».
   haut, 0,10 du héros) apparaît sur le comptoir devant le héros
   (`RetroTaverneServed`) et il dit sa petite phrase : BULLE au-dessus de lui
   (texte dans la langue du jeu, 4 à 7 s, `RetroComptoirDrawBubble` depuis
-  `RetroHavenDrawNames`) et voix anglaise. Puis il retourne à sa journée. La
+  `RetroHavenDrawNames`) et voix anglaise. Toute bulle de personnage se place
+  par `RetroHavenUiPlaceBubble` (`retro_havre_ui.h`, 13/12) : entière dans la
+  vue, jamais sur le bloc du haut à gauche (nom du lieu, groupe, mesurés à
+  l'image précédente) ni sur les lignes du plan ouvert ; à droite du bloc si
+  la pointe vise encore le personnage, sinon dessous ; sans pointe si elle a
+  dû couvrir sa tête (fumée 1249h : le nom du lieu, dessiné après, écrasait la
+  première ligne). Puis il retourne à sa journée. La
   chope se vide en 150 s (`chope_comptoir_vide`), une tournée revient 30 à 90 s
   plus tard ; elle DISPARAÎT dès que le héros quitte la place. Un fantôme au
   comptoir est servi par la minuterie (3 s), sans phrase, et dessiné DEBOUT.
