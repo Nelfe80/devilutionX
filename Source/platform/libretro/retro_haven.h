@@ -74,6 +74,7 @@ bool RetroHavenInInterior();  // the hero is in an interior of the haven
 bool RetroHavenInTavern();    // the hero is in the tavern (ground floor)
 bool RetroHavenPeaceful();    // interior: no attack, town rules for spells
 bool RetroHavenItemLevel(int level); // multiplayer level number of a haven interior (item messages)
+bool RetroHavenDropWalk();           // (1249h) a CMD_WALKXY of the hero sent before a change of place: ignored
 bool RetroHavenRefusesSpell(int spell); // interior: town portal never, other spells as the room's rules say
 bool RetroHavenTownLike();    // town or interior: town looks of the heroes
 // CheckTriggers: the hero stands on the door of an interior of the place he

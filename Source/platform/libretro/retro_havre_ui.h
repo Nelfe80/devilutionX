@@ -53,6 +53,8 @@ bool RetroHavenUiDrawTalk(const Surface &out, Point &text, int &textWidth, int &
 void RetroHavenUiDrawTalkOver(const Surface &out);
 // Bouton bulle « afficher / masquer » de la discussion, dans le panneau natif (apres lui) ; clic de la souris.
 void RetroHavenUiDrawPanel(const Surface &out);
+// Plan ouvert au havre (12/12) : le nom du lieu que le plan ecrit a la place de sa ligne du niveau (vide : hors havre).
+std::string RetroHavenUiAutomapPlace();
 bool RetroHavenUiChatOpen(); // discussion depliee ou saisie ouverte : les messages natifs flottants se taisent
 // (13/12) Bulle de parole d'un personnage, w x h pixels, au-dessus de sa tete (head : haut du sprite, dans la vue de
 // view) : entierement dans la vue, jamais sur le bloc du haut a gauche (nom du lieu, groupe) ni sur les lignes du plan

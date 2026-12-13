@@ -62,6 +62,7 @@
 
 #ifdef DEVILUTIONX_LIBRETRO
 #include "platform/libretro/retro_evenements.h"
+#include "platform/libretro/retro_frontend.h"
 #include "platform/libretro/retro_haven.h"
 #include "platform/libretro/retro_anim_sociales.h"
 #include "platform/libretro/retro_taverne.h"
@@ -202,8 +203,15 @@ void UndrawCursor(const Surface &out)
 
 bool ShouldShowCursor()
 {
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay (1249h) : en mode clavier et souris, le curseur seulement si la souris a servi depuis la manette
+	// (une touche seule, saisie du chat, laissait la main grise immobile au sol).
+	if (ControlMode == ControlTypes::KeyboardAndMouse && RetroCoreMouseInUse())
+		return true;
+#else
 	if (ControlMode == ControlTypes::KeyboardAndMouse)
 		return true;
+#endif
 	if (pcurs == CURSOR_TELEPORT)
 		return true;
 	if (invflag)

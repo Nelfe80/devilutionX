@@ -953,6 +953,10 @@ size_t OnWalk(const TCmd *pCmd, Player &player)
 	const auto &message = *reinterpret_cast<const TCmdLoc *>(pCmd);
 	const Point position { message.x, message.y };
 
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven (1249h): a step asked in the former place is not replayed in the new one (the cellar's trap).
+	if (gbBufferMsgs != 1 && &player == MyPlayer && RetroHavenDropWalk()) return sizeof(message);
+#endif
 	if (gbBufferMsgs != 1 && player.isOnActiveLevel() && InDungeonBounds(position)) {
 		ClrPlrPath(player);
 		MakePlrPath(player, position, true);
