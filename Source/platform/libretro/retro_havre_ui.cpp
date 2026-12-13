@@ -50,6 +50,7 @@
 #include "engine/render/clx_render.hpp"
 #include "engine/render/text_render.hpp"
 #include "inv.h"
+#include "multi.h"
 #include "player.h"
 #include "plrmsg.h"
 #include "qol/chatlog.h"
@@ -1361,6 +1362,11 @@ std::string PlaceName()
 	if (IsNelfeInterior(setlvlnum)) return std::string(_(QuestLevelNames[setlvlnum]));
 	return {};
 }
+
+// (13/12, maitre sur la fumee 1249h : la bulle d'Ogden sous le nom du lieu) Le bloc du haut a gauche (nom du lieu, groupe)
+// dessine a la derniere image : bas et droite, 0 s'il n'y en a pas. Les bulles des personnages s'en ecartent.
+int TopLeftBottom = 0;
+int TopLeftRight = 0;
 
 int DrawPlaceName(const Surface &out)
 {
@@ -3716,6 +3722,7 @@ void RetroHavenUiUpdate()
 
 void RetroHavenUiDraw(const Surface &out)
 {
+	TopLeftBottom = TopLeftRight = 0; // rien dessine en haut a gauche tant que la suite ne le dit pas
 	if (!RetroHavenActive() || !U.started || MyPlayer == nullptr || RetroHavenPlaceId().empty()) return;
 	const Surface view = out.subregionY(0, std::min(out.h(), GetMainPanel().position.y));
 	if (RetroRecapUiOpen()) {
@@ -3736,6 +3743,9 @@ void RetroHavenUiDraw(const Surface &out)
 		// Cible 204 du user (11/12) : le lieu en haut a gauche, le groupe dessous, sans cadre.
 		const int top = DrawPlaceName(view);
 		const int bottom = DrawGroup(view, top);
+		const std::string place = PlaceName();
+		TopLeftBottom = place.empty() && !U.party.present ? 0 : bottom + 2;
+		TopLeftRight = std::max(place.empty() ? 0 : 8 + GetLineWidth(Fit(place, 300), GameFont12, 1) + 4, U.party.present ? 8 + 176 : 0);
 		DrawExpeditionPrompt(view, bottom);
 		if (U.menu && U.section == Section::Group) DrawMenu(view, GroupTop + 13 + std::max(0, U.row) * GroupPitch);
 	}
@@ -4329,6 +4339,40 @@ bool RetroHavenUiQuestlogClick(Point mouse)
 		return true;
 	}
 	return GetLeftPanel().contains(mouse);
+}
+
+RetroHavenBubble RetroHavenUiPlaceBubble(Size view, Point head, int w, int h)
+{
+	// Ce que la bulle ne couvre jamais : le bloc du haut a gauche (nom du lieu, groupe, image precedente) et les lignes du
+	// plan ouvert (DrawAutomapText : a (8, 8), 15 px par ligne ; le niveau, la difficulte hors d'un lieu fixe, la partie
+	// et son mot de passe en multijoueur).
+	std::vector<Rectangle> reserved;
+	if (TopLeftBottom > 0) reserved.push_back({ { 0, 0 }, { TopLeftRight, TopLeftBottom } });
+	if (AutomapActive) {
+		const int lines = (setlevel ? 1 : 2) + (gbIsMultiplayer ? 2 : 0);
+		reserved.push_back({ { 0, 0 }, { 8 + 260, 8 + 15 * lines + 2 } });
+	}
+	const auto hit = [&](int x, int y) -> const Rectangle * {
+		for (const Rectangle &r : reserved)
+			if (x < r.position.x + r.size.width && x + w > r.position.x && y < r.position.y + r.size.height && y + h > r.position.y) return &r;
+		return nullptr;
+	};
+	const int maxX = std::max(2, view.width - w - 2), maxY = std::max(2, view.height - h - 6);
+	int x = std::clamp(head.x - w / 2, 2, maxX);
+	int y = std::clamp(head.y - h - 6, 2, maxY); // au-dessus de la tete, la pointe (4 px) entre les deux
+	for (int guard = 0; guard < 4; guard++) {
+		const Rectangle *r = hit(x, y);
+		if (r == nullptr) break;
+		// D'abord a droite du bloc, si la pointe atteint encore le personnage ; sinon sous le bloc.
+		const int right = r->position.x + r->size.width + 4;
+		if (right <= maxX && head.x >= right + 6 && hit(right, y) == nullptr) x = right;
+		else y = std::min(maxY, r->position.y + r->size.height + 2);
+	}
+	RetroHavenBubble bubble;
+	bubble.at = { x, y };
+	bubble.tipX = std::clamp(head.x, x + 6, x + w - 7);
+	bubble.tip = head.y >= y + h + 2; // repoussee sur la tete : pas de pointe
+	return bubble;
 }
 
 } // namespace devilution
