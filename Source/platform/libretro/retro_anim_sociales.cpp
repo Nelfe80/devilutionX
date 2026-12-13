@@ -169,6 +169,29 @@ const Feuille *TenueAttente(std::string_view habitant, const std::string &tenue)
 	return FeuilleHabitant(habitant, tenue + "_idle");
 }
 
+// Attente qui lache l'objet porte (13/12, retour du user, capture 226 : « quand la serveuse attend avec son plateau, elle se met
+// en mode attente et lache son plateau qui vole en l'air ») : dans gillian_idle_tray (20 images, une seule direction) elle
+// met les mains sur les hanches et le plateau reste dessine a hauteur de taille, detache d'elle. A l'arret, elle garde donc
+// une image de SA MARCHE au plateau (plateau tenu des deux mains, 8 directions : elle reste tournee vers qui elle attend),
+// l'image ou ses pieds sont les plus serres dans chaque direction (mesure sur la feuille : etalement des pieds 6 a 15 px).
+struct ArretTenu {
+	const char *habitant, *tenue;
+	std::array<uint8_t, 8> image; // par direction S, SO, O, NO, N, NE, E, SE
+};
+constexpr std::array<ArretTenu, 1> ArretsTenus { { { "gillian", "tray", { 0, 0, 3, 3, 0, 2, 2, 4 } } } };
+
+std::optional<ClxSprite> ArretPorte(std::string_view habitant, const std::string &tenue, int dir)
+{
+	for (const ArretTenu &a : ArretsTenus) {
+		if (habitant != a.habitant || tenue != a.tenue) continue;
+		const Feuille *f = TenueMarche(habitant, tenue);
+		if (f == nullptr) return std::nullopt;
+		const int d = dir < 0 ? 0 : (dir & 7);
+		return Image(*f, d, a.image[static_cast<size_t>(d)]);
+	}
+	return std::nullopt;
+}
+
 // Cadence du brief : attentes et boucles 4 ticks (200 ms), gestes et transitions 2 ticks (100 ms).
 bool FeuilleDeBoucle(std::string_view nom)
 {
@@ -646,6 +669,7 @@ std::optional<ClxSprite> RetroAnimSocialeSpriteHabitant(const std::string &habit
 	}
 	if (it != Habitants.end() && it->second.pose.Active()) return ImagePose(it->second.pose, dir < 0 ? 0 : dir, now);
 	if (tenue.empty()) return std::nullopt;
+	if (const std::optional<ClxSprite> arret = ArretPorte(habitant, tenue, dir)) return arret;
 	const Feuille *f = TenueAttente(habitant, tenue);
 	if (f == nullptr) return std::nullopt;
 	return Image(*f, dir < 0 ? 0 : dir, (now / 150U) % f->images);
