@@ -2150,6 +2150,7 @@ void RetroHavenUpdate()
 {
 	if (!H.active || !gbRunGame || MyPlayer == nullptr) return;
 	if (LeaveSeatTicks > 0) LeaveSeatTicks--;
+	RetroHavenFeetSmoothingTick();
 	if (WalkDropTicks > 0) WalkDropTicks--;
 	{
 		const RetroPerfScope perf(PerfHvQuetes);
@@ -3358,13 +3359,128 @@ Displacement RetroHavenPlayerOffset(const Player &player)
 	if (room == nullptr || &player != MyPlayer) return { 0, 0 };
 	if (!H.seated || H.seatTable < 0 || H.seatTable >= static_cast<int>(room->tables.size())) {
 		// La place quittee : son decalage pendant le lever, puis ramene a zero (retours 226).
-		if (LeaveSeatTicks < 0 && RetroAnimSocialeEnCours(player).empty()) LeaveSeatTicks = LeaveSeatRamp;
+		// (226b) le decalage tient pendant toute la transition, puis tombe d'un coup : RetroHavenHeroFeetSmoothing garde les
+		// pieds en place a ce moment (decalage et changement de feuille ensemble) et les ramene en douceur.
+		if (LeaveSeatTicks < 0 && RetroAnimSocialeEnCours(player).empty()) LeaveSeatTicks = 0;
 		if (LeaveSeatTicks < 0) return LeaveSeatOffset;
-		if (LeaveSeatTicks > 0)
-			return { LeaveSeatOffset.deltaX * LeaveSeatTicks / (LeaveSeatRamp + 1), LeaveSeatOffset.deltaY * LeaveSeatTicks / (LeaveSeatRamp + 1) };
 		return { 0, 0 };
 	}
 	return RetroTaverneSeatOffset(room->tables[H.seatTable].id, H.seatNumber);
+}
+
+// ---------------------------------------------------------------- pieds du heros sans saut (retours 226b)
+// Mesure au banc (classe guerrier, armure legere, epee et bouclier) : la derniere image de sit_chair_up est calee a 2,5 px
+// pres sur l'allure native DE LA VILLE (wldst), mais les interieurs du havre sont des niveaux « cathedrale » ou l'allure
+// native est celle du donjon (wldas, en garde, bouclier leve) : pieds de 2 a 8 px a cote selon la direction ; avec la
+// chute du decalage de la place, le heros sautait au dernier instant du lever. Au lieu de recaler chaque feuille sur
+// chaque allure (arme, armure, classe), le dessin garde la position des PIEDS au moment du changement et la ramene.
+namespace {
+
+struct PiedsMesure {
+	Displacement pieds { 0, 0 }; // pieds dans le repere de l'image (x depuis la gauche, y depuis le bas, vers le haut negatif)
+	bool ok = false;
+};
+
+std::map<const uint8_t *, PiedsMesure> PiedsCache;
+
+PiedsMesure MesurerPieds(ClxSprite sprite)
+{
+	auto it = PiedsCache.find(sprite.pixelData());
+	if (it != PiedsCache.end()) return it->second;
+	PiedsMesure r;
+	const int w = sprite.width(), h = sprite.height();
+	if (w > 0 && h > 0 && w <= 512 && h <= 512) {
+		OwnedSurface s(w, h);
+		ClxDraw(s, { 0, h - 1 }, sprite);
+		int bas = -1;
+		for (int y = h - 1; y >= 0 && bas < 0; y--)
+			for (int x = 0; x < w; x++)
+				if (s[{ x, y }] != 0) {
+					bas = y;
+					break;
+				}
+		if (bas >= 0) {
+			int mini = w, maxi = -1;
+			for (int y = std::max(0, bas - 5); y <= bas; y++)
+				for (int x = 0; x < w; x++)
+					if (s[{ x, y }] != 0) {
+						mini = std::min(mini, x);
+						maxi = std::max(maxi, x);
+					}
+			r.pieds = { (mini + maxi) / 2, bas - (h - 1) };
+			r.ok = true;
+		}
+	}
+	if (PiedsCache.size() > 4096) PiedsCache.clear();
+	PiedsCache.emplace(sprite.pixelData(), r);
+	return r;
+}
+
+struct Lissage {
+	bool vu = false;
+	Point case_ { -1, -1 };
+	int niveau = -1;
+	bool social = false;
+	bool comptoir = false; // le comptoir (table « stand ») a son propre glissement, avec le pas : on n'y touche pas
+	std::string pose;
+	Displacement decalage { 0, 0 };
+	Point pieds { 0, 0 };      // derniers pieds dessines (ecran), correction comprise
+	Displacement depart { 0, 0 }; // correction au moment du changement
+	int tours = 0;               // tours de jeu restants du retour
+} Lisse;
+constexpr int LissageTours = 4;
+
+} // namespace
+
+void RetroHavenFeetSmoothingTick()
+{
+	if (Lisse.tours > 0) Lisse.tours--;
+}
+
+Displacement RetroHavenHeroFeetSmoothing(const Player &player, ClxSprite sprite, bool social, Point spritePosition)
+{
+	if (!H.active || Here() == nullptr) {
+		Lisse = {};
+		return { 0, 0 };
+	}
+	const PiedsMesure m = MesurerPieds(sprite);
+	const Displacement decalage = RetroHavenPlayerOffset(player);
+	const std::string pose = social ? RetroAnimSocialeEnCours(player) : std::string();
+	const Point brut = spritePosition + m.pieds;
+	const bool surPlace = player._pmode == PM_STAND && Lisse.vu && Lisse.case_ == player.position.tile && Lisse.niveau == player.plrlevel;
+	const bool comptoir = H.counterAnchor.x >= 0;
+	const bool change = (social != Lisse.social || pose != Lisse.pose || decalage != Lisse.decalage) && !comptoir && !Lisse.comptoir;
+	auto courante = [] {
+		return Lisse.tours <= 0 ? Displacement { 0, 0 }
+		                        : Displacement { Lisse.depart.deltaX * Lisse.tours / (LissageTours + 1), Lisse.depart.deltaY * Lisse.tours / (LissageTours + 1) };
+	};
+	// Banc (NELFEPLAY_BANC_PIEDS_SANS_LISSAGE) : mesure du saut sans la correction, jamais en production.
+	static const bool sansLissage = [] { const char *v = std::getenv("NELFEPLAY_BANC_PIEDS_SANS_LISSAGE"); return v != nullptr && *v != '\0' && *v != '0'; }();
+	if (surPlace && change && m.ok && !sansLissage) {
+		const Displacement saut = Lisse.pieds - brut;
+		if (std::abs(saut.deltaX) <= 48 && std::abs(saut.deltaY) <= 48 && (saut.deltaX != 0 || saut.deltaY != 0)) {
+			Lisse.depart = saut;
+			Lisse.tours = LissageTours + 1; // la premiere image garde les pieds exactement en place
+			RetroCoreLogInfo("Haven: hero feet kept in place (" + std::to_string(saut.deltaX) + "," + std::to_string(saut.deltaY) + " px, "
+			    + (social ? pose : std::string("native")) + ").");
+		}
+	}
+	const Displacement c = courante();
+	Lisse.vu = true;
+	Lisse.case_ = player.position.tile;
+	Lisse.niveau = player.plrlevel;
+	Lisse.social = social;
+	Lisse.comptoir = comptoir;
+	Lisse.pose = pose;
+	Lisse.decalage = decalage;
+	if (m.ok) Lisse.pieds = brut + c;
+	// Banc (NELFEPLAY_BANC_PIEDS) : la position des pieds dessines a chaque image, pour mesurer les sauts.
+	static const bool banc = [] { const char *v = std::getenv("NELFEPLAY_BANC_PIEDS"); return v != nullptr && *v != '\0' && *v != '0'; }();
+	if (banc && m.ok)
+		RetroCoreLogInfo("Haven: feet " + std::to_string(brut.x + c.deltaX) + "," + std::to_string(brut.y + c.deltaY) + " (" + (social ? pose : std::string("native"))
+		    + ", offset " + std::to_string(decalage.deltaX) + "," + std::to_string(decalage.deltaY) + ", mode " + std::to_string(static_cast<int>(player._pmode))
+		    + ", tile " + std::to_string(player.position.tile.x) + "," + std::to_string(player.position.tile.y) + ").");
+	return c;
 }
 
 Displacement RetroHavenObjectOffset(const Object &object)

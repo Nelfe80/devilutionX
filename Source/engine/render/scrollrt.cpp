@@ -411,11 +411,15 @@ void DrawPlayer(const Surface &out, const Player &player, Point tilePosition, Po
 #ifdef DEVILUTIONX_LIBRETRO
 	// NelfePlay haven: a social pose (seated, dancing, a gesture) is drawn instead of the native look, without the weapon.
 	ClxSprite sprite = player.currentSprite();
-	RetroAnimSocialeSpriteJoueur(player, sprite);
+	const bool socialSprite = RetroAnimSocialeSpriteJoueur(player, sprite);
 #else
 	const ClxSprite sprite = player.currentSprite();
 #endif
 	Point spriteBufferPosition = targetBufferPosition + player.getRenderingOffset(sprite);
+#ifdef DEVILUTIONX_LIBRETRO
+	// NelfePlay haven (retours 226b): the hero's feet never jump when his drawing changes sheet in place (sit, stand up).
+	if (&player == MyPlayer) spriteBufferPosition += RetroHavenHeroFeetSmoothing(player, sprite, socialSprite, spriteBufferPosition);
+#endif
 
 	if (&player == PlayerUnderCursor)
 		ClxDrawOutlineSkipColorZero(out, 165, spriteBufferPosition, sprite);

@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/clx_sprite.hpp"
 #include "engine/displacement.hpp"
 #include "engine/point.hpp"
 #include "platform/libretro/retro_village.h"
@@ -161,6 +162,11 @@ struct Object;
 Displacement RetroHavenObjectOffset(const Object &object);
 // Taverne v2 (12/12) : le heros local assis a une place ecartee de sa table est dessine avec le decalage de la place.
 Displacement RetroHavenPlayerOffset(const Player &player);
+// (retours 226b) Correction du dessin du heros (s'ajoute a la position de son image) : quand, sur place, son dessin change
+// de feuille (allure native <-> pose sociale) ou de decalage de place, ses pieds restent ou ils etaient, puis rejoignent
+// leur place en 4 tours de jeu.
+Displacement RetroHavenHeroFeetSmoothing(const Player &player, ClxSprite sprite, bool social, Point spritePosition);
+void RetroHavenFeetSmoothingTick(); // chaque tour de jeu (RetroHavenUpdate)
 // Taverne v2 (12/12) : un clic sur une place libre (tabouret, chaise) s'y assied ; la place passe avant l'habitant.
 bool RetroHavenClickSeat(Point tile);
 // Le coffre du heros pose dans un interieur (furniture "use": "stash", 11/12) : vise sous le nom « Chest », il ouvre la cachette.
