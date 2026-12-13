@@ -27,6 +27,7 @@
 
 #include "controls/controller_buttons.h"
 #include "engine/point.hpp"
+#include "engine/size.hpp"
 #include "platform/libretro/retro_village.h"
 
 namespace devilution {
@@ -53,6 +54,16 @@ void RetroHavenUiDrawTalkOver(const Surface &out);
 // Bouton bulle « afficher / masquer » de la discussion, dans le panneau natif (apres lui) ; clic de la souris.
 void RetroHavenUiDrawPanel(const Surface &out);
 bool RetroHavenUiChatOpen(); // discussion depliee ou saisie ouverte : les messages natifs flottants se taisent
+// (13/12) Bulle de parole d'un personnage, w x h pixels, au-dessus de sa tete (head : haut du sprite, dans la vue de
+// view) : entierement dans la vue, jamais sur le bloc du haut a gauche (nom du lieu, groupe) ni sur les lignes du plan
+// ouvert (a droite du bloc si la pointe atteint encore le personnage, sinon dessous). tipX : pointe, dans la bulle, au
+// plus pres du personnage ; tip faux : la bulle a du couvrir la tete, pas de pointe. Toute bulle de personnage s'en sert.
+struct RetroHavenBubble {
+	Point at;
+	int tipX = 0;
+	bool tip = true;
+};
+RetroHavenBubble RetroHavenUiPlaceBubble(Size view, Point head, int w, int h);
 bool RetroHavenUiPanelClick(Point mouse);
 // Marche sur un portail du havre : avec un groupe, la porte est proposee au
 // groupe (party_cmd choose) au lieu du depart direct. true : geste traite.

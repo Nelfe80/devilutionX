@@ -18,6 +18,7 @@
 #include "engine/surface.hpp"
 #include "platform/libretro/retro_anim_sociales.h"
 #include "platform/libretro/retro_frontend.h"
+#include "platform/libretro/retro_havre_ui.h"
 #include "platform/libretro/retro_taverne.h"
 #include "platform/libretro/retro_village.h"
 #include "utils/language.h"
@@ -282,18 +283,19 @@ void RetroComptoirDrawBubble(const Surface &out, bool zoomed)
 		from = end + 1;
 	}
 	const int w = width + 10, h = lines * 12 + 7;
-	const int x = std::clamp(head.x - w / 2, 2, std::max(2, out.w() - w - 2));
-	const int y = std::max(2, head.y - h - 6);
-	if (y + h + 5 > out.h()) return;
+	if (w + 4 > out.w() || h + 8 > out.h()) return;
+	// Bornee a la vue, jamais sur le nom du lieu ni le plan (13/12, retro_havre_ui.cpp), pointe vers celui qui parle.
+	const RetroHavenBubble place = RetroHavenUiPlaceBubble({ out.w(), out.h() }, head, w, h);
+	const int x = place.at.x, y = place.at.y;
 	DrawHalfTransparentRectTo(out, x, y, w, h);
 	constexpr uint8_t Gold = PAL16_YELLOW + 10;
 	DrawHorizontalLine(out, { x + 1, y }, w - 2, Gold);
 	DrawHorizontalLine(out, { x + 1, y + h - 1 }, w - 2, Gold);
 	DrawVerticalLine(out, { x, y + 1 }, h - 2, Gold);
 	DrawVerticalLine(out, { x + w - 1, y + 1 }, h - 2, Gold);
-	// La pointe vers celui qui parle.
-	const int tip = std::clamp(head.x, x + 6, x + w - 7);
-	for (int d = 0; d < 4; d++) {
+	// La pointe vers celui qui parle (aucune si la bulle a du couvrir sa tete).
+	const int tip = place.tipX;
+	for (int d = 0; d < (place.tip ? 4 : 0); d++) {
 		const int left = tip - 3 + d, width = 7 - 2 * d;
 		DrawHorizontalLine(out, { left, y + h - 1 + d }, width, d == 0 ? static_cast<uint8_t>(0) : Gold);
 		if (width > 2) DrawHorizontalLine(out, { left + 1, y + h - 1 + d }, width - 2, 0);
