@@ -423,6 +423,31 @@ struct HavenState {
 };
 
 HavenState H;
+
+// (1249h, retour du user : « en remontant du cellier, la case 20,25 le renvoyait en bas ») Un pas demande dans l'ancien
+// lieu (CMD_WALKXY de la manette ou du clic, vers la sortie) est mis en attente pendant le chargement du nouveau lieu
+// puis rejoue LA-BAS avec les memes coordonnees : du cellier (sortie 22,26) a la taverne (arrivee 20,25), il menait sur
+// la trappe 21,26 et le heros redescendait. Au depart d'une porte du havre et a l'arrivee, le chemin et l'action sont
+// vides, et un CMD_WALKXY du heros est ignore tant que le changement de lieu est en cours et pendant les 4 premiers tours
+// de jeu du nouveau lieu (les messages mis en attente pendant le chargement y sont rejoues ; des tours et non des ms : le
+// banc sans ecran joue plus vite que le temps reel).
+bool WalkDropPending = false;
+uint32_t WalkDropPendingAt = 0;
+int WalkDropTicks = 0;
+
+void ForgetWalk()
+{
+	if (MyPlayer == nullptr) return;
+	ClrPlrPath(*MyPlayer);
+	MyPlayer->destAction = ACTION_NONE;
+}
+
+void BeginPlaceChange()
+{
+	ForgetWalk();
+	WalkDropPending = true;
+	WalkDropPendingAt = SDL_GetTicks();
+}
 InteriorLayout Interiors[InteriorCount];
 // Other states of the interiors (layout "states"), read when first chosen, by
 // asset; and the state of each interior for the current visit (nullptr: its
@@ -2099,6 +2124,7 @@ bool RetroHavenInDungeon()
 void RetroHavenUpdate()
 {
 	if (!H.active || !gbRunGame || MyPlayer == nullptr) return;
+	if (WalkDropTicks > 0) WalkDropTicks--;
 	{
 		const RetroPerfScope perf(PerfHvQuetes);
 		RetroQuetesUpdate(); // NelfePlay : quetes du havre (L1)
@@ -2129,6 +2155,11 @@ void RetroHavenUpdate()
 		RetroComptoirUpdate(now, H.place.c_str(), {}); // le service en cours s'arrete (barman rendu a sa journee, bulle retiree)
 		RetroTaverneLeaveVirtual();
 		RetroCoreLogInfo("Haven: hero in " + H.place + ".");
+		// (1249h) toutes les portes du havre (ville, interieurs, etage, cellier, et les sorties natives) : le heros arrive
+		// immobile, un pas de l'ancien lieu rejoue apres le chargement est oublie.
+		ForgetWalk();
+		WalkDropPending = false;
+		WalkDropTicks = 4;
 		if (RetroExpeditionUnderway()) RetroExpeditionBackInHaven();
 	}
 	if (Here() != nullptr) {
@@ -2426,6 +2457,16 @@ bool RetroHavenPeaceful()
 	return room == nullptr || !room->combat;
 }
 
+bool RetroHavenDropWalk()
+{
+	if (!H.active || gbIsMultiplayer) return false;
+	const uint32_t now = SDL_GetTicks();
+	if (WalkDropPending && now - WalkDropPendingAt > 5000) WalkDropPending = false; // un changement qui n'a pas eu lieu
+	if (!WalkDropPending && WalkDropTicks <= 0) return false;
+	RetroCoreLogInfo("Haven: a step asked in the former place is dropped.");
+	return true;
+}
+
 bool RetroHavenItemLevel(int level)
 {
 	return H.active && level >= NUMLEVELS + SL_NELFE_FIRST_INTERIOR && level <= NUMLEVELS + SL_NELFE_LAST_INTERIOR;
@@ -2557,6 +2598,7 @@ void EnterInterior(size_t index, std::optional<Point> spawn)
 	player._pSLvlVisited[level] = false;
 	setlvltype = DTYPE_CATHEDRAL;
 	InteriorSpawn = spawn;
+	BeginPlaceChange();
 	RetroCoreLogInfo(std::string("Haven: entering the ") + InteriorDefs[index].id + ".");
 	StartNewLvl(player, WM_DIABSETLVL, level);
 }
@@ -2683,6 +2725,7 @@ void RetroHavenLeaveInterior()
 	ReleaseSeat();
 	if (room->parent == "town") {
 		RetroCoreLogInfo("Haven: back to Tristram.");
+		BeginPlaceChange();
 		StartNewLvl(*MyPlayer, WM_DIABRTNLVL, 0);
 		return;
 	}
