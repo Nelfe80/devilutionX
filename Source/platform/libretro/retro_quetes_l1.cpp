@@ -130,8 +130,8 @@ constexpr Ligne Lignes[] = {
 	{ "pep02.title", "The Carrion Eaters", "Les charognards", "Los carroñeros" },
 	{ "pep02.take", // [voix] PEP
 	    "Scavengers dig in the old graves, and the sickness follows them. Kill a dozen and bring me four of their glands: I can make a strong remedy from them. Shadowbite, the biggest of them, roams the upper floors.",
-	    "Les Scavengers fouillent les vieilles tombes, et la maladie les suit. Tues-en une douzaine et rapporte-moi quatre de leurs glandes : j'en tirerai un remède puissant. Shadowbite, le plus gros d'entre eux, rôde dans les premiers étages.",
-	    "Los Scavengers escarban en las viejas tumbas, y la enfermedad los sigue. Mata a una docena y tráeme cuatro de sus glándulas: haré con ellas un remedio fuerte. Shadowbite, el más grande, ronda los primeros pisos." },
+	    "Les charognards fouillent les vieilles tombes, et la maladie les suit. Tues-en une douzaine et rapporte-moi quatre de leurs glandes : j'en tirerai un remède puissant. Morsure de l'Ombre, le plus gros d'entre eux, rôde dans les premiers étages.",
+	    "Los carroñeros escarban en las viejas tumbas, y la enfermedad los sigue. Mata a una docena y tráeme cuatro de sus glándulas: haré con ellas un remedio fuerte. Mordedura de Sombra, el más grande, ronda los primeros pisos." },
 	{ "pep02.wait", "Scavengers {}/12, glands {}/4. Careful down there.", "Charognards {}/12, glandes {}/4. Prudence, là-dessous.",
 	    "Carroñeros {}/12, glándulas {}/4. Cuidado ahí abajo." },
 	{ "pep02.back", // [voix] PEP
@@ -149,8 +149,8 @@ constexpr Ligne Lignes[] = {
 	{ "pep03.title", "Wings in the Night", "Les ailes de nuit", "Alas en la noche" },
 	{ "pep03.take", // [voix] PEP
 	    "The bats of the labyrinth carry a gland that makes a black tincture. It hardens the body. Bring me five. Wrathraven leads them, they say.",
-	    "Les chauves-souris du labyrinthe portent une glande qui donne une teinture noire. Elle endurcit le corps. Rapporte-m'en cinq. Wrathraven les mène, dit-on.",
-	    "Los murciélagos del laberinto llevan una glándula que da una tintura negra. Endurece el cuerpo. Tráeme cinco. Dicen que Wrathraven los guía." },
+	    "Les chauves-souris du labyrinthe portent une glande qui donne une teinture noire. Elle endurcit le corps. Rapporte-m'en cinq. Corbeau du Châtiment les mène, dit-on.",
+	    "Los murciélagos del laberinto llevan una glándula que da una tintura negra. Endurece el cuerpo. Tráeme cinco. Dicen que Cuervo de la Ira los guía." },
 	{ "pep03.wait", "Night glands {}/5. The bats fly deeper than the Scavengers dig.", "Glandes de nuit {}/5. Les chauves-souris volent plus bas que les charognards ne creusent.",
 	    "Glándulas nocturnas {}/5. Los murciélagos vuelan más hondo de lo que cavan los carroñeros." },
 	{ "pep03.back", // [voix] PEP
@@ -184,8 +184,8 @@ constexpr Ligne Lignes[] = {
 	{ "gri02.title", "The Choir's Archers", "Les archers du chœur", "Los arqueros del coro" },
 	{ "gri02.take", // [voix] GRI
 	    "Skeleton archers stand in the choir of the cathedral, as if they were waiting for mass. Put ten of them down and bring me their arrowheads. Deadeye leads them.",
-	    "Des squelettes archers se tiennent dans le chœur de la cathédrale, comme s'ils attendaient la messe. Abats-en dix et rapporte-moi leurs pointes de flèches. Deadeye les commande.",
-	    "Hay esqueletos arqueros en el coro de la catedral, como si esperaran la misa. Derriba a diez y tráeme sus puntas de flecha. Deadeye los manda." },
+	    "Des squelettes archers se tiennent dans le chœur de la cathédrale, comme s'ils attendaient la messe. Abats-en dix et rapporte-moi leurs pointes de flèches. Œil-Mort les commande.",
+	    "Hay esqueletos arqueros en el coro de la catedral, como si esperaran la misa. Derriba a diez y tráeme sus puntas de flecha. Vigota los manda." },
 	{ "gri02.wait", "Arrowheads, {}/10. Good steel, wasted on the dead.", "Pointes de flèches, {}/10. Du bon acier, gâché sur des morts.",
 	    "Puntas de flecha, {}/10. Buen acero, desperdiciado en los muertos." },
 	{ "gri02.back", // [voix] GRI
