@@ -1331,10 +1331,23 @@ bool SeatTaken(const InteriorLayout &room, int table, int seat)
 	return false;
 }
 
+// (retours 226, user : « quand je me releve d'une chaise, le sprite n'est plus cale sur la chaise ») Une place decalee
+// (seat_offsets : chaise_principale [28,0], table ronde [0,-12]...) dessine le heros avec ce decalage tant qu'il est
+// assis ; ReleaseSeat le remettait a zero AVANT la transition du lever (sit_chair_up) : le lever sautait de 28 px hors
+// de la chaise. Le decalage de la place quittee est garde pendant toute la transition, puis ramene a zero en
+// LeaveSeatRamp tours de jeu (pas de saut) ; parti en marchant (pas de transition), il revient a zero de la meme facon.
+Displacement LeaveSeatOffset { 0, 0 };
+int LeaveSeatTicks = 0; // -1 : transition du lever en cours ; > 0 : retour a zero ; 0 : rien
+constexpr int LeaveSeatRamp = 4;
+
 // standUp : le heros se leve sur place (bouton d'action) : il joue la transition sit_chair_up (11/12).
 void ReleaseSeat(bool standUp = false)
 {
 	const InteriorLayout *room = Here();
+	if (H.seated && MyPlayer != nullptr && room != nullptr && H.seatTable >= 0 && H.seatTable < static_cast<int>(room->tables.size())) {
+		LeaveSeatOffset = RetroTaverneSeatOffset(room->tables[H.seatTable].id, H.seatNumber);
+		LeaveSeatTicks = LeaveSeatOffset == Displacement { 0, 0 } ? 0 : -1;
+	}
 	if (H.seatTable >= 0 && room != nullptr && H.seatTable < static_cast<int>(room->tables.size()))
 		RetroCoreLogInfo("Haven: seat released (" + room->tables[H.seatTable].id + " " + std::to_string(H.seatNumber) + ").");
 	else if (H.seatTable >= 0)
@@ -1346,6 +1359,7 @@ void ReleaseSeat(bool standUp = false)
 	H.seatNumber = 0;
 	H.seated = false;
 	if (MyPlayer != nullptr) RetroAnimSocialeFin(*MyPlayer, standUp); // parti en marchant : pas de transition
+	if (LeaveSeatTicks < 0 && (MyPlayer == nullptr || RetroAnimSocialeEnCours(*MyPlayer).empty())) LeaveSeatTicks = LeaveSeatRamp;
 }
 
 // The message of a seat taken, in the language of the game.
@@ -2124,6 +2138,7 @@ bool RetroHavenInDungeon()
 void RetroHavenUpdate()
 {
 	if (!H.active || !gbRunGame || MyPlayer == nullptr) return;
+	if (LeaveSeatTicks > 0) LeaveSeatTicks--;
 	if (WalkDropTicks > 0) WalkDropTicks--;
 	{
 		const RetroPerfScope perf(PerfHvQuetes);
@@ -3300,8 +3315,15 @@ Point KeptClear(const std::string &place, Point tile)
 Displacement RetroHavenPlayerOffset(const Player &player)
 {
 	const InteriorLayout *room = Here();
-	if (room == nullptr || &player != MyPlayer || !H.seated || H.seatTable < 0 || H.seatTable >= static_cast<int>(room->tables.size()))
+	if (room == nullptr || &player != MyPlayer) return { 0, 0 };
+	if (!H.seated || H.seatTable < 0 || H.seatTable >= static_cast<int>(room->tables.size())) {
+		// La place quittee : son decalage pendant le lever, puis ramene a zero (retours 226).
+		if (LeaveSeatTicks < 0 && RetroAnimSocialeEnCours(player).empty()) LeaveSeatTicks = LeaveSeatRamp;
+		if (LeaveSeatTicks < 0) return LeaveSeatOffset;
+		if (LeaveSeatTicks > 0)
+			return { LeaveSeatOffset.deltaX * LeaveSeatTicks / (LeaveSeatRamp + 1), LeaveSeatOffset.deltaY * LeaveSeatTicks / (LeaveSeatRamp + 1) };
 		return { 0, 0 };
+	}
 	return RetroTaverneSeatOffset(room->tables[H.seatTable].id, H.seatNumber);
 }
 
