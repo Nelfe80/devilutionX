@@ -1,0 +1,31 @@
+name: Nelfe package selector smoke
+on:
+  pull_request:
+    paths:
+      - 'Source/platform/libretro/nelfe_pack_selector.h'
+      - 'Source/platform/libretro/nelfe_environment_bridge.h'
+      - 'test/nelfe_pack_selector_smoke.cpp'
+      - '.github/workflows/nelfe-pack-selector.yml'
+  push:
+    branches:
+      - 'nelfe-engine/abi-v1-probe'
+permissions:
+  contents: read
+jobs:
+  selector:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Werror -ISource test/nelfe_pack_selector_smoke.cpp -o selector
+          ./selector selector-fixture
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -ISource test/nelfe_pack_selector_smoke.cpp -o selector.exe
+          ./selector.exe selector-fixture

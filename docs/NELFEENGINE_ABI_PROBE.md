@@ -16,3 +16,7 @@ Use the Havre mode, opt in to NelfeEngine package probe in core options, then re
 - Verify build with current libretro toolchain and SDL, opt-in on/off and missing DLL, bad ABI, invalid package, load/unload, classic gameplay and hot netplay. This PR has no actual RetroArch or GPU qualification yet.
 
 See [Engine ABI guide](https://github.com/Nelfe80/NelfeEngine/blob/4f771d8f699b5ccb4ddb28c38e99581304154b7d/docs/ABI_V1.md), [Studio Control Center](https://github.com/Nelfe80/NelfeStudio/blob/main/docs/CONTROL_CENTER.md), and DiabloQuestsHD docs. The dashboard remains offline and is not a runtime dependency.
+
+## Versioned delivery selection
+
+The optional probe also accepts the local selector created by [NelfeStudio runtime_install](https://github.com/Nelfe80/NelfeStudio/blob/5f18e264082d8df124f3f3265cb8d520ce74627e/docs/RUNTIME_INSTALL.md). It reads active-pack.txt once at open; the pointer contains only a 32-character lowercase hex delivery ID. The chosen package is packs/ID/payload under the same runtime directory. A missing pointer permits the legacy pack/ folder; an invalid pointer disables the probe rather than choosing an unrequested version. The package is independently checked by the Rust loader. The pointer is a selection for the next game session, not a hot reload. The dedicated C++ selector smoke test validates the path logic; it is not a full core build or an in-game test.

@@ -6,6 +6,7 @@
 #include <string>
 #include <cstdint>
 #include "platform/libretro/nelfe_engine_abi.h"
+#include "platform/libretro/nelfe_pack_selector.h"
 
 namespace devilution {
 class NelfeEnvironmentBridge {
@@ -29,8 +30,8 @@ public:
 #endif
 			const auto absolute = std::filesystem::absolute(directory);
 			const auto lib = absolute / library;
-			const auto pack = absolute / "pack";
-			if (!std::filesystem::is_regular_file(lib) || !std::filesystem::is_directory(pack))
+			const auto pack = SelectNelfePack(absolute);
+			if (pack.empty() || !std::filesystem::is_regular_file(lib) || !std::filesystem::is_directory(pack))
 				return false;
 			const auto libPath = utf8(lib);
 			const auto packPath = utf8(pack);
