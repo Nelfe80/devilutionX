@@ -5,7 +5,7 @@ on:
   push:
     branches: [nelfeplay-netplay, nelfeplay-adventure]
   pull_request:
-    branches: [nelfeplay-netplay]
+    branches: [nelfeplay-netplay, integ/havre-1249h]
 
 permissions:
   contents: read
