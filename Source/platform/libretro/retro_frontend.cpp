@@ -9,6 +9,7 @@
 #include "platform/libretro/retro_party.h"
 #include "platform/libretro/retro_perf.h"
 #include "platform/libretro/retro_runtime.h"
+#include "platform/libretro/nelfe_environment_bridge.h"
 
 #include <algorithm>
 #include <array>
@@ -57,6 +58,7 @@ retro_input_poll_t InputPoll = nullptr;
 retro_input_state_t InputState = nullptr;
 retro_log_printf_t Logger = nullptr;
 retro_netpacket_poll_receive_t NetworkReceivePoll = nullptr;
+NelfeEnvironmentBridge EnvironmentProbe;
 
 struct InputSnapshot {
 	std::array<bool, 16> buttons {};
@@ -904,6 +906,7 @@ RETRO_API void retro_set_environment(retro_environment_t cb)
 	Environment = cb;
 	static const retro_variable variables[] = {
 		{ "devilutionx_nelfeplay_mode", "Game (restart required); diablo|hellfire|haven" },
+		{ "devilutionx_nelfeplay_environment_probe", "NelfeEngine package probe (Haven only, restart required); off|on" },
 		{ "devilutionx_nelfeplay_netplay", "RetroArch / NelfePlay networking (restart required); enabled|disabled" },
 		{ "devilutionx_nelfeplay_checkpoint", "Coordinated group state (host); none|save|resume" },
 		{ "devilutionx_nelfeplay_session", "Session (restart required); play|replay|observer" },
@@ -936,7 +939,7 @@ RETRO_API void retro_init()
 	if (Environment != nullptr && Environment(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log))
 		Logger = log.log;
 }
-RETRO_API void retro_deinit() { StopEngine(); }
+RETRO_API void retro_deinit() { StopEngine(); EnvironmentProbe.close(); }
 RETRO_API void retro_get_system_info(retro_system_info *info)
 {
 	*info = { "DevilutionX NelfePlay", "1.6.0-dev-nelfeplay.9", "mpq|MPQ|game", true, false };
@@ -1101,6 +1104,19 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 		Stopping.store(false);
 		Unloading.store(false);
 		ExitStatus.store(0);
+		// Explicit laboratory opt-in only. Failure leaves classic presentation intact.
+		if (Haven && session == "play" && systemDirectory != nullptr && *systemDirectory != '\0'
+		    && Option("devilutionx_nelfeplay_environment_probe", "off") == "on") {
+			try {
+				const auto root = std::filesystem::u8path(systemDirectory) / "devilutionx" / "nelfeengine";
+				if (EnvironmentProbe.open(root))
+					QueueLog(RETRO_LOG_INFO, "NelfeEngine ABI 1: package verified (probe only)");
+				else
+					QueueLog(RETRO_LOG_WARN, "NelfeEngine probe unavailable; native presentation retained");
+			} catch (...) {
+				EnvironmentProbe.close();
+			}
+		}
 		Loaded = true;
 		return true;
 	} catch (const std::exception &error) {
@@ -1227,7 +1243,7 @@ RETRO_API void retro_run()
 	}
 }
 
-RETRO_API void retro_unload_game() { StopEngine(); }
+RETRO_API void retro_unload_game() { StopEngine(); EnvironmentProbe.close(); }
 RETRO_API void retro_reset()
 {
 	DisplayMessage("Restart RetroArch to reset DevilutionX. Characters are saved by the game.");
