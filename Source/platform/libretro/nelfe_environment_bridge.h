@@ -5,7 +5,10 @@
 #include <filesystem>
 #include <string>
 #include <cstdint>
+#include <fstream>
+#include <vector>
 #include "platform/libretro/nelfe_engine_abi.h"
+#include "platform/libretro/nelfe_world_abi.h"
 #include "platform/libretro/nelfe_pack_selector.h"
 
 namespace devilution {
@@ -58,6 +61,7 @@ public:
 				close();
 				return false;
 			}
+			openWorld(absolute / "world.json", packPath);
 			return true;
 		} catch (...) {
 			close();
@@ -65,20 +69,37 @@ public:
 		}
 	}
 	bool active() const noexcept { return handle_ != nullptr; }
+	bool worldActive() const noexcept { return world_ != nullptr; }
+	bool sampleWorld(float x, float y, float z, float phaseSeconds, NelfeWorldSample &sample) const noexcept
+	{
+		return world_ && worldSample_(world_, x, y, z, phaseSeconds, &sample) == 0;
+	}
+	bool copyDebris(NelfeDebris *out, size_t capacity, size_t &count) const noexcept
+	{
+		return world_ && worldDebris_(world_, out, capacity, &count) == 0;
+	}
 	bool setWeather(const NelfeWeather &weather) const noexcept
 	{
-		return handle_ && weather_(handle_, &weather) == 0;
+		return world_ ? worldWeather_(world_, &weather) == 0 : handle_ && weather_(handle_, &weather) == 0;
 	}
 	bool step(uint32_t minutes) const noexcept
 	{
-		return handle_ && step_(handle_, minutes) == 0;
+		return world_ ? worldStep_(world_, minutes) == 0 : handle_ && step_(handle_, minutes) == 0;
 	}
 	bool sample(float x, float y, float z, float phaseSeconds, NelfeSample &sample) const noexcept
 	{
+		if (world_) {
+			NelfeWorldSample extended {};
+			if (!sampleWorld(x, y, z, phaseSeconds, extended))
+				return false;
+			sample = extended.base;
+			return true;
+		}
 		return handle_ && sample_(handle_, x, y, z, phaseSeconds, &sample) == 0;
 	}
 	void close() noexcept
 	{
+		closeWorld();
 		if (handle_ && destroy_)
 			destroy_(handle_);
 		handle_ = nullptr;
@@ -92,6 +113,51 @@ public:
 		object_ = nullptr;
 	}
 private:
+	// Extra opt-in config, separate from legacy pack selector and base ABI.
+	// Rejected/missing extension does not alter the already verified base handle.
+	void openWorld(const std::filesystem::path &file, const std::string &packPath) noexcept
+	{
+		try {
+			const auto status = std::filesystem::symlink_status(file);
+			if (!std::filesystem::is_regular_file(status))
+				return;
+			const auto size = std::filesystem::file_size(file);
+			if (size == 0 || size > 16 * 1024 * 1024)
+				return;
+			std::vector<uint8_t> bytes(static_cast<size_t>(size));
+			std::ifstream in(file, std::ios::binary);
+			if (!in.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())) || in.peek() != EOF)
+				return;
+			const auto version = symbol<decltype(&nelfe_world_extension_version)>("nelfe_world_extension_version");
+			const auto create = symbol<decltype(&nelfe_world_create)>("nelfe_world_create");
+			worldDestroy_ = symbol<decltype(&nelfe_world_destroy)>("nelfe_world_destroy");
+			worldWeather_ = symbol<decltype(&nelfe_world_set_weather)>("nelfe_world_set_weather");
+			worldStep_ = symbol<decltype(&nelfe_world_step)>("nelfe_world_step");
+			worldSample_ = symbol<decltype(&nelfe_world_sample)>("nelfe_world_sample");
+			worldDebris_ = symbol<decltype(&nelfe_world_copy_debris)>("nelfe_world_copy_debris");
+			if (!version || version() != 1 || !create || !worldDestroy_ || !worldWeather_ || !worldStep_ || !worldSample_ || !worldDebris_) {
+				closeWorld();
+				return;
+			}
+			if (create(reinterpret_cast<const uint8_t *>(packPath.data()), packPath.size(), bytes.data(), bytes.size(), &world_) != 0 || !world_) {
+				closeWorld();
+				return;
+			}
+		} catch (...) {
+			closeWorld();
+		}
+	}
+	void closeWorld() noexcept
+	{
+		if (world_ && worldDestroy_)
+			worldDestroy_(world_);
+		world_ = nullptr;
+		worldDestroy_ = nullptr;
+		worldWeather_ = nullptr;
+		worldStep_ = nullptr;
+		worldSample_ = nullptr;
+		worldDebris_ = nullptr;
+	}
 	template <typename T>
 	T symbol(const char *name) const noexcept { return reinterpret_cast<T>(SDL_LoadFunction(object_, name)); }
 	static std::string utf8(const std::filesystem::path &path)
@@ -99,6 +165,12 @@ private:
 		const auto u = path.u8string();
 		return std::string(reinterpret_cast<const char *>(u.data()), u.size());
 	}
+	NelfeWorldHandle *world_ = nullptr;
+	decltype(&nelfe_world_destroy) worldDestroy_ = nullptr;
+	decltype(&nelfe_world_set_weather) worldWeather_ = nullptr;
+	decltype(&nelfe_world_step) worldStep_ = nullptr;
+	decltype(&nelfe_world_sample) worldSample_ = nullptr;
+	decltype(&nelfe_world_copy_debris) worldDebris_ = nullptr;
 	void *object_ = nullptr;
 	NelfeHandle *handle_ = nullptr;
 	decltype(&nelfe_destroy) destroy_ = nullptr;

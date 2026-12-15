@@ -1109,10 +1109,13 @@ RETRO_API bool retro_load_game(const retro_game_info *game)
 		    && Option("devilutionx_nelfeplay_environment_probe", "off") == "on") {
 			try {
 				const auto root = std::filesystem::u8path(systemDirectory) / "devilutionx" / "nelfeengine";
-				if (EnvironmentProbe.open(root))
+				if (EnvironmentProbe.open(root)) {
 					QueueLog(RETRO_LOG_INFO, "NelfeEngine ABI 1: package verified (probe only)");
-				else
+					if (EnvironmentProbe.worldActive())
+						QueueLog(RETRO_LOG_INFO, "NelfeEngine world extension 1: configured (probe only)");
+				} else {
 					QueueLog(RETRO_LOG_WARN, "NelfeEngine probe unavailable; native presentation retained");
+				}
 			} catch (...) {
 				EnvironmentProbe.close();
 			}

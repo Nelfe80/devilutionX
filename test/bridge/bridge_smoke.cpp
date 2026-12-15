@@ -38,6 +38,21 @@ int main(int argc, char **argv)
     assert(bridge.open(root));
     assert(bridge.sample(1, 0, 0, 0, sample) && sample.tick == 0);
     bridge.close();
+    std::ofstream(root / "world.json") << "invalid";
+    assert(bridge.open(root) && !bridge.worldActive()); // invalid config: base fallback
+    bridge.close();
+    std::ofstream(root / "world.json") << "fixture";
+    assert(bridge.open(root) && bridge.worldActive());
+    assert(bridge.setWeather(weather) && bridge.step(3));
+    NelfeWorldSample world {};
+    assert(bridge.sampleWorld(1,0,0,0,world) && world.base.tick==3 && world.current_m_s[1]==-1.f);
+    assert(bridge.sample(1,0,0,0,sample) && sample.tick==3 && sample.wind_m_s[0]==3.f);
+    size_t count=0;
+    assert(bridge.copyDebris(nullptr,0,count) && count==1);
+    NelfeDebris piece {};
+    assert(bridge.copyDebris(&piece,1,count) && piece.tree_id==7 && piece.mode==2);
+    bridge.close();
+    assert(!bridge.active() && !bridge.worldActive());
     fs::remove_all(root);
     std::cout << "bridge with test-double ABI: PASS\n";
 }

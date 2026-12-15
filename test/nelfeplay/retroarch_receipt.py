@@ -19,13 +19,14 @@ def config_value(p):
     if any(c in s for c in ('"','\n','\r')):raise ValueError("unsupported config path")
     return '"'+s+'"'
 
-def prepare(ra,core,content,output,library=None,pack=None,mode="diablo"):
+def prepare(ra,core,content,output,library=None,pack=None,mode="diablo",world_config=None):
     ra,core,content,output=map(Path,(ra,core,content,output))
     if not all(p.is_file() for p in (ra,core,content)):raise ValueError("missing executable, core or content")
     if (library is None)!=(pack is None):raise ValueError("provide library and pack together")
     if mode not in ("diablo","haven"):raise ValueError("invalid mode")
     if library is not None and mode!="haven":raise ValueError("probe requires haven")
     if library is not None and (not Path(library).is_file() or not (Path(pack)/"manifest.json").is_file()):raise ValueError("invalid runtime inputs")
+    if world_config is not None and (library is None or not Path(world_config).is_file()):raise ValueError("world config needs the runtime")
     output=output.resolve()
     output.mkdir(parents=True,exist_ok=False)
     for d in ("core","content","system","saves","states","config","logs","screenshots","playlists","cache","cheats","remaps"):
@@ -43,6 +44,9 @@ def prepare(ra,core,content,output,library=None,pack=None,mode="diablo"):
         shutil.copyfile(library,root/name);shutil.copytree(pack,root/"pack")
         inputs["engine"]=digest(root/name)
         inputs["pack_manifest"]=digest(root/"pack"/"manifest.json")
+        if world_config:
+            shutil.copyfile(world_config,root/"world.json")
+            inputs["world_config"]=digest(root/"world.json")
     dirs={"system_directory":"system","savefile_directory":"saves","savestate_directory":"states",
           "core_options_path":"config/core.opt","log_dir":"logs","screenshot_directory":"screenshots",
           "playlist_directory":"playlists","cache_directory":"cache","cheat_database_path":"cheats",
@@ -55,7 +59,7 @@ def prepare(ra,core,content,output,library=None,pack=None,mode="diablo"):
     cfg=output/"config"/"retroarch.cfg";cfg.write_text("\n".join(lines)+"\n",encoding="utf-8")
     cmd=[str(ra.resolve()),"--verbose","--config",str(cfg),"-L",str(c),str(g)]
     receipt={"schema":"nelfe.retroarch-receipt/1","platform":platform.platform(),"inputs_sha256":inputs,
-             "mode":mode,"probe_requested":bool(library),"command":cmd,"status":"prepared_not_run"}
+             "mode":mode,"probe_requested":bool(library),"world_requested":bool(world_config),"command":cmd,"status":"prepared_not_run"}
     save(output,receipt)
     return output,receipt
 
@@ -71,7 +75,8 @@ def run(output,receipt):
             with p.open("rb") as f:chunks.append(f.read(8*1024*1024).decode("utf-8","replace"))
     log="\n".join(chunks)
     receipt.update(exit_code=proc.returncode,probe_verified="NelfeEngine ABI 1: package verified (probe only)" in log,
-                   probe_fallback="NelfeEngine probe unavailable" in log,status="ran_requires_visual_review")
+                   probe_fallback="NelfeEngine probe unavailable" in log,
+                   world_verified="NelfeEngine world extension 1: configured (probe only)" in log,status="ran_requires_visual_review")
     print("Review title/gameplay, controls, sound, 2D fallback, graceful quit, then annotate receipt.json.")
     save(output,receipt)
 
@@ -79,10 +84,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("retroarch","core","content","output"):parser.add_argument("--"+name,required=True,type=Path)
     parser.add_argument("--library",type=Path);parser.add_argument("--pack",type=Path)
+    parser.add_argument("--world-config",type=Path)
     parser.add_argument("--mode",choices=("diablo","haven"),default="diablo")
     parser.add_argument("--launch",action="store_true",help="run the isolated instance; close it normally")
     a=parser.parse_args()
-    output,receipt=prepare(a.retroarch,a.core,a.content,a.output,a.library,a.pack,a.mode)
+    output,receipt=prepare(a.retroarch,a.core,a.content,a.output,a.library,a.pack,a.mode,a.world_config)
     if a.launch:run(output,receipt)
     else:print("Prepared only:",output/"receipt.json")
 if __name__=="__main__":main()
