@@ -494,7 +494,10 @@ void DrawObject(const Surface &out, const Object &objectToDraw, Point tilePositi
 {
 	const ClxSprite sprite = objectToDraw.currentSprite();
 
-	const Point screenPosition = targetBufferPosition + objectToDraw.getRenderingOffset(sprite, tilePosition) + RetroHavenObjectOffset(objectToDraw);
+	Point screenPosition = targetBufferPosition + objectToDraw.getRenderingOffset(sprite, tilePosition);
+#ifdef DEVILUTIONX_LIBRETRO
+	screenPosition += RetroHavenObjectOffset(objectToDraw);
+#endif
 
 	if (&objectToDraw == ObjectUnderCursor) {
 		ClxDrawOutlineSkipColorZero(out, 194, screenPosition, sprite);

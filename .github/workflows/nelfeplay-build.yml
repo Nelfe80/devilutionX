@@ -5,7 +5,7 @@ on:
   push:
     branches: [nelfeplay-netplay, nelfeplay-adventure]
   pull_request:
-    branches: [nelfeplay-netplay]
+    branches: [nelfeplay-netplay, integ/havre-1249h]
 
 permissions:
   contents: read
@@ -66,3 +66,42 @@ jobs:
           name: devilutionx-nelfeplay-${{ matrix.platform }}-x64
           path: package/
           if-no-files-found: error
+
+  native-load:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+            extension: so
+          - os: windows-latest
+            platform: windows
+            extension: dll
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: devilutionx-nelfeplay-${{ matrix.platform }}-x64
+          path: native-package
+      - name: Load the exact built core (no proprietary content)
+        run: python test/nelfeplay/libretro_loader.py --core native-package/cores/devilutionx_nelfeplay_libretro.${{ matrix.extension }}
+
+  bridge-test-double:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDL loader test with deliberately synthetic ABI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev
+          mkdir -p good bad
+          g++ -std=c++20 -Wall -Wextra -Werror -fPIC -shared -ISource test/bridge/mock_engine.cpp -o good/libnelfe_engine.so
+          g++ -std=c++20 -Wall -Wextra -Werror -fPIC -shared -DTEST_ABI=2 -ISource test/bridge/mock_engine.cpp -o bad/libnelfe_engine.so
+          g++ -std=c++20 -Wall -Wextra -Werror -ISource test/bridge/bridge_smoke.cpp $(sdl2-config --cflags --libs) -o bridge_smoke
+          ./bridge_smoke good/libnelfe_engine.so bad/libnelfe_engine.so bridge-fixture
